@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.3.7'
+$MapsimMenuVersion = '1.3.8'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -52,7 +52,7 @@ $MenuPathInRepo = 'Dashboard_Release/mapsim-menu.ps1'
 # Used only when GitHub cannot be reached at all (offline, DNS, rate limit), so
 # a first install can never land on a build older than the newest release known
 # when this file was written. It is never installed over a newer build.
-$FallbackVersion = 'dashboard-v1.0.9'
+$FallbackVersion = 'dashboard-v2.0.0'
 $AppDir = Join-Path $env:LOCALAPPDATA 'MapsimDashboard'
 $Binary = Join-Path $AppDir 'MapsimDashboard.exe'
 # Kept outside AppDir: an update replaces AppDir wholesale, and a menu that

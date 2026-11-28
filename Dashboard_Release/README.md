@@ -675,6 +675,36 @@ The app only reads data. It accepts a snapshot from any of these sources:
 If no data is available, the UI opens in a waiting state. Simulated data is
 never shown automatically.
 
+### The SYSTEM tab (2.0.0)
+
+The last tab answers the question the other tabs leave open: is this setup
+healthy right now? It is built from one server-side document
+(`GET /api/system`), so it reports what the dashboard is actually doing, not
+what the browser guesses.
+
+- **Headline figures** - licence state, days remaining, snapshot age and the
+  version pair (dashboard and the Expert build that wrote the snapshot).
+- **Licence terms** - user, product, source, expiry date, days left, the
+  account inside the licence, the account the terminal is logged into, and
+  the device fingerprint.
+- **What the licence allows** - new entries, position management, device app,
+  device assistance, MT5 terminal and database, each marked ALLOWED or
+  BLOCKED, so a licence that was downgraded without notice is visible
+  immediately.
+- **Transport and exposure** - the login mode (licence pair or password), the
+  bind address, uptime, the snapshot source (local file, bridge or SFTP),
+  schema, sequence, size, read counters and the full path being polled.
+- **Health checklist** - six rows (licence, freshness, terminal, account
+  binding, transport, exposure) in ok / attention / critical state, summarised
+  in one badge.
+- **Renewal** - the shop link (`shop.mapsim.shop`), the release page and the
+  days left beside them, so renewal never needs a hunt for a URL.
+
+The tab refreshes every five seconds while it is open and writes nothing. It
+reads the same snapshot as the other tabs: in remote mode the transport row
+says SFTP and the freshness row follows the polled file, exactly like the rest
+of the dashboard.
+
 ### Logs
 
 Fatal startup errors and redirected output in windowed builds are written to

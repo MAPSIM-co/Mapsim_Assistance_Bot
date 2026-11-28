@@ -13,7 +13,7 @@
 set -u
 
 REPO="MAPSIM-co/Mapsim_Assistance_Bot"
-FALLBACK_VERSION="dashboard-v1.0.9"
+FALLBACK_VERSION="dashboard-v2.0.0"
 # Bumped whenever this file changes in a way an installed copy must pick up.
 # install.sh runs once and a dashboard update never touches this file, so the
 # menu refreshes itself from GitHub (refresh_menu_self) instead of staying at
@@ -23,7 +23,7 @@ FALLBACK_VERSION="dashboard-v1.0.9"
 # on the same number never sees the fix: refresh_menu_self only replaces the file
 # when the published value is greater. It is kept equal to $MapsimMenuVersion in
 # mapsim-menu.ps1, because both platforms ship the same fixes.
-MENU_VERSION=1.3.4
+MENU_VERSION=1.3.5
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"

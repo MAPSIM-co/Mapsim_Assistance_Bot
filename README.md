@@ -210,6 +210,9 @@ The same actions are also available as installer flags (`--public`,
   dashboard folder sizes and free space. The panel at the top of the menu also
   shows free disk space at all times (green below 75% used, yellow 75–89%,
   red 90% or more).
+- **Confirm the setup at a glance** - the dashboard's SYSTEM tab shows the
+  licence terms, what the licence allows, the transport and a six-row health
+  checklist, plus the shop (`shop.mapsim.shop`) and release links for renewal.
 - **Point the dashboard at your data** — `Mapsim_BOT` menu 12 (macOS/Linux) shows which
   `snapshot.json` the dashboard reads and how old it is. It searches every Wine
   prefix for `MQL5/Files/MapsimLive/snapshot.json`; if your MT5 lives elsewhere,
@@ -217,7 +220,7 @@ The same actions are also available as installer flags (`--public`,
   such as `C:\Program Files\MetaTrader 5` are translated to the right
   `drive_c` folder automatically.
 - **Keep the dashboard up to date** — the version is printed in the dashboard
-  footer and under the title (`Dashboard Version v1.0.9`). When a newer release is published, the dashboard shows
+  footer and under the title (`Dashboard Version v2.0.0`). When a newer release is published, the dashboard shows
   a red update banner with the release-notes link, and the menu warns at start.
   Menu 14 on macOS/Linux (13 on Windows) chooses: **notify** (default),
   **auto** (download, checksum-check and install the new release by itself at
