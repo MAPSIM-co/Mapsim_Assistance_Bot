@@ -16,6 +16,16 @@ bridge adds is exactly the pair the customer would otherwise type, so the
 protection level does not change - the typing does.
 
 Only loopback is ever bound, so no other machine can reach the bridge.
+
+Live updates
+------------
+The page subscribes to ``/stream`` (server-sent events) and only falls back to
+polling when that stream errors. A bridge that buffered the answer would leave
+the browser waiting on a response that never ends - measured: 0 bytes relayed
+and a timeout after 6s, while the same request straight to the dashboard
+streamed at once - and the page then shows no data at all. So a
+``text/event-stream`` answer is passed through chunk by chunk, flushed as it
+arrives; every other answer stays a single buffered reply.
 """
 
 from __future__ import annotations
@@ -78,7 +88,7 @@ class Credentials:
 
 class Bridge(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "MapsimBridge/1.0"
+    server_version = "MapsimBridge/1.1"
     sys_version = ""
 
     upstream_host = "127.0.0.1"
@@ -138,6 +148,24 @@ class Bridge(BaseHTTPRequestHandler):
         try:
             connection.request(self.command, self.path, body=body or None, headers=headers)
             response = connection.getresponse()
+        except OSError as exc:
+            connection.close()
+            self._reply_text(502, f"the dashboard did not answer: {exc}\n")
+            return
+
+        content_type = (response.getheader("Content-Type") or "").lower()
+        if content_type.startswith("text/event-stream") and self.command != "HEAD":
+            try:
+                self._relay_stream(response, connection)
+            except (OSError, ValueError) as exc:
+                self.close_connection = True
+                if os.environ.get("MAPSIM_BRIDGE_VERBOSE"):
+                    sys.stderr.write(f"bridge: stream ended: {exc}\n")
+            finally:
+                connection.close()
+            return
+
+        try:
             payload = response.read()
         except OSError as exc:
             connection.close()
@@ -167,6 +195,38 @@ class Bridge(BaseHTTPRequestHandler):
                 self.wfile.write(payload)
             except OSError:
                 pass
+
+    def _relay_stream(self, response, connection) -> None:
+        """Pass a server-sent event stream through as it arrives.
+
+        No Content-Length and no buffering: the browser must see each frame the
+        moment the dashboard writes it, otherwise the page sits on a request that
+        never completes and shows nothing.
+        """
+        self.close_connection = True
+        self.send_response(response.status, response.reason)
+        for name, value in response.getheaders():
+            lowered = name.lower()
+            if lowered in HOP_BY_HOP or lowered in (
+                "content-length",
+                "server",
+                "date",
+                "connection",
+            ):
+                continue
+            self.send_header(name, value)
+        self.send_header("Cache-Control", "no-cache, no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.flush()
+
+        while True:
+            chunk = response.read1(65536)
+            if not chunk:
+                break
+            self.wfile.write(chunk)
+            self.wfile.flush()
 
     def _dispatch(self) -> None:
         try:
