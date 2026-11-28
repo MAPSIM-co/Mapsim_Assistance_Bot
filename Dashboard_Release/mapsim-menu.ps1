@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.3.8'
+$MapsimMenuVersion = '1.3.9'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -371,8 +371,10 @@ $script:FaText = @{
   'automatic licence refresh enabled (every hour).' = 'به‌روزرسانی خودکار لایسنس فعال شد (هر ساعت).'
   'the scheduled refresh could not be created.' = 'به‌روزرسانی زمان‌بندی‌شده ساخته نشد.'
   'this machine has no licence to remove.' = 'لایسنسی برای حذف روی این دستگاه نیست.'
-  'remove the licence from this machine? the Expert stops trading (y/n)' = 'لایسنس از این دستگاه حذف شود؟ اکسپرت معامله نمی‌کند (y/N)'
+  'remove the licence from this machine? the Expert stops trading and the dashboard login goes with it (y/n)' = 'لایسنس از این دستگاه حذف شود؟ اکسپرت معامله نمی‌کند و ورود داشبورد هم با آن حذف می‌شود (y/N)'
   'the licence was removed from this machine.' = 'لایسنس از این دستگاه حذف شد.'
+  'the dashboard login was removed with it.' = 'ورود داشبورد هم همراه آن حذف شد.'
+  'this computer keeps its identity, so no rebind is spent.' = 'این رایانه شناسه خود را نگه می‌دارد، بنابراین سهمیه تغییر دستگاه مصرف نمی‌شود.'
   # A verdict is a word, never a sentence: it is printed inside a line.
   'ACTIVE'                            = 'فعال'
   'GRACE'                             = 'دورهٔ ارفاق'
@@ -1881,11 +1883,20 @@ function Clear-AgentTaskBatteryFlags([string]$Name) {
 
 function Remove-AgentLease {
   if (-not (Test-Path $AgentLeaseFile)) { Write-Tag 'WARN' 'this machine has no licence to remove.'; return }
-  $a = Read-Default 'remove the licence from this machine? the Expert stops trading (y/n)' 'n'
+  $a = Read-Default 'remove the licence from this machine? the Expert stops trading and the dashboard login goes with it (y/n)' 'n'
   if ($a -ne 'y') { Write-Tag 'WARN' 'cancelled - the licence was not touched.'; return }
   $null = Invoke-Agent @('uninstall')
   Write-Tag 'OK' 'the licence was removed from this machine.'
+  # One licence, one product: the dashboard login is derived from this serial,
+  # so leaving it behind kept a second, independent door open after the owner
+  # believed he had removed the licence. Item 3 still exists for the case where
+  # only the dashboard login should go.
+  if (Test-LicenseSaved) {
+    Remove-Item $LicenseFile, $LicenseAuthFile -Force -ErrorAction SilentlyContinue
+    Write-Tag 'OK' 'the dashboard login was removed with it.'
+  }
   Write-Hint 'the serial is not lost: item 4 activates it again on this machine.'
+  Write-Hint 'this computer keeps its identity, so no rebind is spent.'
 }
 
 # Uninstall-Everything calls this: a removed dashboard must not leave a licence
