@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.3.5'
+$MapsimMenuVersion = '1.3.6'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -89,6 +89,9 @@ $script:AgentSummary = $null
 $script:AgentFields = $null
 # Why the derived dashboard login could not be built; printed by the callers.
 $script:DashboardLoginNote = ''
+# Set by Sync-DashboardLogin when it replaced the user or password: a dashboard
+# started with the old pair keeps refusing the new one until it is restarted.
+$script:DashboardLoginChanged = $false
 $VersionFile = Join-Path $ConfigDir 'dashboard.version'
 $UpdatePolicyFile = Join-Path $ConfigDir 'update-policy'
 $UpdateCacheFile = Join-Path $ConfigDir 'update-cache.json'
@@ -265,7 +268,10 @@ $script:FaText = @{
   'dashboard login files:'            = 'فایل‌های ورود داشبورد:'
   'the dashboard login was removed.'   = 'ورود داشبورد حذف شد.'
   'the dashboard login was prepared from your Expert licence:' = 'ورود داشبورد از لایسنس اکسپرت شما ساخته شد:'
-  '  it renews itself whenever the Expert licence is refreshed.' = '  با هر بازسازی لایسنس اکسپرت خودش بروز می‌شود.'
+  'the dashboard login is up to date:' = 'ورود داشبورد به‌روز است:'
+  'the browser asks for these once per session (local and remote access).' = 'مرورگر این دو را یک بار در هر نشست می‌پرسد (دسترسی محلی و راه دور).'
+  'the dashboard is running with the old login - start it again from the main menu (2).' = 'داشبورد با ورود قدیمی در حال اجراست — از منوی اصلی (گزینه ۲) دوباره اجرا کنید.'
+  'the dashboard login changed - restarting the dashboard ...' = 'ورود داشبورد تغییر کرد — داشبورد دوباره اجرا می‌شود ...'
   'the dashboard runs on your Expert licence - preparing the login ...' = 'داشبورد با لایسنس اکسپرت شما کار می‌کند — در حال ساخت ورود ...'
   'the Expert licence is not active on this machine yet.' = 'لایسنس اکسپرت هنوز روی این رایانه فعال نیست.'
   'activate your serial in the License menu (item 4), then start the dashboard again.' = 'سریال خود را در منوی License (مورد ۴) فعال کنید، سپس داشبورد را دوباره اجرا کنید.'
@@ -804,6 +810,27 @@ function Test-LicenseSaved {
   return ((Get-Item $LicenseFile).Length -gt 0) -and ((Get-Item $LicenseAuthFile).Length -gt 0)
 }
 
+# The two lines the dashboard compares, as a pair instead of a boolean: a file
+# that exists is not necessarily the login the dashboard accepts (1.3.6).
+function Get-SavedDashboardLogin {
+  $saved = @{ User = ''; Password = '' }
+  if (-not (Test-Path $LicenseAuthFile)) { return $saved }
+  $lines = @(Get-Content $LicenseAuthFile -ErrorAction SilentlyContinue)
+  if ($lines.Count -ge 1) { $saved.User = ([string]$lines[0]).Trim() }
+  if ($lines.Count -ge 2) { $saved.Password = ([string]$lines[1]).Trim() }
+  return $saved
+}
+
+# What the browser's password dialog asks for. Printed next to the dashboard
+# address, because that dialog gives the customer no hint at all.
+function Show-DashboardLogin {
+  $saved = Get-SavedDashboardLogin
+  if (-not $saved.User) { return }
+  Write-Host ('  login   : ' + $saved.User) -ForegroundColor Cyan
+  Write-Host ('  password: ' + $saved.Password) -ForegroundColor Cyan
+  Write-Host '  the browser asks for these once per session (local and remote access).' -ForegroundColor DarkGray
+}
+
 function Get-LicenseField([string]$Text, [string]$Key) {
   if (-not $Text) { return '' }
   $line = ($Text -split "`r?`n") | Where-Object { $_ -like "$Key=*" } | Select-Object -First 1
@@ -862,7 +889,9 @@ function Test-LicenseReady {
   if (-not (Test-LicenseSupported)) { return $false }
   # The dashboard login is derived from the Expert licence: prepare it here so a
   # customer who only activated the serial never meets a second licence.
-  if (-not (Test-LicenseSaved)) { $null = Sync-DashboardLogin -Quiet }
+  # 1.3.6: called unconditionally - it compares the derived pair with the saved
+  # one, so a licence that changed its login is rebuilt before the browser asks.
+  $null = Sync-DashboardLogin -Quiet
   if (-not (Test-LicenseSaved)) { return $false }
   $text = Invoke-LicenseCheck $LicenseFile $LicenseAuthFile
   if ((Get-LicenseField $text 'status') -eq 'ACTIVE') { return $true }
@@ -986,6 +1015,10 @@ function Show-LicenseStatus {
   Ui-Top
   Ui-Status 'Dashboard' $kind $state
   if ($user) { Ui-Row 'Login' $user ($Cyan + $user + $NoColor) }
+  # The password too: this screen is the only place a customer can read what the
+  # browser is about to ask for.
+  $savedLogin = Get-SavedDashboardLogin
+  if ($savedLogin.Password) { Ui-Row 'Password' $savedLogin.Password ($Cyan + $savedLogin.Password + $NoColor) }
   if ($account) { Ui-Row 'Account' $account ($Cyan + $account + $NoColor) }
   if ($expiry) {
     $endPlain = $expiry
@@ -1125,7 +1158,11 @@ function Show-LicenseMenu {
       '0' { return }
       '1' {
         if (Sync-DashboardLogin) {
-          Write-Tag 'OK' 'the dashboard login is ready - start the dashboard from the main menu (2).'
+          if ($script:DashboardLoginChanged -and (Get-DashboardPid)) {
+            Write-Tag 'WARN' 'the dashboard is running with the old login - start it again from the main menu (2).'
+          } else {
+            Write-Tag 'OK' 'the dashboard login is ready - start the dashboard from the main menu (2).'
+          }
         } else { Write-Tag 'FAIL' $script:DashboardLoginNote }
       }
       '2' { Show-LicenseStatus }
@@ -1519,7 +1556,11 @@ function Get-DashboardLoginExpiry([string]$Path) {
 # caller can say why instead of asking for a licence the customer never had.
 function Sync-DashboardLogin([switch]$Quiet) {
   $script:DashboardLoginNote = ''
-  if (-not (Install-Agent)) {
+  # 1.3.6: install only when nothing is installed. This function now runs on
+  # every start (it compares the derived login with the saved one), and
+  # Install-Agent would otherwise fetch the Agent from GitHub each time on a
+  # machine that runs the .py copy instead of the packaged exe.
+  if (-not (Test-AgentPresent) -and -not (Install-Agent)) {
     $script:DashboardLoginNote = 'the licence Agent is not installed.'
     if (-not $Quiet) { Write-Host $script:DashboardLoginNote -ForegroundColor Red }
     return $false
@@ -1534,8 +1575,28 @@ function Sync-DashboardLogin([switch]$Quiet) {
     if (-not $Quiet) { Write-Host $script:DashboardLoginNote }
     return $false
   }
+  # 1.3.6: compare, do not merely check that the files exist. The derived user
+  # and password change when the Expert stops exporting a licence user (24.0.30
+  # removed the username input, so the token moved from that name to the key
+  # hint), and the expiry moves on every renewal. A login that is merely present
+  # can therefore be one the dashboard refuses: the browser answers 401 and the
+  # page stays blank.
+  $saved = Get-SavedDashboardLogin
+  $sameUser = ($saved.User -eq [string]$material.User) -and
+              ($saved.Password -eq [string]$material.Password)
+  $sameExpiry = ((Get-DashboardLoginExpiry $LicenseFile) -eq [string]$material.Expiry)
+  if ($sameUser -and $sameExpiry) {
+    if (-not $Quiet) {
+      Write-Tag 'OK' 'the dashboard login is up to date:'
+      Show-DashboardLogin
+    }
+    return $true
+  }
   try {
     Write-DashboardLicense $material
+    # Only a changed user or password forces a restart: the running dashboard
+    # reads the pair once, at start.
+    if (-not $sameUser) { $script:DashboardLoginChanged = $true }
   } catch {
     $script:DashboardLoginNote = "the dashboard login could not be saved - $($_.Exception.Message)"
     if (-not $Quiet) { Write-Host $script:DashboardLoginNote -ForegroundColor Red }
@@ -2047,14 +2108,29 @@ function Stop-Dashboard {
 }
 
 function Start-Dashboard([string]$Bind, [int]$Port) {
-  if (Get-DashboardPid) {
-    Write-Host "the dashboard is already running (pid $(Get-DashboardPid))."
-    return
-  }
+  # 1.3.6: the licence check runs first, because it also brings the saved login
+  # up to date. It used to be skipped while a dashboard was running, so a server
+  # started days ago kept the pair it read at start while the card showed a newer
+  # one - the browser then answered 401 and the page stayed blank.
+  $script:DashboardLoginChanged = $false
   if (-not (Test-LicenseReady)) {
     Write-Host 'error: the dashboard needs an active Expert licence - it was not started.' -ForegroundColor Red
     Write-Host 'activate your serial in menu 12 (item 4), then start the dashboard again.'
     return
+  }
+  if (Get-DashboardPid) {
+    if (-not $script:DashboardLoginChanged) {
+      Write-Host "the dashboard is already running (pid $(Get-DashboardPid))."
+      Show-DashboardLogin
+      return
+    }
+    # Measured on 2026-11-28: rewriting dashboard.auth under a live dashboard
+    # leaves it answering 401 for the new pair, while a fresh process accepts it
+    # at once. A changed login therefore needs a restart, not just a write.
+    Write-Host 'the dashboard login changed - restarting the dashboard ...'
+    foreach ($procId in @(Get-DashboardPids)) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $PidFile) { Remove-Item $PidFile -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 1
   }
   if (Test-ServiceInstalled) {
     if (Test-ServiceRunning) {
@@ -2081,8 +2157,8 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
       Write-Host "  local   : http://127.0.0.1:$Port/"
       if ($Bind -eq '0.0.0.0') {
         Write-Host "  remote  : http://<this-pc-ip>:$Port/ (open the port in Windows Firewall)"
-        Write-Host '  access  : the license username and password (menu 12)'
       }
+      Show-DashboardLogin
       return
     }
     Start-Sleep -Seconds 1
