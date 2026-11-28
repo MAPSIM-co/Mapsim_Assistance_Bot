@@ -106,10 +106,11 @@ you can copy it), whether the live snapshot file is being read
 
   1) Status                        - installed? running? which port? service? disk?
   2) Start dashboard               - checks the license first (asks for it when
-                                     none is saved), then local only or internet,
-                                     checks ports; if the dashboard is already
-                                     running it offers to stop it and restart with
-                                     the new settings
+                                     none is saved), then local only (opens with
+                                     no sign-in) or internet (browser asks for the
+                                     license pair), checks ports; if the dashboard
+                                     is already running it offers to stop it and
+                                     restart with the new settings
   3) Stop dashboard                - stops every dashboard process, frees the
                                      port; if the auto-start service is running it
                                      is stopped too (otherwise it would restart it)
@@ -122,8 +123,9 @@ you can copy it), whether the live snapshot file is being read
                                      at boot/login (systemd / LaunchAgent /
                                      scheduled task)
   6) Remove auto-start service     - uninstalls the service/task, keeps the app
-  7) Access mode (local / internet)- switch the bind address and restart; the
-                                     dashboard login is always the license
+  7) Access mode (local / internet)- switch the bind address and restart; local
+                                     opens without a sign-in, internet asks for
+                                     the license username and password
   8) Uninstall everything          - full removal, asks for confirmation first
   9) Expert Advisor: install/update- downloads the newest EA from the newest v*
                                      release tag, copies it (OS-matched .ex5,
@@ -231,8 +233,14 @@ nothing is typed twice.
 - No licence, an expired licence, a mismatch or another account in the snapshot
   → the dashboard is **not started**.
 - If the licence expires while the dashboard is running, it shuts itself down.
-- The web sign-in (local and internet) is the derived dashboard login - the same
-  value in the username and password boxes. `License → 1` prints it again.
+- On this computer the dashboard opens **without a sign-in**: since menu 1.3.7 a
+  small loopback bridge (`dashboard-bridge.py`, run by the menu on
+  `127.0.0.1`) adds the derived pair to each request while the dashboard keeps
+  verifying that pair and the licence. The pair itself is still what protects
+  the page, and `License → 1` prints it.
+- Internet access (bind `0.0.0.0`) keeps the browser dialog - that port is
+  reachable from other machines, so the pair is typed there, the same value in
+  both boxes.
 - If the snapshot is not there yet, the dashboard starts with a warning and
   enforces the account number as soon as the snapshot appears.
 
@@ -468,10 +476,13 @@ and a pattern in `FaRules` when the line mixes fixed text with live values.
 ## Access the dashboard from the internet
 
 By default the dashboard listens on `127.0.0.1` and can only be opened on the
-same computer. To watch it from other machines (your phone, another computer,
-the office), run it with **public mode**: it binds to `0.0.0.0` and asks for
-the license username and password on every request (the same credentials you
-entered in menu 13). The easiest way is the control center: run `Mapsim_BOT`,
+same computer - and in that mode the browser is not asked for anything: the menu
+starts a loopback bridge that supplies the saved licence pair, while the
+dashboard still checks the pair and the licence itself. To watch it from other
+machines (your phone, another computer, the office), run it with **public mode**:
+it binds to `0.0.0.0` and asks for the license username and password on every
+request (no bridge is used there, because the port is reachable from outside).
+The easiest way is the control center: run `Mapsim_BOT`,
 choose **7) Access mode (local / internet)** (or start with menu 2 and pick
 "internet") — it checks the license and the port and restarts the dashboard for
 you. For scripted installs:

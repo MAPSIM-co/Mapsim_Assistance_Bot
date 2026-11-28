@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.3.6'
+$MapsimMenuVersion = '1.3.7'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -71,6 +71,19 @@ $TaskName = 'MapsimDashboard'
 $LicenseDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.mapsim'
 $LicenseFile = Join-Path $LicenseDir 'dashboard.license'
 $LicenseAuthFile = Join-Path $LicenseDir 'dashboard.auth'
+# The dashboard protects itself with HTTP Basic: it compares the licence pair in
+# dashboard.auth and the licence on every request, and there is no switch that
+# turns that off (checked against the frozen build: --access-password is
+# 'deprecated and ignored'). The pair is long by design, so the browser asked
+# for it at every start. The bridge below is the answer: it listens on loopback,
+# adds the pair the menu already saved and forwards the answer untouched, so the
+# dashboard keeps its own check and the customer only opens a link. Local-only
+# mode puts the bridge on the chosen port and the dashboard on the next one;
+# internet mode keeps the browser dialog, because that port is reachable by
+# other machines and the password is what protects it.
+$BridgeFile = Join-Path $MenuDir 'dashboard-bridge.py'
+$BridgePidFile = Join-Path $ConfigDir 'dashboard-bridge.pid'
+$BridgePathInRepo = 'Dashboard_Release/dashboard_bridge.py'
 # The licence Agent (the EA half): the only thing on the customer machine that
 # talks to the licence server. It used to have its own menu
 # (Agent\mapsim-license.ps1), which meant two menus for one product; the
@@ -270,6 +283,13 @@ $script:FaText = @{
   'the dashboard login was prepared from your Expert licence:' = 'ورود داشبورد از لایسنس اکسپرت شما ساخته شد:'
   'the dashboard login is up to date:' = 'ورود داشبورد به‌روز است:'
   'the browser asks for these once per session (local and remote access).' = 'مرورگر این دو را یک بار در هر نشست می‌پرسد (دسترسی محلی و راه دور).'
+  'login   : not needed on this computer (the dashboard opens directly)' = 'ورود    : روی این رایانه لازم نیست (داشبورد مستقیم باز می‌شود)'
+  'the licence and the password are still checked inside the dashboard.' = 'لایسنس و رمز همچنان داخل داشبورد بررسی می‌شوند.'
+  'the dashboard is restarting ...' = 'داشبورد دوباره اجرا می‌شود ...'
+  'note: the no-login bridge could not be installed.' = 'توجه: پل ورود بدون رمز نصب نشد.'
+  'note: the no-login bridge did not start - the browser will ask for the licence login.' = 'توجه: پل ورود بدون رمز اجرا نشد — مرورگر نام کاربری و رمز لایسنس را می‌پرسد.'
+  'note: the no-login bridge did not answer - the browser will ask for the licence login.' = 'توجه: پل ورود بدون رمز پاسخ نداد — مرورگر نام کاربری و رمز لایسنس را می‌پرسد.'
+  'error: the port next to the dashboard port is already used - the no-login address needs it.' = 'خطا: پورت کنار پورت داشبورد در استفاده است — نشانی ورود بدون رمز به آن نیاز دارد.'
   'the dashboard is running with the old login - start it again from the main menu (2).' = 'داشبورد با ورود قدیمی در حال اجراست — از منوی اصلی (گزینه ۲) دوباره اجرا کنید.'
   'the dashboard login changed - restarting the dashboard ...' = 'ورود داشبورد تغییر کرد — داشبورد دوباره اجرا می‌شود ...'
   'the dashboard runs on your Expert licence - preparing the login ...' = 'داشبورد با لایسنس اکسپرت شما کار می‌کند — در حال ساخت ورود ...'
@@ -386,7 +406,8 @@ $script:FaText = @{
   'no service is installed.'          = 'اجرای خودکار نصب نشده است.'
   'remove the auto-start service? (y/n)' = 'اجرای خودکار حذف شود؟ (y/N)'
   'service removed (the app itself stays installed).' = 'اجرای خودکار حذف شد (خود برنامه نصب‌شده می‌ماند).'
-  'sign-in is always the license username and password (menu 12).' = 'ورود همیشه با نام کاربری و رمز لایسنس است (گزینه ۱۲).'
+  'local only: the dashboard opens on this computer without a login (the licence is still checked).' = 'فقط محلی: داشبورد روی این رایانه بدون پرسیدن ورود باز می‌شود (لایسنس همچنان بررسی می‌شود).'
+  'internet: the browser asks for the license username and password (menu 12).' = 'اینترنت: مرورگر نام کاربری و رمز لایسنس را می‌پرسد (منوی ۱۲).'
   '1) local only'                     = '۱) فقط این رایانه'
   '2) internet (any device on your network / the internet)' = '۲) اینترنت (هر دستگاه در شبکه یا اینترنت)'
   'saved: internet access on 0.0.0.0.' = 'ذخیره شد: دسترسی اینترنت روی 0.0.0.0.'
@@ -831,6 +852,18 @@ function Show-DashboardLogin {
   Write-Host '  the browser asks for these once per session (local and remote access).' -ForegroundColor DarkGray
 }
 
+# 1.3.7: local-only mode opens the dashboard without the browser dialog, so the
+# pair is printed only when it is still needed (internet mode, or a bridge that
+# could not start).
+function Show-DashboardAccess([switch]$Bridged) {
+  if ($Bridged) {
+    Write-Host '  login   : not needed on this computer (the dashboard opens directly)' -ForegroundColor Cyan
+    Write-Host '  the licence and the password are still checked inside the dashboard.' -ForegroundColor DarkGray
+    return
+  }
+  Show-DashboardLogin
+}
+
 function Get-LicenseField([string]$Text, [string]$Key) {
   if (-not $Text) { return '' }
   $line = ($Text -split "`r?`n") | Where-Object { $_ -like "$Key=*" } | Select-Object -First 1
@@ -842,6 +875,12 @@ function Get-LicenseField([string]$Text, [string]$Key) {
 function Quote-Arg([string]$Value) {
   if ($Value -match '[\s"]') { return '"' + ($Value -replace '"', '\"') + '"' }
   return $Value
+}
+
+# Turns a value into a single-quoted PowerShell literal. The auto-start task runs
+# a generated script, and a path with an apostrophe would break a bare literal.
+function Get-PsLiteral([string]$Value) {
+  return "'" + ([string]$Value -replace "'", "''") + "'"
 }
 
 # The dashboard is a windowed app: it has no console, so the result comes back
@@ -1879,6 +1918,28 @@ function Get-DashboardPid {
   return $null
 }
 
+# The bridge is a python process, so it is found by its command line: the pid
+# file is only the fast path (an older menu or the auto-start task may have
+# started it).
+function Get-BridgePids {
+  $ids = @()
+  if (Test-Path $BridgePidFile) {
+    $pidValue = (Get-Content $BridgePidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($pidValue -and (Get-Process -Id $pidValue -ErrorAction SilentlyContinue)) { $ids += [int]$pidValue }
+  }
+  foreach ($proc in (Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='py.exe'" -ErrorAction SilentlyContinue)) {
+    if ($proc.ProcessId -eq $PID) { continue }
+    if ($proc.CommandLine -and $proc.CommandLine -like "*$BridgeFile*") { $ids += [int]$proc.ProcessId }
+  }
+  return @($ids | Select-Object -Unique)
+}
+
+function Get-BridgePid {
+  $ids = @(Get-BridgePids)
+  if ($ids.Count -gt 0) { return $ids[0] }
+  return $null
+}
+
 function Trim-Log([string]$Path) {
   if (-not (Test-Path $Path)) { return }
   $item = Get-Item $Path -ErrorAction SilentlyContinue
@@ -2034,9 +2095,21 @@ function Install-Service {
     Stop-Dashboard | Out-Null
   }
   $servicePort = Get-CurrentPort
-  $action = New-ScheduledTaskAction -Execute $Binary -Argument "--no-browser --port $servicePort" -WorkingDirectory $AppDir
+  # 1.3.7: at logon the task has to bring up the same pair a manual start does,
+  # otherwise the first visit after a logon asks for the pair again.
+  $python = $null
+  if ((Get-CurrentBind) -eq '127.0.0.1') { $python = Install-Bridge }
+  if ($python) {
+    $launcher = Write-DashboardLauncher $servicePort ($servicePort + 1) $python
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File " + (Quote-Arg $launcher)) -WorkingDirectory $AppDir
+  } else {
+    $action = New-ScheduledTaskAction -Execute $Binary -Argument "--no-browser --port $servicePort" -WorkingDirectory $AppDir
+  }
   $trigger = New-ScheduledTaskTrigger -AtLogOn
-  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel LeastPrivilege
+  # 1.3.7: 'LeastPrivilege' is the .NET name; Windows PowerShell 5.1 generates
+  # its own enum for this parameter and only accepts Limited/Highest, so the old
+  # value made Install-Service fail before the task was ever registered.
+  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
   # Restarts are capped (3 tries, one minute apart); no 72-hour execution limit.
   $settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
@@ -2088,15 +2161,98 @@ function Disable-ServiceTask {
   if (Test-ServiceInstalled) { Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
 }
 
+# 1.3.7: the bridge ships next to the menu, never inside AppDir, because an
+# update replaces AppDir wholesale. A copy beside the running menu file wins (a
+# developer machine, or an install that already fetched it); otherwise the file
+# is fetched once and kept.
+function Install-Bridge {
+  $python = Get-PythonExe
+  if (-not $python) { return $null }
+  $source = ''
+  if ($PSScriptRoot) { $source = Join-Path $PSScriptRoot 'dashboard_bridge.py' }
+  try {
+    if ($source -and (Test-Path $source) -and ($source -ne $BridgeFile)) {
+      if (-not (Test-Path $BridgeFile) -or (Get-Item $source).Length -ne (Get-Item $BridgeFile).Length) {
+        New-Item -ItemType Directory -Force $MenuDir | Out-Null
+        Copy-Item -Force $source $BridgeFile
+      }
+    } elseif (-not (Test-Path $BridgeFile)) {
+      New-Item -ItemType Directory -Force $MenuDir | Out-Null
+      Invoke-WebRequest -Uri (Get-PinnedUrl $BridgePathInRepo) -OutFile $BridgeFile -TimeoutSec 60 -UseBasicParsing
+    }
+  } catch {
+    Write-Host 'note: the no-login bridge could not be installed.' -ForegroundColor Yellow
+    Write-Host ('  ' + $_.Exception.Message)
+    return $null
+  }
+  if (-not (Test-Path $BridgeFile)) { return $null }
+  return $python
+}
+
+# Started before the dashboard on purpose: for a moment the upstream port is
+# empty, which the bridge answers with 502, and nobody is browsing yet.
+function Start-DashboardBridge([int]$Port, [int]$UpstreamPort, $Python) {
+  $cli = @($Python.Args) + @('-u', $BridgeFile, '--port', "$Port", '--upstream-port', "$UpstreamPort", '--pid-file', $BridgePidFile)
+  $line = ($cli | ForEach-Object { Quote-Arg $_ }) -join ' '
+  try {
+    $proc = Start-Process -FilePath $Python.File -ArgumentList $line -WorkingDirectory $MenuDir -WindowStyle Hidden -PassThru
+  } catch {
+    Write-Host "note: the no-login bridge did not start - $($_.Exception.Message)" -ForegroundColor Yellow
+    return $false
+  }
+  Set-Content $BridgePidFile $proc.Id
+  for ($i = 0; $i -lt 20; $i++) {
+    if (Test-PortListening $Port) { return $true }
+    if ($proc.HasExited) { break }
+    Start-Sleep -Milliseconds 250
+  }
+  Write-Host 'note: the no-login bridge did not answer - the browser will ask for the licence login.' -ForegroundColor Yellow
+  if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  if (Test-Path $BridgePidFile) { Remove-Item $BridgePidFile -ErrorAction SilentlyContinue }
+  return $false
+}
+
+function Stop-Bridge {
+  $ids = @(Get-BridgePids)
+  foreach ($procId in $ids) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue }
+  if (Test-Path $BridgePidFile) { Remove-Item $BridgePidFile -ErrorAction SilentlyContinue }
+  return $ids
+}
+
+# The auto-start task used to run the dashboard binary itself. With the bridge
+# the task starts two processes that belong together, so it runs this generated
+# script instead: the bridge, then the dashboard. Waiting for the dashboard is
+# what keeps the task running, so its restart-on-failure still applies, and the
+# bridge is stopped when the dashboard ends so the next start gets a clean port.
+function Write-DashboardLauncher([int]$Port, [int]$UpstreamPort, $Python) {
+  $launcher = Join-Path $ConfigDir 'dashboard-launch.ps1'
+  $cli = @($Python.Args) + @('-u', $BridgeFile, '--port', "$Port", '--upstream-port', "$UpstreamPort", '--pid-file', $BridgePidFile)
+  $line = ($cli | ForEach-Object { Quote-Arg $_ }) -join ' '
+  $lines = @(
+    '# written by the Mapsim BOT control center - the auto-start task runs it',
+    '# the no-login bridge first, then the dashboard; the task lives as long as the dashboard',
+    '$ErrorActionPreference = ''Continue''',
+    ('$bridge = Start-Process -FilePath ' + (Get-PsLiteral $Python.File) + ' -ArgumentList ' + (Get-PsLiteral $line) + ' -WorkingDirectory ' + (Get-PsLiteral $MenuDir) + ' -WindowStyle Hidden -PassThru'),
+    ('$exe = Start-Process -FilePath ' + (Get-PsLiteral $Binary) + ' -ArgumentList ' + (Get-PsLiteral ('--no-browser --port ' + $UpstreamPort)) + ' -WorkingDirectory ' + (Get-PsLiteral $AppDir) + ' -PassThru'),
+    ('Set-Content ' + (Get-PsLiteral $PidFile) + ' $exe.Id'),
+    '$exe.WaitForExit()',
+    'if ($bridge -and -not $bridge.HasExited) { Stop-Process -Id $bridge.Id -Force -ErrorAction SilentlyContinue }'
+  )
+  New-Item -ItemType Directory -Force $ConfigDir | Out-Null
+  Set-Content -Path $launcher -Value $lines -Encoding UTF8
+  return $launcher
+}
+
 function Stop-Dashboard {
   $wasService = Test-ServiceRunning
   if ($wasService) {
     Stop-ServiceTask
     Write-Host 'auto-start task stopped (it starts again at the next logon; menu 6 removes it).'
   }
+  $bridgeIds = @(Stop-Bridge)
   $ids = @(Get-DashboardPids)
   if ($ids.Count -eq 0) {
-    if (-not $wasService) { Write-Host 'the dashboard is not running.' }
+    if (-not $wasService -and $bridgeIds.Count -eq 0) { Write-Host 'the dashboard is not running.' }
     if (Test-Path $PidFile) { Remove-Item $PidFile -ErrorAction SilentlyContinue }
     Trim-Logs
     return
@@ -2118,19 +2274,33 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
     Write-Host 'activate your serial in menu 12 (item 4), then start the dashboard again.'
     return
   }
-  if (Get-DashboardPid) {
-    if (-not $script:DashboardLoginChanged) {
-      Write-Host "the dashboard is already running (pid $(Get-DashboardPid))."
-      Show-DashboardLogin
+  # 1.3.7: local-only access goes through the bridge, so the browser never asks
+  # for the licence pair; internet access keeps the dashboard's own dialog,
+  # because that port is reachable by other machines. A machine without python
+  # keeps the dialog too - the bridge is the only extra piece.
+  $python = $null
+  if ($Bind -eq '127.0.0.1') { $python = Install-Bridge }
+  $bridged = [bool]$python
+  $dashPid = Get-DashboardPid
+  if ($dashPid) {
+    if (-not $script:DashboardLoginChanged -and ($bridged -eq [bool](Get-BridgePid))) {
+      Write-Host "the dashboard is already running (pid $dashPid)."
+      Show-DashboardAccess -Bridged:$bridged
       return
     }
     # Measured on 2026-11-28: rewriting dashboard.auth under a live dashboard
     # leaves it answering 401 for the new pair, while a fresh process accepts it
-    # at once. A changed login therefore needs a restart, not just a write.
-    Write-Host 'the dashboard login changed - restarting the dashboard ...'
+    # at once. A changed login therefore needs a restart, not just a write. The
+    # same restart is what moves a running instance behind the bridge.
+    Write-Host 'the dashboard is restarting ...'
+    Stop-Bridge | Out-Null
     foreach ($procId in @(Get-DashboardPids)) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue }
     if (Test-Path $PidFile) { Remove-Item $PidFile -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
+  } else {
+    # A bridge left behind by an earlier run (or by a killed dashboard) would
+    # hold the port and answer 502 forever.
+    Stop-Bridge | Out-Null
   }
   if (Test-ServiceInstalled) {
     if (Test-ServiceRunning) {
@@ -2144,11 +2314,27 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
     Write-Host "error: port $Port is already used by another program." -ForegroundColor Red
     return
   }
+  $exePort = $Port
+  if ($bridged) {
+    $exePort = $Port + 1
+    if (Test-PortListening $exePort) {
+      Write-Host 'error: the port next to the dashboard port is already used - the no-login address needs it.' -ForegroundColor Red
+      return
+    }
+  }
   Write-EnvFile $Bind
   $env:MAPSIM_DASHBOARD_BIND = $Bind
   New-Item -ItemType Directory -Force $ConfigDir | Out-Null
   Trim-Logs
-  $proc = Start-Process -FilePath $Binary -ArgumentList '--no-browser', "--port", "$Port" -WorkingDirectory $AppDir -WindowStyle Hidden -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err" -PassThru
+  if ($bridged) {
+    if (Start-DashboardBridge $Port $exePort $python) {
+      Write-Host "bridge   : 127.0.0.1:$Port -> 127.0.0.1:$exePort (this computer needs no login)"
+    } else {
+      $bridged = $false
+      $exePort = $Port
+    }
+  }
+  $proc = Start-Process -FilePath $Binary -ArgumentList '--no-browser', "--port", "$exePort" -WorkingDirectory $AppDir -WindowStyle Hidden -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err" -PassThru
   Set-Content $PidFile $proc.Id
   for ($i = 0; $i -lt 20; $i++) {
     if ((Get-DashboardPid) -and (Test-DashboardUp $Port)) {
@@ -2158,7 +2344,7 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
       if ($Bind -eq '0.0.0.0') {
         Write-Host "  remote  : http://<this-pc-ip>:$Port/ (open the port in Windows Firewall)"
       }
-      Show-DashboardLogin
+      Show-DashboardAccess -Bridged:$bridged
       return
     }
     Start-Sleep -Seconds 1
@@ -2850,7 +3036,8 @@ function Show-Menu {
       '7' {
         if (-not (Test-Installed)) { Write-Host 'not installed yet - use menu 4.'; continue }
         Write-Host "current bind: $(Get-CurrentBind)"
-        Write-Host 'sign-in is always the license username and password (menu 12).'
+        Write-Host 'local only: the dashboard opens on this computer without a login (the licence is still checked).'
+        Write-Host 'internet: the browser asks for the license username and password (menu 12).'
         Write-Host '  1) local only'
         Write-Host '  2) internet (any device on your network / the internet)'
         $m = Read-Default 'choose 1 or 2' '1'
