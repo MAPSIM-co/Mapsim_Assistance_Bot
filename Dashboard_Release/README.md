@@ -504,6 +504,35 @@ changed, and no new dashboard release was created. Only the menu's own
 self-update counter advanced (1.3.9 -> 1.4.0), which is what makes installed
 copies pick the change up on their next start.
 
+### A log that scrolls (menu 1.4.1)
+
+The Persian window's log had `ScrollBars = 'None'`, on the belief that a
+right-to-left RichTextBox paints its scrollbar over the text. With no bar the
+control has no scroll range at all: `ScrollToCaret()` had nothing to move, the
+wheel had nothing to turn, and every line below the window's bottom edge was
+simply unreachable. A long page - the licence screen above all - therefore ended
+in mid-sentence with no way to read the rest.
+
+The belief was measured and found false on this build: a docked log of 908 px
+reports 891 px of client area with the bar shown, so the control reserves the
+bar's width and no text runs under it. The bar is now `Vertical`, sitting at the
+reading edge (left in Persian, right in English), and the caret follow that was
+already in `Write-GuiLine` finally moves the page.
+
+Two further gaps were closed with it. Windows delivers a wheel turn to the
+control that holds the focus, and while the menu asks a question that is the
+answer box, not the log - measured: a turn over the log moved it 0 lines with the
+box focused and 18 with the log focused. A small message filter now hands the
+turn to the log whenever the pointer is over it, without taking the focus off
+the answer box, and it is re-pointed when a language change recreates the log's
+handle. And the answer strip and the error strip each take height from the log
+when they appear, which left the line just printed - usually the question itself
+- below the new bottom edge; the log now follows the caret on every size change.
+
+Again a presentation layer only: no menu item, number, licence rule or
+calculation changed and no new dashboard release was created. Only the menu's
+self-update counter advanced (1.4.0 -> 1.4.1).
+
 ## Access the dashboard from the internet
 
 By default the dashboard listens on `127.0.0.1` and can only be opened on the

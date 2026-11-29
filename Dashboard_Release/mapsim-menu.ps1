@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.4.0'
+$MapsimMenuVersion = '1.4.1'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -3366,6 +3366,7 @@ $script:GuiErrorTimer = $null
 $script:GuiErrorKind = 'FAIL'
 $script:GuiErrorPhase = 0.0
 $script:GuiErrorUntil = 0
+$script:GuiWheel = $null
 
 # Any machine that can run the dashboard also has Segoe UI or Tahoma, both of
 # which shape Persian, so the window never needs a font file installed; a bundled
@@ -3448,6 +3449,9 @@ function Set-GuiLanguage {
   # the page is read from explicitly; Paint-GuiError puts the severity bar on the
   # same edge. Both languages then read logo-first.
   try { $script:GuiErrorPic.Dock = $(if ($rtl) { 'Right' } else { 'Left' }) } catch { }
+  # Changing RightToLeft recreates the log's window handle, and the wheel router
+  # holds a handle, not a control: point it at the new one or the wheel dies here.
+  try { if ($script:GuiWheel -and $script:GuiLog) { $script:GuiWheel.Target = $script:GuiLog.Handle } } catch { }
 }
 
 # The console colours (30-37) on a dark log; the palette is the same as the
@@ -3823,13 +3827,29 @@ function Initialize-MapsimHost {
     $log.ReadOnly = $true
     $log.BorderStyle = 'None'
     $log.WordWrap = $true
-    # No scrollbar: an RTL RichTextBox paints its scrollbar over the left end of
-    # the text, and the log already follows the caret at the end of every line.
-    $log.ScrollBars = 'None'
+    # A vertical bar, not none. With 'None' the log had no scroll range at all, so
+    # ScrollToCaret could not move the page and every line below the window was
+    # simply lost - the truncation reported on the licence screen. The bar sits at
+    # the reading edge (left in Persian, right in English) and the control reserves
+    # its width: measured 908 px docked against 891 px of client, so the text does
+    # not run under it and no inset is needed.
+    $log.ScrollBars = 'Vertical'
     $log.BackColor = [System.Drawing.ColorTranslator]::FromHtml('#14161B')
     $log.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#E6EDF3')
     $log.Font = $script:GuiFont
     $log.DetectUrls = $false
+    # The answer strip and the error strip both take height from the log when they
+    # appear, and a page that ended at the old bottom edge then sits below the new
+    # one - the question itself was the line that disappeared. Following the caret
+    # on every size change keeps the newest line on screen through all of them.
+    $log.Add_ClientSizeChanged({
+      if (-not $script:GuiLog) { return }
+      try {
+        $script:GuiLog.SelectionStart = $script:GuiLog.TextLength
+        $script:GuiLog.SelectionLength = 0
+        $script:GuiLog.ScrollToCaret()
+      } catch { }
+    })
 
     $panel = New-Object System.Windows.Forms.Panel
     $panel.Dock = 'Bottom'
@@ -3940,6 +3960,7 @@ function Initialize-MapsimHost {
     $form.Show()
     [System.Windows.Forms.Application]::DoEvents()
     $form.Activate()
+    Start-GuiWheel
 
     # The shim owns the console window it opened, so it is hidden once the menu
     # has a window of its own; started from an existing terminal the console is
@@ -3962,6 +3983,64 @@ function Initialize-MapsimHost {
   }
 }
 
+# Windows delivers a wheel turn to the control that holds the focus, and while
+# the menu is asking a question that is the answer box, not the log. Measured on
+# this machine: with the box focused a real turn over the log moved it by 0
+# lines, with the log focused the same turn moved it by 18. This filter hands the
+# turn to the log whenever the pointer is over it, without taking the focus off
+# the answer box, so a page can be read back while the prompt is still waiting.
+function Get-GuiWheelType {
+  if (-not ('MapsimGuiWheel' -as [type])) {
+    try {
+      Add-Type -Language CSharp -ReferencedAssemblies 'System.Windows.Forms.dll', 'System.Drawing.dll' -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+public sealed class MapsimGuiWheel : IMessageFilter {
+    public IntPtr Target;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    public bool PreFilterMessage(ref Message m) {
+        if (m.Msg != 0x020A) { return false; }
+        if (Target == IntPtr.Zero) { return false; }
+        Control log = Control.FromHandle(Target);
+        if (log == null || !log.IsHandleCreated || !log.Visible) { return false; }
+        if (log.Focused) { return false; }
+        int lp = m.LParam.ToInt32();
+        Point p = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
+        if (!log.RectangleToScreen(log.ClientRectangle).Contains(p)) { return false; }
+        SendMessage(Target, m.Msg, m.WParam, m.LParam);
+        return true;
+    }
+}
+'@
+    } catch { return $null }
+  }
+  return ('MapsimGuiWheel' -as [type])
+}
+
+function Start-GuiWheel {
+  if ($script:GuiWheel) { return }
+  $type = Get-GuiWheelType
+  if (-not $type -or -not $script:GuiLog) { return }
+  try {
+    $filter = [Activator]::CreateInstance($type)
+    $filter.Target = $script:GuiLog.Handle
+    [System.Windows.Forms.Application]::AddMessageFilter($filter)
+    $script:GuiWheel = $filter
+  } catch { $script:GuiWheel = $null }
+}
+
+function Stop-GuiWheel {
+  if (-not $script:GuiWheel) { return }
+  try { [System.Windows.Forms.Application]::RemoveMessageFilter($script:GuiWheel) } catch { }
+  $script:GuiWheel = $null
+}
+
 # The console handle is needed twice: once to hide the console the shim opened,
 # once to bring it back when the menu switches to English.
 function Get-ConsoleHostType {
@@ -3980,6 +4059,7 @@ function Close-MapsimHost {
   if (-not $script:GuiHost) { return }
   $script:GuiAlive = $false
   $script:GuiHost = $false
+  Stop-GuiWheel
   try { $script:GuiForm.Close() } catch { }
   try { $script:GuiForm.Dispose() } catch { }
   try { $script:GuiErrorTimer.Stop(); $script:GuiErrorTimer.Dispose() } catch { }
