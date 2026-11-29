@@ -105,10 +105,10 @@ you can copy it), whether the live snapshot file is being read
 75–89%, red 90% or more).
 
   1) Status                        - installed? running? which port? service? disk?
-  2) Start dashboard               - checks the license first (asks for it when
-                                     none is saved), then local only (opens with
-                                     no sign-in) or internet (browser asks for the
-                                     license pair), checks ports; if the dashboard
+  2) Start dashboard               - checks the licence backstage first, then
+                                     local only (opens with nothing to type) or
+                                     internet (a short access key protects the
+                                     port), checks ports; if the dashboard
                                      is already running it offers to stop it and
                                      restart with the new settings
   3) Stop dashboard                - stops every dashboard process, frees the
@@ -124,8 +124,9 @@ you can copy it), whether the live snapshot file is being read
                                      scheduled task)
   6) Remove auto-start service     - uninstalls the service/task, keeps the app
   7) Access mode (local / internet)- switch the bind address and restart; local
-                                     opens without a sign-in, internet asks for
-                                     the license username and password
+                                     opens with nothing to type, internet needs
+                                     a short access key (the menu prints the
+                                     ready-to-open link with the key in it)
   8) Uninstall everything          - full removal, asks for confirmation first
   9) Expert Advisor: install/update- downloads the newest EA from the newest v*
                                      release tag, copies it (OS-matched .ex5,
@@ -143,24 +144,22 @@ you can copy it), whether the live snapshot file is being read
                                      `C:` and other drive letters are mapped to the
                                      detected Wine prefix and `MQL5/Files/MapsimLive/
                                      snapshot.json` is derived from it
- 13) License (one serial: Expert  - a submenu with two halves of one licence:
+ 13) License (one serial: Expert  - one licence for both halves. The submenu:
      + dashboard)
-                                       1-3 the dashboard login, derived from the
-                                           Expert licence: build or refresh it,
-                                           show its status (user, account,
-                                           expiry, days left) or remove it (it is
-                                           rebuilt on the next start). The
-                                           dashboard only starts with a valid,
-                                           unexpired licence and uses that login
-                                           for the web sign-in
-                                      4-11 the Expert licence (serial): activate
-                                           with the serial, status, register the
-                                           MetaTrader folder, refresh now,
-                                           verify, device identity, automatic
-                                           refresh on/off, remove it from this
-                                           machine
-                                      12   an old, separate dashboard licence -
-                                           only for customers support sent one to
+                                      1  activate the Expert with a serial
+                                      2  show the Expert licence in detail
+                                      3  register the MetaTrader folder (MQL5)
+                                      4  refresh the Expert licence now
+                                      5  verify the licence locally (no internet)
+                                      6  device identity (send this to support)
+                                      7  automatic refresh on / off
+                                      8  remove the licence from this machine
+                                      9  show what the dashboard answers for
+                                         this machine - the same verdict its
+                                         error page would show
+                                     There is no dashboard login to build any
+                                     more: the same lease opens the Expert and
+                                     the dashboard
  14) Update policy (notify/auto/off)- how a newer dashboard release is handled
                                      (see **Dashboard updates** below)
  15) Exit
@@ -210,58 +209,50 @@ without a valid license the service is not started.
 ### License (one serial: Expert + dashboard)
 
 The dashboard and the Expert run on **one licence**: the serial bought on
-<https://shop.mapsim.shop>. Nothing about the dashboard is bought separately and
-nothing is typed twice.
+<https://shop.mapsim.shop>. Nothing about the dashboard is bought separately,
+nothing is typed twice, and since menu 1.5.0 / dashboard 2.1.0 there is **no
+second credential at all** - no dashboard username, no dashboard password.
 
-- **The Expert half** is items **4-11** of the License menu. It reads a signed
-  lease that the licence Agent keeps in `~/.mapsim` and copies into
-  `<MQL5>/Files/MapsimLive`.
-- **The dashboard half** is derived from that lease. Items **1-3** ask the Agent
-  for the values the lease already proves (user, password, account, expiry) and
-  seal them into `~/.mapsim/dashboard.license` and `~/.mapsim/dashboard.auth`
-  (`%USERPROFILE%\.mapsim\...` on Windows), readable only by your account. The
-  installed build re-checks those values against the Expert's own export -
-  username, active code, expiry against the **broker clock** and the account
-  number from the live snapshot - so a wrong, stale or copied file unlocks
-  nothing.
-- The login is rebuilt automatically after every activation (item 4), after
-  every refresh or renewal (item 7) and on every dashboard start when the saved
-  one no longer verifies, so it can never quietly fall behind the Expert.
-- Item **12** keeps the old separate dashboard licence for customers support
-  sent one to; a new customer never needs it.
-
-- No licence, an expired licence, a mismatch or another account in the snapshot
-  → the dashboard is **not started**.
-- If the licence expires while the dashboard is running, it shuts itself down.
-- On this computer the dashboard opens **without a sign-in**: since menu 1.3.7 a
-  small loopback bridge (`dashboard-bridge.py`, run by the menu on
-  `127.0.0.1`) adds the derived pair to each request while the dashboard keeps
-  verifying that pair and the licence. The pair itself is still what protects
-  the page, and `License → 1` prints it.
-- Internet access (bind `0.0.0.0`) keeps the browser dialog - that port is
-  reachable from other machines, so the pair is typed there, the same value in
-  both boxes.
-- If the snapshot is not there yet, the dashboard starts with a warning and
-  enforces the account number as soon as the snapshot appears.
+- The licence Agent keeps a signed lease in `~/.mapsim` and copies it into
+  `<MQL5>/Files/MapsimLive`. The Expert reads it there; the installed dashboard
+  build verifies the very same lease backstage on **every request**, through
+  the Agent's own verifier (`lease_gate.py` bundled in the build). Nothing is
+  derived, sealed or compared into a second file any more.
+- On this computer the dashboard opens **with nothing to type**. The licence
+  gate alone decides what the client sees.
+- A healthy licence (ACTIVE, or GRACE with a renewal warning) shows the
+  dashboard. A blocked licence answers with a branded bilingual page pointing
+  at the shop and support; a customer-fixable problem (no lease yet, Agent not
+  installed, expired) answers with a fix-it page that says exactly what to do.
+  Security and ban states are never bypassable.
+- If the licence stops being usable while the dashboard is running, the next
+  request gets the notice page instead of data - the gate is per request, not
+  only at startup.
+- Upgrading from an older menu removes the leftover `~/.mapsim/dashboard.license`
+  and `~/.mapsim/dashboard.auth` files once and prints a note: they have no
+  consumer any more.
 
 There are exactly two products and one menu. The serial knows which product it
 was sold as (assistant: every phase-one feature except automatic trading, or
 full), the server answers with that product in the lease and the menu never
 asks you to choose one - so the same key and the same items work for both.
 
-- **4) Activate** is the only step a new customer needs. On the first run the
-  menu registers the MetaTrader folder (item 6 does it on its own), asks for the
-  serial, activates, copies the lease into every terminal it found and then
-  builds the dashboard login from that lease.
+- **1) Activate** is the only step a new customer needs. On the first run the
+  menu registers the MetaTrader folder (item 3 does it on its own), asks for the
+  serial, activates and copies the lease into every terminal it found. The
+  dashboard is ready the moment the lease verifies.
 - Without that folder the lease stays in `~/.mapsim` and the Expert reports
   `NO LEASE` - a missing path, not a broken key.
-- **10) automatic refresh** installs an hourly job (Task Scheduler, systemd user
+- **7) automatic refresh** installs an hourly job (Task Scheduler, systemd user
   timer or launchd agent) so the lease is renewed in the background; the Agent
   itself only calls the server when the lease is older than six hours, so the
   hourly wake-up costs one process start and no network. Without it the lease is
   refreshed whenever you use the menu.
-- **11) remove** deletes the licence and the terminal copies; the Expert then
-  keeps managing open trades but opens no new ones.
+- **8) remove** deletes the licence and the terminal copies; the Expert then
+  keeps managing open trades but opens no new ones, and the dashboard shows its
+  fix-it page.
+- **9) licence check** prints the dashboard's own answer for this machine
+  (status, days left, next step) so support can read it over the phone.
 - The Agent (`mapsim_license_agent.py`) is downloaded on first use into
   `~/.local/share/MapsimBOT/agent` (`%LOCALAPPDATA%\MapsimBOT\agent` on
   Windows), so a customer never installs a second program and never opens a
@@ -386,7 +377,7 @@ The installer flags still work when the installer file is run directly
 
 | Option | macOS/Linux | Windows | Effect |
 |---|---|---|---|
-| `--public` / `-Public` | ✓ | ✓ | install with internet access (sign in with the license) |
+| `--public` / `-Public` | ✓ | ✓ | install with internet access (protected by an access key) |
 | `--service` / `-Service` | ✓ | ✓ | also enable auto-start after every reboot |
 | `--remove-service` / `-RemoveService` | ✓ | ✓ | remove the auto-start service (keeps the app) |
 | `--uninstall` / `-Uninstall` | ✓ | ✓ | remove the dashboard completely |
@@ -536,23 +527,21 @@ self-update counter advanced (1.4.0 -> 1.4.1).
 ## Access the dashboard from the internet
 
 By default the dashboard listens on `127.0.0.1` and can only be opened on the
-same computer - and in that mode the browser is not asked for anything: the menu
-starts a loopback bridge that supplies the saved licence pair, while the
-dashboard still checks the pair and the licence itself. To watch it from other
-machines (your phone, another computer, the office), run it with **public mode**:
-it binds to `0.0.0.0` and asks for the license username and password on every
-request (no bridge is used there, because the port is reachable from outside).
-The easiest way is the control center: run `Mapsim_BOT`,
-choose **7) Access mode (local / internet)** (or start with menu 2 and pick
-"internet") — it checks the license and the port and restarts the dashboard for
-you. For scripted installs:
+same computer - and in that mode there is **nothing to type**: the licence is
+verified backstage on every request. To watch it from other machines (your
+phone, another computer, the office), run it with **public mode**: it binds to
+`0.0.0.0` and a short **access key** protects the port. The easiest way is the
+control center: run `Mapsim_BOT`, choose **7) Access mode (local / internet)**
+(or start with menu 2 and pick "internet") — it checks the licence and the port,
+creates the key if needed and prints the ready-to-open link. For scripted
+installs:
 
 ```sh
 # macOS / Linux (install + start, public)
 sh install.sh --public
 
-# or, for an installed dashboard (the license is read from ~/.mapsim):
-mapsim-dashboard --bind 0.0.0.0 --no-browser
+# or, for an installed dashboard (the licence is read from ~/.mapsim):
+mapsim-dashboard --bind 0.0.0.0 --access-key "a-long-enough-secret" --no-browser
 ```
 
 ```powershell
@@ -560,18 +549,23 @@ mapsim-dashboard --bind 0.0.0.0 --no-browser
 .\install.ps1 -Public
 ```
 
-After that, open `http://<machine-ip>:8765/` from any device and sign in with
-the license username and password. They are stored in
-`~/.mapsim/dashboard.license` and `~/.mapsim/dashboard.auth`
-(`%USERPROFILE%\.mapsim\...` on Windows), readable only by your account.
+The key is resolved in this order: the `--access-key` argument, the
+`MAPSIM_DASHBOARD_ACCESS_KEY` environment variable, then
+`~/.mapsim/dashboard.access` (`%USERPROFILE%\.mapsim\dashboard.access` on
+Windows). It must be at least 12 characters. Open
+`http://<machine-ip>:8765/?k=<key>` once from any device: the key is exchanged
+for an HttpOnly, SameSite=Strict session cookie (12 hours, kept in server
+memory only) and the address bar is cleaned by a redirect. A public bind
+**without** a key is refused at startup with a four-line explanation - the
+port is never left open.
 
 > Security notes
-> - The app requires a valid license before it starts, and the web login is the
->   license username and password — there is no separate dashboard password.
+> - The licence gate runs on every request regardless of the access mode; the
+>   access key only protects the port, it never replaces the licence.
 > - For anything beyond a trusted LAN, put the dashboard behind **HTTPS**
 >   (for example `caddy reverse-proxy --from https://dash.example.com
->   --to 127.0.0.1:8765`) or an **SSH tunnel** / VPN, because the sign-in
->   travels unencrypted over plain HTTP.
+>   --to 127.0.0.1:8765`) or an **SSH tunnel** / VPN, because the key and the
+>   cookie travel unencrypted over plain HTTP.
 > - On Linux you may need to open the port, e.g. `sudo ufw allow 8765/tcp`.
 > - On Windows the installer adds a firewall rule when it can; otherwise run
 >   PowerShell as Administrator once.
@@ -744,16 +738,16 @@ what the browser guesses.
 
 - **Headline figures** - licence state, days remaining, snapshot age and the
   version pair (dashboard and the Expert build that wrote the snapshot).
-- **Licence terms** - user, product, source, expiry date, days left, the
-  account inside the licence, the account the terminal is logged into, and
-  the device fingerprint.
+- **Licence terms** - product, expiry date, days left, the account inside the
+  licence and the account the terminal is logged into. Since 2.1.0 the customer
+  never sees a username, a device fingerprint or an internal file path here.
 - **What the licence allows** - new entries, position management, device app,
   device assistance, MT5 terminal and database, each marked ALLOWED or
   BLOCKED, so a licence that was downgraded without notice is visible
   immediately.
-- **Transport and exposure** - the login mode (licence pair or password), the
-  bind address, uptime, the snapshot source (local file, bridge or SFTP),
-  schema, sequence, size, read counters and the full path being polled.
+- **Transport and exposure** - the access mode ("none (this computer)" on
+  loopback, "access key" beyond it), the bind address, uptime, the snapshot
+  source (local file or SFTP), schema, sequence, size and read counters.
 - **Health checklist** - six rows (licence, freshness, terminal, account
   binding, transport, exposure) in ok / attention / critical state, summarised
   in one badge.
@@ -800,37 +794,40 @@ Outputs:
 
 ### Verify the build
 
-The dashboard needs a valid license even in demo mode, so the smoke test takes
-a license and the matching username/password:
+Since 2.1.0 there is no licence file and no username/password to pass. The
+smoke test starts the artifact in demo mode on a free port and accepts either
+outcome that proves the build works: a healthy `/api/snapshot` payload, or the
+licence gate's branded bilingual notice (403 locked / 503 fixable) with its
+public `notice.css`.
 
 ```bash
 # macOS
-python smoke_test.py --artifact dist/MapsimDashboard.app \
-  --license-file path/to/test.license --auth-file path/to/test.auth
+python smoke_test.py --artifact dist/MapsimDashboard.app
 
 # Windows
-python smoke_test.py --artifact dist/MapsimDashboard.exe \
-  --license-file path\to\test.license --auth-file path\to\test.auth
+python smoke_test.py --artifact dist/MapsimDashboard.exe
 
 # Linux
-python smoke_test.py --artifact dist/MapsimDashboard \
-  --license-file path/to/test.license --auth-file path/to/test.auth
+python smoke_test.py --artifact dist/MapsimDashboard
+
+# license-free variant (always serves data)
+python smoke_test.py --artifact dist/MapsimDashboardFree.exe --license-free
 ```
 
-`test.auth` holds the license username on the first line and its password on
-the second. The smoke test starts the app in demo mode on a free port, signs in
-with those credentials, waits for `/api/snapshot`, fetches the bundled page,
-stylesheet, script and logo, then stops the whole process tree and confirms the
-port was released. The CI workflow creates a short-lived (2-day) license from
-`license_gate` in the private source before this step and deletes it
-afterwards; nothing is committed and nothing is attached to the release.
+The smoke test fetches the bundled page, stylesheet, script and logo on a
+healthy answer, then stops the whole process tree and confirms the port was
+released. CI runs the same command on every platform; no credential is created
+on the runner and nothing is attached to the release.
 
 ### What is bundled
 
 Only these files are copied into the build:
 
-- `live_dashboard.py`, `license_gate.py`, `market_engine.py`, `mock_feed.py`,
+- `live_dashboard.py`, `lease_gate.py`, `market_engine.py`, `mock_feed.py`,
   `news_feed.py`
+- `mapsim_license_agent.py` from the product repo's `Agent/` folder (licensed
+  variant only), bundled as data so `lease_gate` can import the Agent's own
+  verifier inside the one-file build
 - `web/` (the UI)
 - `Logo/` (logo and icon)
 - `runtime/candles_sampled.json` (sample candles for the Market tab)
@@ -845,8 +842,8 @@ These are rejected and never copied:
 
 - The source is only read; staging happens inside `Dashboard_Release/.build`
   and is deleted afterwards.
-- SHA-256 hashes of every whitelisted source file are compared before and
-  after the build; any difference fails the build.
+- SHA-256 hashes of every whitelisted source file (and the bundled Agent) are
+  compared before and after the build; any difference fails the build.
 - The finished artifact is scanned for the password value stored in
   `sftp.evd`; a match fails the build and the value is never printed.
 - `PYTHONDONTWRITEBYTECODE=1` prevents even `__pycache__` from appearing next
@@ -857,6 +854,7 @@ These are rejected and never copied:
 | Option | Purpose |
 |---|---|
 | `--source` | **Required.** Path to the private dashboard source folder |
+| `--license-free` | Build the free variant (no licence gate, no Agent bundled) |
 | `--out` | Output folder (default `./dist`) |
 | `--name` | Artifact name (default `MapsimDashboard`) |
 | `--console` | Keep a console window (debugging only) |

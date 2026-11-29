@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Start a built dashboard in demo mode on a free port and verify /api/snapshot."""
+"""Start a built dashboard in demo mode on a free port and verify it answers.
+
+2.1.0: there is no username, no password and no licence file to pass. A healthy
+licence answers /api/snapshot with data; an unhealthy one answers with the
+bilingual licence notice (403 locked / 503 fixable) and serves the branded
+notice page instead of the app. Both outcomes prove the build starts, gates
+backstage and shuts down cleanly - the smoke accepts either.
+"""
 
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import signal
@@ -12,6 +18,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -58,34 +65,40 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def read_auth(path: Path | None) -> str:
-    """Basic Auth header from a two-line username/password file ('' when absent)."""
-    if path is None:
-        return ""
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if len(lines) < 2:
-        raise SystemExit(f"auth file needs a username and a password line: {path}")
-    token = base64.b64encode(f"{lines[0].strip()}:{lines[1]}".encode("utf-8")).decode("ascii")
-    return "Basic " + token
-
-
-def fetch(url: str, authorization: str = "", limit: int = 400_000) -> bytes:
+def probe(url: str, limit: int = 400_000) -> tuple[int, bytes]:
+    """Status and body of any HTTP answer, including the gate's 403/503."""
     request = urllib.request.Request(url)
-    if authorization:
-        request.add_header("Authorization", authorization)
-    with urllib.request.urlopen(request, timeout=5) as response:
-        if response.status != 200:
-            raise RuntimeError(f"{url} returned HTTP {response.status}")
-        return response.read(limit)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.read(limit)
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(limit)
 
 
-def check_assets(base: str, authorization: str = "") -> None:
-    page = fetch(base + "/", authorization).decode("utf-8", errors="replace")
+def fetch(url: str, limit: int = 400_000) -> bytes:
+    status, body = probe(url, limit)
+    if status != 200:
+        raise RuntimeError(f"{url} returned HTTP {status}")
+    return body
+
+
+def check_assets(base: str) -> None:
+    page = fetch(base + "/").decode("utf-8", errors="replace")
     if "<!doctype html" not in page.lower() or "app.js" not in page:
         raise SystemExit("bundled web/index.html is missing or incomplete")
-    fetch(base + "/styles.css", authorization)
-    fetch(base + "/app.js", authorization)
-    fetch(base + "/logo/app_icon.png", authorization)
+    fetch(base + "/styles.css")
+    fetch(base + "/app.js")
+    fetch(base + "/logo/app_icon.png")
+
+
+def check_notice(base: str, code: int) -> None:
+    """The gate is closed: the customer must still get the branded bilingual page."""
+    status, body = probe(base + "/")
+    if status != code or b"MAPSIM" not in body or b"notice.css" not in body:
+        raise SystemExit(f"expected the branded notice page (HTTP {code}) at /")
+    css_status, _ = probe(base + "/notice.css")
+    if css_status != 200:
+        raise SystemExit("notice.css must stay public so the notice page is styled")
 
 
 def port_is_closed(port: int, attempts: int = 20) -> bool:
@@ -129,20 +142,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--artifact", required=True, help="built .app, .exe or executable")
     parser.add_argument("--timeout", type=float, default=90.0, help="seconds to wait for the API")
-    parser.add_argument("--license-file", help="license file for the licensed build")
-    parser.add_argument("--auth-file", help="username/password file used to sign in")
-    parser.add_argument("--license-free", action="store_true", help="test a license-free build (no license or login)")
+    parser.add_argument("--license-free", action="store_true", help="test a license-free build (always serves data)")
     args = parser.parse_args()
 
-    if not args.license_free and (not args.license_file or not args.auth_file):
-        parser.error("--license-file and --auth-file are required unless --license-free is used")
-
     executable = resolve_executable(Path(args.artifact).expanduser().resolve())
-    license_file = Path(args.license_file).expanduser().resolve() if args.license_file else None
-    auth_file = Path(args.auth_file).expanduser().resolve() if args.auth_file else None
-    if license_file is not None and not license_file.is_file():
-        raise SystemExit(f"license file not found: {license_file}")
-    authorization = "" if args.license_free else read_auth(auth_file)
 
     port = free_port()
     env = os.environ.copy()
@@ -156,8 +159,6 @@ def main() -> int:
         "--port",
         str(port),
     ]
-    if not args.license_free:
-        command.extend(["--license-file", str(license_file), "--auth-file", str(auth_file)])
     print("starting:", " ".join(command))
     process = subprocess.Popen(
         command,
@@ -169,7 +170,8 @@ def main() -> int:
         start_new_session=(os.name != "nt"),
     )
 
-    url = f"http://127.0.0.1:{port}/api/snapshot"
+    base = f"http://127.0.0.1:{port}"
+    url = base + "/api/snapshot"
     deadline = time.time() + args.timeout
     last_error = ""
     try:
@@ -184,16 +186,28 @@ def main() -> int:
                 _DETAIL.append(f"dashboard.log: {log or '(not written)'}")
                 raise SystemExit(f"dashboard exited early with code {process.returncode}")
             try:
-                request = urllib.request.Request(url)
-                request.add_header("Authorization", authorization)
-                with urllib.request.urlopen(request, timeout=2) as response:
-                    payload = json.loads(response.read().decode("utf-8"))
-                snapshot = payload.get("payload")
-                if isinstance(snapshot, dict) and isinstance(snapshot.get("account"), dict):
-                    check_assets(f"http://127.0.0.1:{port}", authorization)
-                    print(f"smoke test ok: {url} -> account payload ready")
-                    return 0
-                last_error = "snapshot payload is not ready yet"
+                status, body = probe(url)
+                if status == 200:
+                    payload = json.loads(body.decode("utf-8"))
+                    snapshot = payload.get("payload")
+                    if isinstance(snapshot, dict) and isinstance(snapshot.get("account"), dict):
+                        check_assets(base)
+                        print(f"smoke test ok: {url} -> account payload ready")
+                        return 0
+                    last_error = "snapshot payload is not ready yet"
+                elif status in (403, 503) and not args.license_free:
+                    doc = json.loads(body.decode("utf-8"))
+                    notice = doc.get("licence")
+                    if isinstance(notice, dict) and notice.get("kind") in ("self", "support"):
+                        check_notice(base, status)
+                        print(
+                            "smoke test ok: licence gate answered "
+                            f"({notice.get('code') or notice.get('kind')}), branded notice served"
+                        )
+                        return 0
+                    last_error = f"HTTP {status} without a licence notice"
+                else:
+                    last_error = f"HTTP {status}"
             except Exception as exc:  # noqa: BLE001 - startup races are expected
                 last_error = f"{type(exc).__name__}: {exc}"
             time.sleep(0.5)

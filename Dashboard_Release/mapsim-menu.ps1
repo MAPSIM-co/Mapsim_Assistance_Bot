@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.4.1'
+$MapsimMenuVersion = '1.5.0'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -52,7 +52,7 @@ $MenuPathInRepo = 'Dashboard_Release/mapsim-menu.ps1'
 # Used only when GitHub cannot be reached at all (offline, DNS, rate limit), so
 # a first install can never land on a build older than the newest release known
 # when this file was written. It is never installed over a newer build.
-$FallbackVersion = 'dashboard-v2.0.0'
+$FallbackVersion = 'dashboard-v2.1.0'
 $AppDir = Join-Path $env:LOCALAPPDATA 'MapsimDashboard'
 $Binary = Join-Path $AppDir 'MapsimDashboard.exe'
 # Kept outside AppDir: an update replaces AppDir wholesale, and a menu that
@@ -69,21 +69,15 @@ $LogMaxBytes = 262144
 $LogKeepLines = 200
 $TaskName = 'MapsimDashboard'
 $LicenseDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.mapsim'
-$LicenseFile = Join-Path $LicenseDir 'dashboard.license'
-$LicenseAuthFile = Join-Path $LicenseDir 'dashboard.auth'
-# The dashboard protects itself with HTTP Basic: it compares the licence pair in
-# dashboard.auth and the licence on every request, and there is no switch that
-# turns that off (checked against the frozen build: --access-password is
-# 'deprecated and ignored'). The pair is long by design, so the browser asked
-# for it at every start. The bridge below is the answer: it listens on loopback,
-# adds the pair the menu already saved and forwards the answer untouched, so the
-# dashboard keeps its own check and the customer only opens a link. Local-only
-# mode puts the bridge on the chosen port and the dashboard on the next one;
-# internet mode keeps the browser dialog, because that port is reachable by
-# other machines and the password is what protects it.
-$BridgeFile = Join-Path $MenuDir 'dashboard-bridge.py'
-$BridgePidFile = Join-Path $ConfigDir 'dashboard-bridge.pid'
-$BridgePathInRepo = 'Dashboard_Release/dashboard_bridge.py'
+# 1.5.0: one licence, no second credential. The dashboard verifies the Agent's
+# lease backstage on every request; on this computer nothing is ever asked.
+# Internet mode is protected by a random access key kept in this file (the
+# dashboard build reads it itself). The menu prints one ready link that carries
+# the key once and turns it into a 12 h session cookie - no username, no
+# password, no browser dialog. The old derived login (dashboard.license /
+# dashboard.auth) and the python no-login bridge are gone; Remove-LegacyPieces
+# clears them from machines that still carry an older install.
+$AccessKeyFile = Join-Path $LicenseDir 'dashboard.access'
 # The licence Agent (the EA half): the only thing on the customer machine that
 # talks to the licence server. It used to have its own menu
 # (Agent\mapsim-license.ps1), which meant two menus for one product; the
@@ -100,11 +94,6 @@ $AgentTaskName = 'MapsimLicenseAgent'
 $script:AgentLauncher = $null
 $script:AgentSummary = $null
 $script:AgentFields = $null
-# Why the derived dashboard login could not be built; printed by the callers.
-$script:DashboardLoginNote = ''
-# Set by Sync-DashboardLogin when it replaced the user or password: a dashboard
-# started with the old pair keeps refusing the new one until it is restarted.
-$script:DashboardLoginChanged = $false
 $VersionFile = Join-Path $ConfigDir 'dashboard.version'
 $UpdatePolicyFile = Join-Path $ConfigDir 'update-policy'
 $UpdateCacheFile = Join-Path $ConfigDir 'update-cache.json'
@@ -181,7 +170,6 @@ $script:FaText = @{
   'Expert Advisor: version check'     = 'اکسپرت: بررسی نسخه'
   'Disk space / server storage'       = 'فضای دیسک / ذخیره‌سازی'
   'License (one serial: Expert + dashboard)' = 'لایسنس (یک سریال: اکسپرت + داشبورد)'
-  'Dashboard login'                   = 'ورود داشبورد'
   'ready'                             = 'آماده'
   'not built'                         = 'ساخته نشده'
   'Update policy (notify / auto / off)' = 'روش بروزرسانی (اطلاع / خودکار / خاموش)'
@@ -194,15 +182,11 @@ $script:FaText = @{
   'Enter Number Of List'              = 'شماره گزینه را وارد کنید'
   'choose 1-7'                        = 'یک شماره از ۱ تا ۷ وارد کنید'
   'choose 1-4 (0 = back)'             = 'یک شماره از ۱ تا ۴ وارد کنید (۰ = بازگشت)'
-  'choose 1-3 (0 = back)'             = 'یک شماره از ۱ تا ۳ وارد کنید (۰ = بازگشت)'
   'choose 1 or 2'                     = '۱ یا ۲ را وارد کنید'
   'port'                              = 'پورت'
   'choose another port'               = 'پورت دیگری وارد کنید'
   'Press Enter to continue'           = 'برای ادامه کلید Enter را بزنید'
   'Press Enter to open the menu'      = 'برای باز شدن منو کلید Enter را بزنید'
-  'paste your license (0 = back)'     = 'کد لایسنس را وارد کنید (۰ = بازگشت)'
-  'license username (0 = back)'       = 'نام کاربری لایسنس (۰ = بازگشت)'
-  'license password (0 = back)'       = 'رمز لایسنس (۰ = بازگشت)'
 
   # --- service menu -------------------------------------------------------
   'auto-start task'                   = 'اجرای خودکار'
@@ -223,7 +207,6 @@ $script:FaText = @{
   'dashboard updates'                 = 'بروزرسانی داشبورد'
   '1) notify - check when the menu starts and tell me (default)' = '۱) اطلاع‌دهی — هنگام باز شدن منو بررسی شود و نتیجه اعلام شود (پیش‌فرض)'
   '2) auto   - install a new version automatically when the menu starts' = '۲) خودکار — نسخه جدید هنگام باز شدن منو نصب شود'
-  '3) off    - never check for updates' = '۳) خاموش — هرگز بروزرسانی بررسی نشود'
   '4) check now'                      = '۴) بررسی فوری'
   'policy: notify.'                   = 'روش بروزرسانی: اطلاع‌دهی.'
   'policy: auto - a new release installs at menu start.' = 'روش بروزرسانی: خودکار — نسخه جدید هنگام باز شدن منو نصب می‌شود.'
@@ -235,7 +218,7 @@ $script:FaText = @{
   # --- access and status messages -----------------------------------------
   'how should the dashboard be reachable?' = 'داشبورد از کجا در دسترس باشد؟'
   '1) local only   (this computer, http://127.0.0.1)' = '۱) فقط این رایانه (http://127.0.0.1)'
-  '2) internet     (any device + this computer, sign in with the license)' = '۲) اینترنت (هر دستگاه + این رایانه، ورود با لایسنس)'
+  '2) internet     (any device + this computer, one ready link)' = '۲) اینترنت (هر دستگاه + این رایانه، یک لینک آماده)'
   'the dashboard is not installed yet - use menu 4.' = 'داشبورد هنوز نصب نشده — از گزینه ۴ استفاده کنید.'
   'the auto-start task is not installed - choose 2 first.' = 'اجرای خودکار نصب نشده — ابتدا گزینه ۲ را انتخاب کنید.'
   'start requested.'                  = 'درخواست اجرا ثبت شد.'
@@ -248,7 +231,6 @@ $script:FaText = @{
   'installed : no (choose 2 to install it)' = 'نصب‌شده: خیر (برای نصب گزینه ۲ را بزنید)'
   'dashboard : not running'           = 'داشبورد: اجرا نشده'
   'dashboard is up to date'            = 'داشبورد بروز است'
-  'Exit the menu? (y/N)'              = 'از منو خارج می‌شوید؟ (y/N)'
 
   # --- language ----------------------------------------------------------
   'Language'                          = 'زبان'
@@ -265,133 +247,53 @@ $script:FaText = @{
   # --- license -----------------------------------------------------------
   # One serial, two programs: the dashboard login is derived from the Expert
   # licence, so the customer never buys or types a second one.
-  'one serial for both halves: the Expert and the dashboard' = 'یک سریال برای هر دو بخش: اکسپرت و داشبورد'
-  'dashboard login: not built yet'    = 'ورود داشبورد: هنوز ساخته نشده'
-  'Dashboard login (built from your Expert licence - nothing extra to buy)' = 'ورود داشبورد (از لایسنس اکسپرت ساخته می‌شود — چیز اضافه‌ای لازم نیست)'
-  '1) Build / refresh the dashboard login now' = '۱) ساخت / بازسازی ورود داشبورد'
-  '2) Show the dashboard login status' = '۲) وضعیت ورود داشبورد'
-  '3) Remove the saved dashboard login' = '۳) حذف ورود داشبورد ذخیره‌شده'
-  'Expert licence (the serial from the shop)' = 'لایسنس اکسپرت (سریالی که از فروشگاه گرفتید)'
-  '12) Enter an old dashboard licence (only if support sent one)' = '۱۲) ورود لایسنس قدیمی داشبورد (فقط اگر پشتیبانی فرستاده باشد)'
-  'the dashboard login is ready - start the dashboard from the main menu (2).' = 'ورود داشبورد آماده است — داشبورد را از منوی اصلی (گزینه ۲) اجرا کنید.'
-  'dashboard login : not prepared - item 1 builds it from your Expert licence' = 'ورود داشبورد: آماده نیست — گزینه ۱ آن را از لایسنس اکسپرت می‌سازد'
-  'dashboard login : ACTIVE'          = 'ورود داشبورد: فعال'
-  'dashboard login : NOT ACTIVE - the dashboard will not start (item 1 rebuilds it)' = 'ورود داشبورد: فعال نیست — داشبورد اجرا نمی‌شود (گزینه ۱ بازسازی می‌کند)'
-  'remove the saved dashboard login? it is rebuilt from your Expert licence on the next start (y/n)' = 'ورود داشبورد ذخیره‌شده حذف شود؟ در اجرای بعدی از لایسنس اکسپرت ساخته می‌شود (y/N)'
-  'dashboard login files:'            = 'فایل‌های ورود داشبورد:'
-  'the dashboard login was removed.'   = 'ورود داشبورد حذف شد.'
-  'the dashboard login was prepared from your Expert licence:' = 'ورود داشبورد از لایسنس اکسپرت شما ساخته شد:'
-  'the dashboard login is up to date:' = 'ورود داشبورد به‌روز است:'
-  'the browser asks for these once per session (local and remote access).' = 'مرورگر این دو را یک بار در هر نشست می‌پرسد (دسترسی محلی و راه دور).'
-  'login   : not needed on this computer (the dashboard opens directly)' = 'ورود    : روی این رایانه لازم نیست (داشبورد مستقیم باز می‌شود)'
-  'the licence and the password are still checked inside the dashboard.' = 'لایسنس و رمز همچنان داخل داشبورد بررسی می‌شوند.'
   'the dashboard is restarting ...' = 'داشبورد دوباره اجرا می‌شود ...'
-  'note: the no-login bridge could not be installed.' = 'توجه: پل ورود بدون رمز نصب نشد.'
-  'note: the no-login bridge did not start - the browser will ask for the licence login.' = 'توجه: پل ورود بدون رمز اجرا نشد — مرورگر نام کاربری و رمز لایسنس را می‌پرسد.'
-  'note: the no-login bridge did not answer - the browser will ask for the licence login.' = 'توجه: پل ورود بدون رمز پاسخ نداد — مرورگر نام کاربری و رمز لایسنس را می‌پرسد.'
-  'error: the port next to the dashboard port is already used - the no-login address needs it.' = 'خطا: پورت کنار پورت داشبورد در استفاده است — نشانی ورود بدون رمز به آن نیاز دارد.'
-  'the dashboard is running with the old login - start it again from the main menu (2).' = 'داشبورد با ورود قدیمی در حال اجراست — از منوی اصلی (گزینه ۲) دوباره اجرا کنید.'
-  'the dashboard login changed - restarting the dashboard ...' = 'ورود داشبورد تغییر کرد — داشبورد دوباره اجرا می‌شود ...'
-  'the dashboard runs on your Expert licence - preparing the login ...' = 'داشبورد با لایسنس اکسپرت شما کار می‌کند — در حال ساخت ورود ...'
-  'the Expert licence is not active on this machine yet.' = 'لایسنس اکسپرت هنوز روی این رایانه فعال نیست.'
-  'activate your serial in the License menu (item 4), then start the dashboard again.' = 'سریال خود را در منوی License (مورد ۴) فعال کنید، سپس داشبورد را دوباره اجرا کنید.'
-  'this license was rejected:'        = 'این لایسنس رد شد:'
-  'nothing was saved.'                = 'چیزی ذخیره نشد.'
-  'license saved:'                    = 'لایسنس ذخیره شد:'
-  'no license entered.'               = 'لایسنسی وارد نشد.'
+  'activate your serial in menu 12 (item 1), then start the dashboard again.' = 'سریال خود را در منوی ۱۲ (مورد ۱) فعال کنید، سپس داشبورد را دوباره اجرا کنید.'
   'back.'                             = 'بازگشت.'
-  'no license is saved.'              = 'لایسنسی ذخیره نشده است.'
   'cancelled.'                        = 'لغو شد.'
   'cancelled - the running dashboard was not changed.' = 'لغو شد — داشبورد در حال اجرا تغییر نکرد.'
-  'the username and password must not be empty.' = 'نام کاربری و رمز نباید خالی باشند.'
   'the license check failed:'         = 'بررسی لایسنس انجام نشد:'
-  'the dashboard was not started. Rebuild the login from the License menu (item 1).' = 'داشبورد اجرا نشد. ورود را از منوی License (مورد ۱) بازسازی کنید.'
-  'the dashboard was not started - the license is required (menu 12).' = 'داشبورد اجرا نشد — لایسنس لازم است (گزینه ۱۲).'
-  'a valid Mapsim license is required to run the dashboard.' = 'برای اجرای داشبورد یک لایسنس معتبر Mapsim لازم است.'
+  'the dashboard was not started. Fix the licence from the License menu (menu 12).' = 'داشبورد اجرا نشد. لایسنس را از منوی License (گزینه ۱۲) اصلاح کنید.'
   'the installed dashboard build does not support the license yet.' = 'نسخه نصب‌شده داشبورد هنوز از لایسنس پشتیبانی نمی‌کند.'
-  'update it from menu 4 (Install / update dashboard), then enter the license (menu 12).' = 'آن را از گزینه ۴ (نصب / بروزرسانی داشبورد) بروزرسانی کنید، سپس لایسنس را وارد کنید (گزینه ۱۲).'
-  'update it from menu 4 (Install / update dashboard), then try again.' = 'آن را از گزینه ۴ (نصب / بروزرسانی داشبورد) بروزرسانی کنید و دوباره تلاش کنید.'
   'update it from menu 4 (Install / update dashboard).' = 'آن را از گزینه ۴ (نصب / بروزرسانی داشبورد) بروزرسانی کنید.'
-  'enter the license now? (y/n)'      = 'همین حالا لایسنس وارد شود؟ (y/n)'
-  'dashboard login uses the license username/password' = 'ورود به داشبورد با نام کاربری و رمز لایسنس انجام می‌شود'
-  '1) Enter / update license'         = '۱) ورود / بروزرسانی لایسنس'
-  '2) Show license status'            = '۲) نمایش وضعیت لایسنس'
-  '3) Remove saved license'           = '۳) حذف لایسنسِ ذخیره‌شده'
-  'remove the saved license? the dashboard will not start without it (y/n)' = 'لایسنس ذخیره‌شده حذف شود؟ بدون آن داشبورد اجرا نمی‌شود (y/n)'
-  'saved: no'                         = 'ذخیره‌شده: خیر'
-  'please choose 1-3.'                = 'یک شماره از ۱ تا ۳ وارد کنید.'
   'no (choose 2 to install it)'       = 'خیر (برای نصب گزینه ۲ را بزنید)'
 
   # --- licence agent (the Expert's serial) ---------------------------------
   # One menu for the whole product: the Agent used to have its own window.
-  'one menu for everything: the dashboard login and the Expert licence' = 'همه چیز در همین منو: ورود داشبورد و لایسنس اکسپرت'
   'Expert licence'                    = 'لایسنس اکسپرت'
-  'Dashboard login (username / password)' = 'ورود داشبورد (نام کاربری / رمز)'
-  'Expert licence (serial)'           = 'لایسنس اکسپرت (سریال)'
-  '4) Activate the Expert with a serial' = '۴) فعال‌سازی اکسپرت با سریال'
-  '5) Show the Expert licence status'  = '۵) نمایش وضعیت لایسنس اکسپرت'
-  '6) Register the MetaTrader folder (MQL5)' = '۶) معرفی پوشه متاتریدر (MQL5)'
-  '7) Refresh the Expert licence now'  = '۷) به‌روزرسانی همین حالا لایسنس اکسپرت'
-  '8) Verify the licence locally'      = '۸) بررسی محلی لایسنس'
-  '9) Device identity (for support)'   = '۹) شناسه دستگاه (برای پشتیبانی)'
-  '10) Automatic refresh on / off'     = '۱۰) به‌روزرسانی خودکار روشن / خاموش'
-  '11) Remove the licence from this machine' = '۱۱) حذف لایسنس از این دستگاه'
-  'choose 0-11 (0 = back)'            = 'یک شماره از ۰ تا ۱۱ وارد کنید (۰ = بازگشت)'
-  'please choose 0-12.'               = 'یک شماره از ۰ تا ۱۲ وارد کنید.'
-  'please choose 0-11.'               = 'یک شماره از ۰ تا ۱۱ وارد کنید.'
   'not activated'                     = 'فعال نشده'
   'not readable - the Agent is missing' = 'خوانده نشد — Agent موجود نیست'
-  'the licence Agent was downloaded to:' = 'Agent لایسنس در این مسیر دانلود شد:'
+  'the licence Agent was downloaded.' = 'Agent لایسنس دانلود شد.'
   'hint: check the internet, then try again; the dashboard is not affected.' = 'راهنما: اینترنت را بررسی کنید و دوباره تلاش کنید؛ به داشبورد دست زده نشد.'
   'the licence Agent is not installed yet.' = 'Agent لایسنس هنوز نصب نشده است.'
-  'choose 5 or activate once - the menu downloads it automatically.' = 'گزینه ۵ را بزنید یا یک بار فعال‌سازی کنید — منو آن را خودکار دانلود می‌کند.'
-  'error: Python was not found, and no frozen Agent is installed.' = 'خطا: Python پیدا نشد و نسخه بسته‌بندی‌شده Agent هم نصب نیست.'
   'hint: install Python 3, or drop the frozen mapsim-license-agent.exe into the agent\dist folder.' = 'راهنما: Python 3 را نصب کنید یا فایل mapsim-license-agent.exe را در پوشه agent\dist بگذارید.'
   'the EA reads the licence from <MQL5>\Files\MapsimLive.' = 'اکسپرت لایسنس را از <MQL5>\Files\MapsimLive می‌خواند.'
   'MQL5 folder (empty = find it automatically)' = 'مسیر پوشه MQL5 (خالی = جستجوی خودکار)'
-  'the MetaTrader folder was not registered - without it the EA cannot see the licence.' = 'پوشه متاتریدر معرفی نشد — بدون آن اکسپرت لایسنس را نمی‌بیند.'
   'continue with the activation anyway? (y/n)' = 'بدون آن هم فعال‌سازی ادامه یابد؟ (y/N)'
   'licence serial (MAPSIM-XXXX-XXXX-XXXX-XXXX)' = 'سریال لایسنس (MAPSIM-XXXX-XXXX-XXXX-XXXX)'
-  'no serial was entered.'             = 'سریالی وارد نشد.'
-  'activated.'                        = 'فعال شد.'
-  'that serial is not valid.'         = 'این سریال معتبر نیست.'
   'this serial was already used - ask support to move it to this machine.' = 'این سریال قبلاً استفاده شده — برای انتقال به این دستگاه با پشتیبانی تماس بگیرید.'
-  'this machine could not be identified - send the device identity to support.' = 'این دستگاه شناسایی نشد — شناسه دستگاه (گزینه ۹) را برای پشتیبانی بفرستید.'
   'the licence server could not be reached - check the internet and try again.' = 'به سرور لایسنس دسترسی نبود — اینترنت را بررسی و دوباره تلاش کنید.'
-  'the server refused the activation - read the message above.' = 'سرور فعال‌سازی را رد کرد — پیام بالا را بخوانید.'
-  'this licence is revoked or suspended.' = 'این لایسنس لغو یا معلق شده است.'
   'this licence belongs to another machine - ask support to move it.' = 'این لایسنس برای دستگاه دیگری است — برای انتقال با پشتیبانی تماس بگیرید.'
-  'in MetaTrader 5: attach the Expert to a chart and allow DLL imports.' = 'در MetaTrader 5: اکسپرت را روی چارت بیندازید و اجازه DLL بدهید.'
   'the licence was refreshed.'         = 'لایسنس به‌روز شد.'
   'the licence server could not be reached - check the internet.' = 'به سرور لایسنس دسترسی نبود — اینترنت را بررسی کنید.'
-  'this licence belongs to another machine.' = 'این لایسنس برای دستگاه دیگری است.'
-  'the local licence is valid.'       = 'لایسنس محلی معتبر است.'
-  'the local licence is not valid - see the code above.' = 'لایسنس محلی معتبر نیست — کد بالا را ببینید.'
   'automatic licence refresh removed.' = 'به‌روزرسانی خودکار لایسنس حذف شد.'
   'automatic licence refresh enabled (every hour).' = 'به‌روزرسانی خودکار لایسنس فعال شد (هر ساعت).'
   'the scheduled refresh could not be created.' = 'به‌روزرسانی زمان‌بندی‌شده ساخته نشد.'
   'this machine has no licence to remove.' = 'لایسنسی برای حذف روی این دستگاه نیست.'
-  'remove the licence from this machine? the Expert stops trading and the dashboard login goes with it (y/n)' = 'لایسنس از این دستگاه حذف شود؟ اکسپرت معامله نمی‌کند و ورود داشبورد هم با آن حذف می‌شود (y/N)'
+  'remove the licence from this machine? the Expert stops trading and the dashboard closes with it (y/n)' = 'لایسنس از این دستگاه حذف شود؟ اکسپرت معامله نمی‌کند و داشبورد هم با آن بسته می‌شود (y/N)'
   'the licence was removed from this machine.' = 'لایسنس از این دستگاه حذف شد.'
-  'the dashboard login was removed with it.' = 'ورود داشبورد هم همراه آن حذف شد.'
   'this computer keeps its identity, so no rebind is spent.' = 'این رایانه شناسه خود را نگه می‌دارد، بنابراین سهمیه تغییر دستگاه مصرف نمی‌شود.'
   # A verdict is a word, never a sentence: it is printed inside a line.
   'ACTIVE'                            = 'فعال'
   'GRACE'                             = 'دورهٔ ارفاق'
-  'EXPIRED'                           = 'منقضی'
   'NO_LEASE'                          = 'بدون لایسنس'
-  'REVOKED'                           = 'لغو‌شده'
-  'SUSPENDED'                         = 'معلق'
   'assist'                            = 'دستیار'
   'full'                              = 'کامل'
 
   # --- start / stop / status lines ---------------------------------------
-  'error: a valid Mapsim license is required - the dashboard was not started.' = 'خطا: لایسنس معتبر Mapsim لازم است — داشبورد اجرا نشد.'
-  'open menu 12 (License) and enter or fix the license.' = 'گزینه ۱۲ (لایسنس) را باز کنید و لایسنس را وارد یا اصلاح کنید.'
   'note: the auto-start task was stopped for this manual start (it starts again at the next logon).' = 'توجه: برای این اجرای دستی، اجرای خودکار موقتاً متوقف شد (در ورود بعدی ویندوز دوباره اجرا می‌شود).'
   'note: the auto-start task is installed and will start the dashboard again at the next logon (menu 6 removes it).' = 'توجه: اجرای خودکار نصب است و در ورود بعدی ویندوز داشبورد را دوباره اجرا می‌کند (گزینه ۶ آن را حذف می‌کند).'
   'dashboard is up:'                  = 'داشبورد اجرا شد:'
-  'access  : the license username and password (menu 12)' = 'دسترسی: نام کاربری و رمز لایسنس (گزینه ۱۲)'
   'auto-start task stopped (it starts again at the next logon; menu 6 removes it).' = 'اجرای خودکار متوقف شد (در ورود بعدی ویندوز دوباره اجرا می‌شود؛ گزینه ۶ آن را حذف می‌کند).'
   'the dashboard is not running.'     = 'داشبورد اجرا نشده است.'
   'the dashboard was not restarted.'  = 'داشبورد ری‌استارت نشد.'
@@ -402,6 +304,7 @@ $script:FaText = @{
   'disk space:'                       = 'فضای دیسک:'
   'dashboard folders:'                = 'پوشه‌های داشبورد:'
   'logs are trimmed automatically above 256 KB (the newest lines are kept).' = 'لاگ‌ها بالای ۲۵۶ کیلوبایت خودکار کوتاه می‌شوند (جدیدترین خطوط می‌مانند).'
+  'trimmed automatically above 256 KB' = 'بالای ۲۵۶ کیلوبایت خودکار کوتاه می‌شود'
   'hint: free up space by removing old dashboard logs or an unused MT5 copy.' = 'راهنما: با حذف لاگ‌های قدیمی داشبورد یا یک نسخه بلااستفاده MT5 فضا آزاد کنید.'
 
   # --- main menu actions --------------------------------------------------
@@ -409,7 +312,7 @@ $script:FaText = @{
   'remove the auto-start service? (y/n)' = 'اجرای خودکار حذف شود؟ (y/N)'
   'service removed (the app itself stays installed).' = 'اجرای خودکار حذف شد (خود برنامه نصب‌شده می‌ماند).'
   'local only: the dashboard opens on this computer without a login (the licence is still checked).' = 'فقط محلی: داشبورد روی این رایانه بدون پرسیدن ورود باز می‌شود (لایسنس همچنان بررسی می‌شود).'
-  'internet: the browser asks for the license username and password (menu 12).' = 'اینترنت: مرورگر نام کاربری و رمز لایسنس را می‌پرسد (منوی ۱۲).'
+  'internet: one ready link opens the dashboard on any device (no username, no password).' = 'اینترنت: یک لینک آماده داشبورد را روی هر دستگاه باز می‌کند (بدون نام کاربری و رمز).'
   '1) local only'                     = '۱) فقط این رایانه'
   '2) internet (any device on your network / the internet)' = '۲) اینترنت (هر دستگاه در شبکه یا اینترنت)'
   'saved: internet access on 0.0.0.0.' = 'ذخیره شد: دسترسی اینترنت روی 0.0.0.0.'
@@ -439,12 +342,10 @@ $script:FaText = @{
   # --- uninstall / bootstrap ---------------------------------------------
   'Mapsim Live Dashboard removed completely (MT5 and the EA were not touched).' = 'Mapsim Live Dashboard کامل حذف شد (به MT5 و اکسپرت دست زده نشد).'
   'public access: reachable from other devices on 0.0.0.0.' = 'دسترسی عمومی: از دستگاه‌های دیگر روی 0.0.0.0 در دسترس است.'
-  'sign in with the license username and password (menu 12).' = 'با نام کاربری و رمز لایسنس وارد شوید (گزینه ۱۲).'
   'service removed.'                  = 'اجرای خودکار حذف شد.'
   'note: the dashboard needs a valid Mapsim license before it runs.' = 'توجه: داشبورد پیش از اجرا به لایسنس معتبر Mapsim نیاز دارد.'
   'open Mapsim_BOT and choose 12 (License).' = 'Mapsim_BOT را باز کنید و گزینه ۱۲ (لایسنس) را انتخاب کنید.'
   'the dashboard was not started: a valid Mapsim license is required.' = 'داشبورد اجرا نشد: لایسنس معتبر Mapsim لازم است.'
-  'starting the dashboard (local mode) ...' = 'در حال اجرای داشبورد (حالت محلی) ...'
   'auto-start task started again with the new version.' = 'اجرای خودکار با نسخه جدید دوباره اجرا شد.'
   'stopping the manually started dashboard - the task will run it.' = 'داشبوردی که دستی اجرا شده بود متوقف می‌شود — اجرای خودکار آن را اجرا می‌کند.'
 
@@ -468,17 +369,11 @@ $script:FaText = @{
   'Agent'                             = 'ایجنت'
   'Device'                            = 'دستگاه'
   'Note'                              = 'یادداشت'
-  'Login'                             = 'کاربر'
   'Password'                          = 'رمز عبور'
   'Account'                           = 'حساب'
   'Files'                             = 'فایل‌ها'
-  'it renews itself whenever the Expert licence is refreshed.' = 'با هر بار به‌روزرسانی لایسنس اکسپرت، خودکار تمدید می‌شود.'
-  'Dashboard login - same serial, nothing extra to buy' = 'ورود داشبورد — همان سریال، چیز اضافه‌ای لازم نیست'
   'Expert licence - the serial from the shop' = 'لایسنس اکسپرت — همان سریالی که از فروشگاه خریدید'
   'Support'                           = 'پشتیبانی'
-  'Build / refresh the dashboard login now' = 'ساخت / بازسازی ورود داشبورد همین حالا'
-  'Show the dashboard login status'  = 'نمایش وضعیت ورود داشبورد'
-  'Remove the saved dashboard login' = 'حذف ورود داشبورد ذخیره‌شده'
   'Activate the Expert with a serial' = 'فعال‌سازی اکسپرت با سریال'
   'Show the Expert licence in detail' = 'نمایش جزئیات لایسنس اکسپرت'
   'Register the MetaTrader folder (MQL5)' = 'ثبت پوشه متاتریدر (MQL5)'
@@ -487,27 +382,18 @@ $script:FaText = @{
   'Device identity (send this to support)' = 'شناسه دستگاه (برای ارسال به پشتیبانی)'
   'Automatic refresh on / off'      = 'روشن/خاموش کردن بروزرسانی خودکار'
   'Remove the licence from this machine' = 'حذف لایسنس از این رایانه'
-  'Enter an old dashboard licence (only if support sent one)' = 'وارد کردن لایسنس قدیمی داشبورد (فقط اگر پشتیبانی فرستاده باشد)'
   'Back to the main menu'           = 'بازگشت به منوی اصلی'
 
   # --- licence verdicts and one-line results --------------------------------
-  'ready - built from the Expert licence' = 'آماده — از لایسنس اکسپرت ساخته شده'
-  'unreadable - item 1 rebuilds it' = 'خوانا نیست — گزینه ۱ بازسازی می‌کند'
-  'the dashboard login ends before the licence - rebuild it (item 1)' = 'ورود داشبورد پیش از لایسنس تمام می‌شود — با گزینه ۱ بازسازی کنید'
-  'not built yet - item 1 or it builds itself on start' = 'هنوز ساخته نشده — گزینه ۱، یا هنگام اجرا خودکار ساخته می‌شود'
-  'not built yet - item 1 builds it from your Expert licence.' = 'هنوز ساخته نشده — گزینه ۱ آن را از لایسنس اکسپرت می‌سازد.'
   'not registered - the Expert cannot read the licence' = 'ثبت نشده — اکسپرت لایسنس را نمی‌بیند'
   'hourly task installed'           = 'زمان‌بند ساعتی نصب است'
-  'not scheduled - item 10 turns it on' = 'زمان‌بند نصب نیست — گزینه ۱۰ آن را روشن می‌کند'
-  'not in this lease yet - refresh the licence (item 7)' = 'در این نسخه از لایسنس نیست — آن را به‌روزرسانی کنید (گزینه ۷)'
+  'not scheduled - item 7 turns it on' = 'زمان‌بند نصب نیست — گزینه ۷ آن را روشن می‌کند'
+  'not in this lease yet - refresh the licence (item 4)' = 'در این نسخه از لایسنس نیست — آن را به‌روزرسانی کنید (گزینه ۴)'
   'nothing to do - the Expert and the dashboard are ready' = 'کاری لازم نیست — اکسپرت و داشبورد آماده‌اند'
-  'activate the Expert first - item 4 asks for the serial' = 'ابتدا اکسپرت را فعال کنید — گزینه ۴ سریال را می‌پرسد'
+  'activate the Expert first - item 1 asks for the serial' = 'ابتدا اکسپرت را فعال کنید — گزینه ۱ سریال را می‌پرسد'
   'the licence has expired - it still works for a few days, renew it now' = 'لایسنس منقضی شده — چند روز مهلت دارد، همین حالا تمدید کنید'
-  'the licence is not active - refresh it (item 7), then contact support if it stays red' = 'لایسنس فعال نیست — گزینه ۷ را بزنید و اگر قرمز ماند با پشتیبانی تماس بگیرید'
-  'register the MetaTrader folder (item 6) or the Expert reads no licence' = 'پوشه متاتریدر را ثبت کنید (گزینه ۶) وگرنه اکسپرت لایسنس نمی‌بیند'
-  'build the dashboard login from the same serial (item 1)' = 'ورود داشبورد را از همان سریال بسازید (گزینه ۱)'
-  'the dashboard login is not built yet - item 1 builds it from your Expert licence.' = 'ورود داشبورد هنوز ساخته نشده — گزینه ۱ آن را از لایسنس اکسپرت می‌سازد.'
-  'the dashboard will not start until item 1 rebuilds this login.' = 'داشبورد تا زمانی که گزینه ۱ این ورود را نسازد اجرا نمی‌شود.'
+  'the licence is not active - refresh it (item 4), then contact support if it stays red' = 'لایسنس فعال نیست — گزینه ۴ را بزنید و اگر قرمز ماند با پشتیبانی تماس بگیرید'
+  'register the MetaTrader folder (item 3) or the Expert reads no licence' = 'پوشه متاتریدر را ثبت کنید (گزینه ۳) وگرنه اکسپرت لایسنس نمی‌بیند'
   'install or update it from the main menu, item 4.' = 'آن را از منوی اصلی، گزینه ۴ نصب یا به‌روزرسانی کنید.'
   'no licence on this machine yet - item 4 activates one.' = 'هنوز لایسنسی روی این رایانه نیست — گزینه ۴ آن را فعال می‌کند.'
   'the serial from the shop is the only thing you need.' = 'تنها چیزی که لازم دارید همان سریال فروشگاه است.'
@@ -519,20 +405,53 @@ $script:FaText = @{
   'no serial was entered - nothing was changed.' = 'سریالی وارد نشد — هیچ چیز تغییر نکرد.'
   'the serial was accepted - the Expert is active on this machine.' = 'سریال پذیرفته شد — اکسپرت روی این رایانه فعال است.'
   'that serial is not valid - check for a typo in what you pasted.' = 'این سریال معتبر نیست — با دقت بررسی کنید درست چسبانده اید.'
-  'this machine could not be identified - send the device identity (item 9) to support.' = 'این رایانه شناسایی نشد — شناسه دستگاه (گزینه ۹) را برای پشتیبانی بفرستید.'
   'the server refused the activation - the reason is printed above.' = 'سرور فعال‌سازی را رد کرد — دلیل در بالای صفحه نوشته شده است.'
   'this licence is revoked or suspended - contact support.' = 'این لایسنس باطل یا معلق شده — با پشتیبانی تماس بگیرید.'
   'next, in MetaTrader 5:'         = 'مرحله بعد، در متاتریدر ۵:'
-  '  1  open the chart you trade on' = '  ۱  چارتی که می‌خواهید معامله کنید را باز کنید'
-  '  2  attach Mapsim_Assistance_Bot and allow DLL imports' = '  ۲  اکسپرت Mapsim_Assistance_Bot را روی چارت بیندازید و اجازه DLL بدهید'
-  'the dashboard login was rebuilt from the same serial - nothing extra to buy.' = 'ورود داشبورد از همان سریال بازسازی شد — چیز اضافه‌ای لازم نیست.'
-  'the dashboard login was renewed with it.' = 'ورود داشبورد هم همراهش تمدید شد.'
+  '1  open the chart you trade on' = '۱  چارتی که می‌خواهید معامله کنید را باز کنید'
+  '2  attach Mapsim_Assistance_Bot and allow DLL imports' = '۲  اکسپرت Mapsim_Assistance_Bot را روی چارت بیندازید و اجازه DLL بدهید'
+  'the same serial opens the dashboard - start it from the main menu (2).' = 'همان سریال داشبورد را هم باز می‌کند — از منوی اصلی (گزینه ۲) اجرا کنید.'
+  'the dashboard reads the same licence - nothing else to renew.' = 'داشبورد همان لایسنس را می‌خواند — چیز دیگری برای تمدید نیست.'
   'the Expert keeps working while the current lease lasts.' = 'تا پایان مهلت فعلی، اکسپرت به کار خود ادامه می‌دهد.'
   'the licence on this machine is valid - no internet needed.' = 'لایسنس روی این رایانه معتبر است — به اینترنت نیاز نیست.'
   'the licence on this machine is not valid - the reason is printed above.' = 'لایسنس روی این رایانه معتبر نیست — دلیل در بالای صفحه نوشته شده است.'
-  'refresh it (item 7); if it stays red, send item 9 to support.' = 'گزینه ۷ را بزنید؛ اگر باز قرمز ماند گزینه ۹ را برای پشتیبانی بفرستید.'
+  'refresh it (item 4); if it stays red, send item 6 to support.' = 'گزینه ۴ را بزنید؛ اگر باز قرمز ماند گزینه ۶ را برای پشتیبانی بفرستید.'
   'cancelled - the licence was not touched.' = 'لغو شد — به لایسنس دست زده نشد.'
-  'the serial is not lost: item 4 activates it again on this machine.' = 'سریال از بین نرفته: گزینه ۴ دوباره آن را روی این رایانه فعال می‌کند.'
+  'the serial is not lost: item 1 activates it again on this machine.' = 'سریال از بین نرفته: گزینه ۱ دوباره آن را روی این رایانه فعال می‌کند.'
+
+  # --- 1.5.0: one licence, no second credential ---------------------------
+  'Show what the dashboard answers (licence check)' = 'نمایش پاسخ داشبورد (بررسی لایسنس)'
+  'ready - the same licence opens the dashboard' = 'آماده — همان لایسنس داشبورد را باز می‌کند'
+  'grace period - renew now, the dashboard stays open for now' = 'دوره ارفاق — همین حالا تمدید کنید؛ داشبورد فعلاً باز می‌ماند'
+  'not activated - the dashboard shows a fix-it page' = 'فعال نشده — داشبورد صفحه رفع مشکل نشان می‌دهد'
+  'not active - the dashboard shows a fix-it page' = 'فعال نیست — داشبورد صفحه رفع مشکل نشان می‌دهد'
+  'open this link on any device - no username, no password (valid 12 hours).' = 'این لینک را روی هر دستگاه باز کنید — بدون نام کاربری و رمز (۱۲ ساعت معتبر).'
+  'on a VPS use the public IP of the server if it differs from the address above.' = 'روی VPS اگر IP عمومی سرور با نشانی بالا فرق دارد، از همان IP عمومی استفاده کنید.'
+  'not needed on this computer (the licence is checked backstage).' = 'روی این رایانه لازم نیست (لایسنس در بک‌صحنه بررسی می‌شود).'
+  'local only - no sign-in on this computer' = 'فقط این رایانه — بدون ورود روی این رایانه'
+  'internet - one ready link (menu 2 prints it)' = 'اینترنت — یک لینک آماده (گزینه ۲ آن را چاپ می‌کند)'
+  'the installed build is too old - menu 4' = 'نسخه نصب‌شده خیلی قدیمی است — گزینه ۴'
+  'start the dashboard from the menu (2) - it prints one ready link, no username or password.' = 'داشبورد را از منو (گزینه ۲) اجرا کنید — یک لینک آماده چاپ می‌کند، بدون نام کاربری و رمز.'
+  'starting the dashboard ...' = 'در حال اجرای داشبورد ...'
+  'please choose 0-9.' = 'یک شماره از ۰ تا ۹ وارد کنید.'
+  'choose 2 or activate once - the menu downloads it automatically.' = 'گزینه ۲ را بزنید یا یک بار فعال‌سازی کنید — منو آن را خودکار دانلود می‌کند.'
+  'this machine could not be identified - send the device identity (item 6) to support.' = 'این رایانه شناسایی نشد — شناسه دستگاه (گزینه ۶) را برای پشتیبانی بفرستید.'
+  # --- 1.5.0 coverage top-up: every literal the body prints has a Persian ----
+  'the dashboard update continues; run install.ps1 once to refresh the menu.' = 'بروزرسانی داشبورد ادامه دارد؛ یک‌بار install.ps1 را اجرا کنید تا منو تازه شود.'
+  '3) off    - never check for a new dashboard (the menu still fixes itself)' = '۳) خاموش — هرگز داشبورد جدید بررسی نشود (منو خودش را درست می‌کند)'
+  'checking GitHub ...' = 'در حال بررسی GitHub ...'
+  'English is active.' = 'انگلیسی فعال است.'
+  'error: Python 3 was not found, and no frozen Agent is installed.' = 'خطا: Python 3 پیدا نشد و نسخه بسته‌بندی‌شده Agent هم نصب نیست.'
+  'error: the dashboard needs an active Expert licence - it was not started.' = 'خطا: داشبورد به لایسنس فعال اکسپرت نیاز دارد — اجرا نشد.'
+  'note: the refresh task was created but its power flags were not cleared.' = 'توجه: وظیفه به‌روزرسانی ساخته شد ولی پرچم‌های برق آن پاک نشد.'
+  'note: the refresh task was created but still stops on battery power.' = 'توجه: وظیفه به‌روزرسانی ساخته شد ولی هنوز روی باتری متوقف می‌شود.'
+  'nothing was changed.' = 'هیچ چیز تغییر نکرد.'
+  'replace it? (y/n)' = 'جایگزین شود؟ (y/n)'
+  'starting the updated dashboard again ...' = 'در حال اجرای دوباره داشبوردِ بروزرسانی‌شده ...'
+  'the installed copy keeps working.' = 'نسخه نصب‌شده به کار خود ادامه می‌دهد.'
+  # The verdict words the dashboard's own licence check prints (lease_gate).
+  # message= lines: the same titles the dashboard notice page shows.
+  # action= lines: the same next steps, word for word from lease_gate.
 }
 
 # Each rule matches the trimmed line and receives {0}, {1} ... for its groups.
@@ -563,7 +482,6 @@ $script:FaRules = @(
   @{ p = '^running\s*:\s*(.+)$'; r = 'اجرا: {0}' }
   @{ p = '^url\s*:\s*(.+)$'; r = 'آدرس: {0}' }
   @{ p = '^logs\s*:\s*(.+)$'; r = 'لاگ‌ها: {0}' }
-  @{ p = '^user\s*:\s*(.+)$'; r = 'کاربر: {0}' }
   @{ p = '^account\s*:\s*(.+)$'; r = 'حساب: {0}' }
   @{ p = '^expires\s*:\s*(.+) \((\d+) day\(s\) left\)$'; r = 'انقضا: {0} ({1} روز باقی‌مانده)' }
   @{ p = '^status\s*:\s*(.+) - (.+)$'; r = 'وضعیت: {0} — {1}' }
@@ -573,33 +491,18 @@ $script:FaRules = @(
   @{ p = '^latest version\s*:\s*(.+)$'; r = 'آخرین نسخه: {0}' }
 
   # --- values inside those lines -----------------------------------------
-  @{ p = '^dashboard login: ready \((.+)\)$'; r = 'ورود داشبورد: آماده ({0})' }
-  # The dashboard row of the card. The date inside the sealed login is compared
-  # with the end of the licence, so a login that is complete but dated to the
-  # 72 h lease reads as a warning instead of a green "ready".
-  @{ p = '^ready - ends (.+)$'; r = 'آماده — تا {0}' }
-  @{ p = '^ends (.+) - the licence ends later, item 1 rebuilds it$'; r = 'تا {0} است ولی لایسنس دیرتر تمام می‌شود — گزینه ۱ بازسازی می‌کند' }
-  @{ p = '^the login ends (.+) but the licence ends (.+) UTC - item 1 rebuilds it$'; r = 'ورود تا {0} است ولی لایسنس تا {1} UTC — گزینه ۱ بازسازی می‌کند' }
-  @{ p = '^the Expert licence cannot open the dashboard \((.+)\): (.+)$'; r = 'لایسنس اکسپرت داشبورد را باز نمی‌کند ({0}): {1}' }
   # The only English a Persian customer could still meet in the licence flow is
   # this sentence, printed when a newer Agent replaces the installed one.
   @{ p = '^\(replaced (.+) with (.+)\)$'; r = '(نسخه {0} با {1} جایگزین شد)' }
-  @{ p = '^the dashboard login could not be saved - (.+)$'; r = 'ورود داشبورد ذخیره نشد — {0}' }
-  @{ p = '^  login    : (.+)$'; r = '  کاربر: {0}' }
-  @{ p = '^  password : (.+)$'; r = '  رمز: {0}' }
-  @{ p = '^  account  : (.+)$'; r = '  حساب: {0}' }
-  @{ p = '^  valid to : (.+)$'; r = '  معتبر تا: {0}' }
   @{ p = '^running \(pid (\d+)\)$'; r = 'در حال اجرا (شناسه {0})' }
   @{ p = '^pid (\d+), port (\d+)$'; r = 'شناسه {0}، پورت {1}' }
   @{ p = '^installed \((.+)\)$'; r = 'نصب‌شده ({0})' }
   @{ p = '^installed, (.+), (.+)$'; r = 'نصب‌شده، {0}، {1}' }
-  @{ p = '^active - (.+), expires (.+)$'; r = 'فعال — {0}، انقضا {1}' }
   # The Expert's licence line: a verdict, an optional product and the days left.
   @{ p = '^([A-Z_]+) \((assist|full)\), (\d+) day\(s\) left$'; r = '{0} ({1})، {2} روز باقی‌مانده' }
   @{ p = '^([A-Z_]+), (\d+) day\(s\) left$'; r = '{0}، {1} روز باقی‌مانده' }
   @{ p = '^(.+) \((.*)\) - dashboard will not start$'; r = '{0} ({1}) — داشبورد اجرا نمی‌شود' }
   @{ p = '^dashboard answering \(HTTP (\d+)\)$'; r = 'داشبورد پاسخ می‌دهد (HTTP {0})' }
-  @{ p = '^(.+) \(trimmed automatically above 256 KB\)$'; r = '{0} (بالای ۲۵۶ کیلوبایت خودکار کوتاه می‌شود)' }
   @{ p = '^inbound rule for port (\d+) added$'; r = 'قاعده ورودی فایروال برای پورت {0} اضافه شد' }
   @{ p = '^could not add a rule automatically - allow port (\d+) manually if needed$'; r = 'قاعده فایروال خودکار اضافه نشد — در صورت نیاز پورت {0} را دستی باز کنید' }
 
@@ -614,7 +517,7 @@ $script:FaRules = @(
   @{ p = '^note: port (\d+) is busy, using (\d+)\.$'; r = 'توجه: پورت {0} آزاد نبود، از پورت {1} استفاده می‌شود.' }
   @{ p = '^dashboard is up: (.+)$'; r = 'داشبورد اجرا شد: {0}' }
   @{ p = '^it did not answer on port (\d+) - see status \(1\)\.$'; r = 'روی پورت {0} پاسخ نداد — وضعیت (گزینه ۱) را ببینید.' }
-  @{ p = '^the dashboard did not answer on port (\d+); see (.+)$'; r = 'داشبورد روی پورت {0} پاسخ نداد؛ {1} را ببینید.' }
+  @{ p = '^error: the dashboard did not answer on port (\d+)\.$'; r = 'خطا: داشبورد روی پورت {0} پاسخ نداد.' }
   @{ p = '^the dashboard is already running \(pid (\d+), port (\d+), bind (.+)\)\.$'; r = 'داشبورد از قبل در حال اجراست (شناسه {0}، پورت {1}، آدرس اتصال {2}).' }
   @{ p = '^the dashboard is already running \(pid (\d+)\)\.$'; r = 'داشبورد از قبل در حال اجراست (شناسه {0}).' }
   @{ p = '^dashboard stopped \(pids: (.+)\)\.$'; r = 'داشبورد متوقف شد (شناسه‌ها: {0}).' }
@@ -657,6 +560,14 @@ $script:FaRules = @(
   @{ p = '^([\d.,]+) GB free of ([\d.,]+) GB$'; r = '{0} گیگابایت آزاد از {1} گیگابایت' }
   @{ p = '^log ([\d.,]+) MB\s+(.+)$'; r = 'لاگ {0} مگابایت   {1}' }
   @{ p = '^([\d.,]+) MB\s+(.+)$'; r = '{0} مگابایت   {1}' }
+
+  # --- 1.5.0: access key link and the dashboard's own licence answer --------
+  @{ p = '^next\s*:\s*(.+)$'; r = 'قدم بعدی: {0}' }
+  @{ p = '^access\s*:\s*(.+)$'; r = 'دسترسی: {0}' }
+  @{ p = '^local\s*:\s*(.+)$'; r = 'محلی: {0}' }
+  @{ p = '^remote\s*:\s*(.+)$'; r = 'راه دور: {0}' }
+  @{ p = '^sign-in\s*:\s*(.+)$'; r = 'ورود: {0}' }
+  @{ p = '^(.+) - expires (.+) UTC$'; r = '{0} — انقضا {1} به وقت جهانی' }
 )
 
 function Find-FaText([string]$Text) {
@@ -826,45 +737,9 @@ function Write-EnvFile([string]$Bind) {
 }
 
 # ---------------------------------------------------------------- license
-
-function Test-LicenseSaved {
-  if (-not (Test-Path $LicenseFile)) { return $false }
-  if (-not (Test-Path $LicenseAuthFile)) { return $false }
-  return ((Get-Item $LicenseFile).Length -gt 0) -and ((Get-Item $LicenseAuthFile).Length -gt 0)
-}
-
-# The two lines the dashboard compares, as a pair instead of a boolean: a file
-# that exists is not necessarily the login the dashboard accepts (1.3.6).
-function Get-SavedDashboardLogin {
-  $saved = @{ User = ''; Password = '' }
-  if (-not (Test-Path $LicenseAuthFile)) { return $saved }
-  $lines = @(Get-Content $LicenseAuthFile -ErrorAction SilentlyContinue)
-  if ($lines.Count -ge 1) { $saved.User = ([string]$lines[0]).Trim() }
-  if ($lines.Count -ge 2) { $saved.Password = ([string]$lines[1]).Trim() }
-  return $saved
-}
-
-# What the browser's password dialog asks for. Printed next to the dashboard
-# address, because that dialog gives the customer no hint at all.
-function Show-DashboardLogin {
-  $saved = Get-SavedDashboardLogin
-  if (-not $saved.User) { return }
-  Write-Host ('  login   : ' + $saved.User) -ForegroundColor Cyan
-  Write-Host ('  password: ' + $saved.Password) -ForegroundColor Cyan
-  Write-Host '  the browser asks for these once per session (local and remote access).' -ForegroundColor DarkGray
-}
-
-# 1.3.7: local-only mode opens the dashboard without the browser dialog, so the
-# pair is printed only when it is still needed (internet mode, or a bridge that
-# could not start).
-function Show-DashboardAccess([switch]$Bridged) {
-  if ($Bridged) {
-    Write-Host '  login   : not needed on this computer (the dashboard opens directly)' -ForegroundColor Cyan
-    Write-Host '  the licence and the password are still checked inside the dashboard.' -ForegroundColor DarkGray
-    return
-  }
-  Show-DashboardLogin
-}
+# 1.5.0: the dashboard has no login of its own. It verifies the Agent's lease
+# backstage on every request, so the menu only asks the installed build one
+# question - is the licence on this machine usable - and prints the answer.
 
 function Get-LicenseField([string]$Text, [string]$Key) {
   if (-not $Text) { return '' }
@@ -886,14 +761,13 @@ function Get-PsLiteral([string]$Value) {
 }
 
 # The dashboard is a windowed app: it has no console, so the result comes back
-# in a file (--license-out) instead of stdout.
-function Invoke-LicenseCheck([string]$LicensePath, [string]$AuthPath) {
+# in a file (--license-out) instead of stdout. Since 2.1.0 the build checks the
+# Agent's lease itself - no licence file, no auth file, no pair to pass.
+function Invoke-LicenseCheck {
   $out = [IO.Path]::GetTempFileName()
   try {
     $cliArgs = @(
       '--license-check',
-      '--license-file', (Quote-Arg $LicensePath),
-      '--auth-file', (Quote-Arg $AuthPath),
       '--no-browser',
       '--license-out', (Quote-Arg $out)
     ) -join ' '
@@ -907,121 +781,48 @@ function Invoke-LicenseCheck([string]$LicensePath, [string]$AuthPath) {
 
 function Test-LicenseSupported {
   if (-not (Test-Path $Binary)) { return $false }
-  $text = Invoke-LicenseCheck 'C:\mapsim-nonexistent.license' 'C:\mapsim-nonexistent.auth'
+  $text = Invoke-LicenseCheck
   return [bool]($text -match '(?m)^status=')
 }
 
 function Show-LicenseResult([string]$Text) {
-  $user = Get-LicenseField $Text 'user'
   $account = Get-LicenseField $Text 'account'
-  $expiry = Get-LicenseField $Text 'expiry'
+  $expiry = Get-LicenseField $Text 'expiry_utc'
   $days = Get-LicenseField $Text 'days_left'
   $status = Get-LicenseField $Text 'status'
   $message = Get-LicenseField $Text 'message'
-  $warning = Get-LicenseField $Text 'warning'
-  if ($user) { Write-Host "  user    : $user" }
+  $action = Get-LicenseField $Text 'action'
   if ($account) { Write-Host "  account : $account" }
   if ($expiry) { Write-Host "  expires : $expiry ($days day(s) left)" }
   if ($message) { Write-Host "  status  : $status - $message" }
-  if ($warning) { Write-Host "  warning : $warning" }
+  if ($action) { Write-Host "  next    : $action" }
 }
 
 function Test-LicenseReady {
   if (-not (Test-LicenseSupported)) { return $false }
-  # The dashboard login is derived from the Expert licence: prepare it here so a
-  # customer who only activated the serial never meets a second licence.
-  # 1.3.6: called unconditionally - it compares the derived pair with the saved
-  # one, so a licence that changed its login is rebuilt before the browser asks.
-  $null = Sync-DashboardLogin -Quiet
-  if (-not (Test-LicenseSaved)) { return $false }
-  $text = Invoke-LicenseCheck $LicenseFile $LicenseAuthFile
-  if ((Get-LicenseField $text 'status') -eq 'ACTIVE') { return $true }
-  # A stale login (renewed licence, another account) is rebuilt once and retried.
-  if (Sync-DashboardLogin -Quiet) {
-    $text = Invoke-LicenseCheck $LicenseFile $LicenseAuthFile
-    return ((Get-LicenseField $text 'status') -eq 'ACTIVE')
-  }
-  return $false
+  $text = Invoke-LicenseCheck
+  return ((Get-LicenseField $text 'ok') -eq 'yes')
 }
 
 # Interactive gate for anything that starts the dashboard.
 function Confirm-License {
   if (-not (Test-LicenseSupported)) {
     Write-Host 'the installed dashboard build does not support the license yet.'
-    Write-Host 'update it from menu 4 (Install / update dashboard), then enter the license (menu 12).'
+    Write-Host 'update it from menu 4 (Install / update dashboard).'
     return $false
   }
-  if (-not (Test-LicenseSaved)) {
-    Write-Host 'the dashboard runs on your Expert licence - preparing the login ...'
-    if (-not (Sync-DashboardLogin)) {
-      Write-Host 'the Expert licence is not active on this machine yet.'
-      Write-Host 'activate your serial in the License menu (item 4), then start the dashboard again.'
-      return $false
-    }
-  }
-  $text = Invoke-LicenseCheck $LicenseFile $LicenseAuthFile
-  if ((Get-LicenseField $text 'status') -ne 'ACTIVE') {
+  $text = Invoke-LicenseCheck
+  if ((Get-LicenseField $text 'ok') -ne 'yes') {
     Write-Host 'the license check failed:'
     Show-LicenseResult $text
-    Write-Host 'the dashboard was not started. Rebuild the login from the License menu (item 1).'
+    Write-Host 'the dashboard was not started. Fix the licence from the License menu (menu 12).'
     return $false
-  }
-  $warning = Get-LicenseField $text 'warning'
-  if ($warning) { Write-Host "warning: $warning" }
-  return $true
-}
-
-function Enter-License {
-  if (-not (Test-LicenseSupported)) {
-    Write-Host 'the installed dashboard build does not support the license yet.'
-    Write-Host 'update it from menu 4 (Install / update dashboard), then try again.'
-    return $false
-  }
-  $lic = Read-Host 'paste your license (0 = back)'
-  if ($lic -eq '0') { Write-Host 'back.'; return $false }
-  if ([string]::IsNullOrWhiteSpace($lic)) { Write-Host 'no license entered.'; return $false }
-  $user = Read-Host 'license username (0 = back)'
-  if ($user -eq '0') { Write-Host 'back.'; return $false }
-  $secure = Read-Host 'license password (0 = back)' -AsSecureString
-  $pass = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
-    [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-  if ($pass -eq '0') { Write-Host 'back.'; return $false }
-  if ([string]::IsNullOrWhiteSpace($user) -or [string]::IsNullOrWhiteSpace($pass)) {
-    Write-Host 'the username and password must not be empty.'
-    return $false
-  }
-
-  New-Item -ItemType Directory -Force $LicenseDir | Out-Null
-  $tmpLic = Join-Path $LicenseDir 'dashboard.license.tmp'
-  $tmpAuth = Join-Path $LicenseDir 'dashboard.auth.tmp'
-  try {
-    Set-Content -Path $tmpLic -Value $lic -Encoding ASCII
-    Set-Content -Path $tmpAuth -Value @($user, $pass) -Encoding ASCII
-    $text = Invoke-LicenseCheck $tmpLic $tmpAuth
-  } finally {
-    Remove-Item $tmpLic, $tmpAuth -Force -ErrorAction SilentlyContinue
-  }
-  if ((Get-LicenseField $text 'status') -ne 'ACTIVE') {
-    Write-Host 'this license was rejected:'
-    Show-LicenseResult $text
-    Write-Host 'nothing was saved.'
-    return $false
-  }
-  Set-Content -Path $LicenseFile -Value $lic -Encoding ASCII
-  Set-Content -Path $LicenseAuthFile -Value @($user, $pass) -Encoding ASCII
-  # The password file must stay private to this Windows account.
-  $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-  & icacls $LicenseFile '/inheritance:r' '/grant:r' "${me}:(R,W)" | Out-Null
-  & icacls $LicenseAuthFile '/inheritance:r' '/grant:r' "${me}:(R,W)" | Out-Null
-  Write-Host 'license saved:'
-  Show-LicenseResult $text
-  $days = Get-LicenseField $text 'days_left'
-  if ($days -match '^\d+$' -and [int]$days -le 7) {
-    Write-Host "warning: this license expires in $days day(s) - renew it soon."
   }
   return $true
 }
 
+# What the dashboard itself answers for this machine - the same verdict its
+# error page would show, printed here so support can read it over the phone.
 function Show-LicenseStatus {
   if (-not (Test-LicenseSupported)) {
     Write-Host ''
@@ -1030,75 +831,32 @@ function Show-LicenseStatus {
     Write-Host ''
     return
   }
-  if (-not (Test-LicenseSaved)) {
-    Write-Host ''
-    Write-Tag 'WARN' 'the dashboard login is not built yet - item 1 builds it from your Expert licence.'
-    Write-Host ''
-    return
-  }
-  # The dashboard half is checked by its own program, not by the Agent, and it
-  # answers in the same card as the rest of the licence screen: one verdict tag
-  # at the top, the dates below it, the files last.
-  $text = Invoke-LicenseCheck $LicenseFile $LicenseAuthFile
+  $text = Invoke-LicenseCheck
   $state = Get-LicenseField $text 'status'
-  $user = Get-LicenseField $text 'user'
+  $ok = Get-LicenseField $text 'ok'
   $account = Get-LicenseField $text 'account'
-  $expiry = Get-LicenseField $text 'expiry'
+  $expiry = Get-LicenseField $text 'expiry_utc'
   $days = Get-LicenseField $text 'days_left'
   $message = Get-LicenseField $text 'message'
-  $warning = Get-LicenseField $text 'warning'
+  $action = Get-LicenseField $text 'action'
   $kind = 'FAIL'
-  if ($state -eq 'ACTIVE') { $kind = 'OK' }
+  if ($ok -eq 'yes') { $kind = 'OK' }
   elseif ($state -eq 'GRACE') { $kind = 'WARN' }
   if (-not $state) { $state = 'unknown' }
 
   Write-Host ''
   Ui-Top
   Ui-Status 'Dashboard' $kind $state
-  if ($user) { Ui-Row 'Login' $user ($Cyan + $user + $NoColor) }
-  # The password too: this screen is the only place a customer can read what the
-  # browser is about to ask for.
-  $savedLogin = Get-SavedDashboardLogin
-  if ($savedLogin.Password) { Ui-Row 'Password' $savedLogin.Password ($Cyan + $savedLogin.Password + $NoColor) }
   if ($account) { Ui-Row 'Account' $account ($Cyan + $account + $NoColor) }
   if ($expiry) {
-    $endPlain = $expiry
-    if ($days -match '^\d+$') { $endPlain = "$expiry  ($days day(s) left)" }
+    $endPlain = "$expiry UTC"
+    if ($days -match '^\d+$') { $endPlain = "$expiry UTC  ($days day(s) left)" }
     Ui-Row 'Valid to' $endPlain ($(if ($kind -eq 'OK') { $Green } else { $Yellow }) + $endPlain + $NoColor)
   }
-  Ui-Row 'Files' 'saved' ($Cyan + 'saved' + $NoColor)
   Ui-Bottom
-  Write-Host "    $LicenseFile" -ForegroundColor DarkGray
-  Write-Host "    $LicenseAuthFile" -ForegroundColor DarkGray
   if ($message) { Write-Tag $kind $message }
-  if ($warning) { Write-Tag 'WARN' $warning }
-  # The binary answers ACTIVE because the login is in date today. The date sealed
-  # inside the file is what decides when it stops, and a login built before Agent
-  # 2.2.0 carries the 72 h lease end - so say so here as well, or this card and
-  # the licence card would disagree about the same login.
-  $loginEnd = Get-DashboardLoginExpiry $LicenseFile
-  $licUtc = [string](Get-AgentFields)['license_expiry_utc']
-  if ($loginEnd -and $licUtc -and $licUtc -ne '-') {
-    $licEnd = $null
-    $loginEndDate = $null
-    try { $licEnd = [datetime]::ParseExact($licUtc, 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } catch { }
-    try { $loginEndDate = [datetime]::ParseExact($loginEnd, 'yyyy.MM.dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } catch { }
-    if ($licEnd -and $loginEndDate -and $loginEndDate.Date -lt $licEnd.Date) {
-      Write-Tag 'WARN' "the login ends $loginEnd but the licence ends $licUtc UTC - item 1 rebuilds it"
-    }
-  }
+  if ($action) { Write-Hint $action }
   Write-Host ''
-}
-
-function Remove-License {
-  if (-not (Test-LicenseSaved)) { Write-Host 'no license is saved.'; return }
-  $a = Read-Default 'remove the saved dashboard login? it is rebuilt from your Expert licence on the next start (y/n)' 'n'
-  if ($a -ne 'y') { Write-Host 'cancelled.'; return }
-  Remove-Item $LicenseFile, $LicenseAuthFile -Force -ErrorAction SilentlyContinue
-  if ((Test-Path $LicenseDir) -and -not (Get-ChildItem $LicenseDir -Force -ErrorAction SilentlyContinue)) {
-    Remove-Item $LicenseDir -Force -ErrorAction SilentlyContinue
-  }
-  Write-Host 'the dashboard login was removed.'
 }
 
 function Show-LicenseMenu {
@@ -1108,7 +866,6 @@ function Show-LicenseMenu {
 
     $fields = Get-AgentFields
     $state = [string]$fields['status']
-    $saved = Test-LicenseSaved
     $folders = Get-AgentTerminalCount
     $hourly = Test-AgentSchedule
 
@@ -1131,40 +888,27 @@ function Show-LicenseMenu {
     # licence with a month left.
     $licUtc = [string]$fields['license_expiry_utc']
     if (-not $licUtc -or $licUtc -eq '-') {
-      $endKind = 'WARN'; $endText = 'not in this lease yet - refresh the licence (item 7)'
+      $endKind = 'WARN'; $endText = 'not in this lease yet - refresh the licence (item 4)'
     } elseif ($state -eq 'ACTIVE') {
       $endKind = 'OK'; $endText = "$licUtc UTC"
     } else {
       $endKind = 'WARN'; $endText = "$licUtc UTC - expired"
     }
 
-    # The dashboard half ends on the date sealed inside its own file, and that
-    # date is what the customer's login stops at - not the presence of the file.
-    # Only the day is compared: the two clocks differ by the machine's offset.
-    $dashEnd = Get-DashboardLoginExpiry $LicenseFile
-    $licEnd = $null
-    if ($licUtc -and $licUtc -ne '-') {
-      try { $licEnd = [datetime]::ParseExact($licUtc, 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } catch { $licEnd = $null }
-    }
-    $dashStale = $false
-    if ($saved -and $dashEnd -and $licEnd) {
-      try {
-        $loginEnd = [datetime]::ParseExact($dashEnd, 'yyyy.MM.dd HH:mm', [Globalization.CultureInfo]::InvariantCulture)
-        $dashStale = $loginEnd.Date -lt $licEnd.Date
-      } catch { $dashStale = $false }
-    }
-    if (-not $saved) { $dashKind = 'WARN'; $dashText = 'not built yet - item 1 or it builds itself on start' }
-    elseif (-not $dashEnd) { $dashKind = 'WARN'; $dashText = 'unreadable - item 1 rebuilds it' }
-    elseif ($dashStale) { $dashKind = 'WARN'; $dashText = "ends $dashEnd - the licence ends later, item 1 rebuilds it" }
-    else { $dashKind = 'OK'; $dashText = "ready - ends $dashEnd" }
+    # 1.5.0: the dashboard reads the same lease, so its row is derived from the
+    # same verdict - there is no second login to build, seal or compare.
+    if ($state -eq 'ACTIVE') { $dashKind = 'OK'; $dashText = 'ready - the same licence opens the dashboard' }
+    elseif ($state -eq 'GRACE') { $dashKind = 'WARN'; $dashText = 'grace period - renew now, the dashboard stays open for now' }
+    elseif (-not (Test-Path $AgentLeaseFile)) { $dashKind = 'WARN'; $dashText = 'not activated - the dashboard shows a fix-it page' }
+    else { $dashKind = 'FAIL'; $dashText = 'not active - the dashboard shows a fix-it page' }
 
     if ($folders -gt 0) { $termKind = 'OK'; $termText = "linked: $folders MetaTrader folder(s)" }
     else { $termKind = 'WARN'; $termText = 'not registered - the Expert cannot read the licence' }
 
     if ($hourly) { $autoKind = 'OK'; $autoText = 'hourly task installed' }
-    else { $autoKind = 'WARN'; $autoText = 'not scheduled - item 10 turns it on' }
+    else { $autoKind = 'WARN'; $autoText = 'not scheduled - item 7 turns it on' }
 
-    $next = Get-LicenceNextStep $state $saved $folders $dashStale
+    $next = Get-LicenceNextStep $state $folders
 
     Ui-Top
     Ui-Status 'Licence' $expKind $expText
@@ -1175,21 +919,17 @@ function Show-LicenseMenu {
     Ui-Sep
     Ui-Status 'Next step' $next.Kind $next.Text
     Ui-Sep
-    Ui-Head 'Dashboard login - same serial, nothing extra to buy'
-    Ui-Item '1' 'Build / refresh the dashboard login now'
-    Ui-Item '2' 'Show the dashboard login status'
-    Ui-Item '3' 'Remove the saved dashboard login'
     Ui-Head 'Expert licence - the serial from the shop'
-    Ui-Item '4' 'Activate the Expert with a serial'
-    Ui-Item '5' 'Show the Expert licence in detail'
-    Ui-Item '6' 'Register the MetaTrader folder (MQL5)'
-    Ui-Item '7' 'Refresh the Expert licence now'
-    Ui-Item '8' 'Verify the licence locally (no internet)'
+    Ui-Item '1' 'Activate the Expert with a serial'
+    Ui-Item '2' 'Show the Expert licence in detail'
+    Ui-Item '3' 'Register the MetaTrader folder (MQL5)'
+    Ui-Item '4' 'Refresh the Expert licence now'
+    Ui-Item '5' 'Verify the licence locally (no internet)'
     Ui-Head 'Support'
-    Ui-Item '9' 'Device identity (send this to support)'
-    Ui-Item '10' 'Automatic refresh on / off'
-    Ui-Item '11' 'Remove the licence from this machine'
-    Ui-Item '12' 'Enter an old dashboard licence (only if support sent one)'
+    Ui-Item '6' 'Device identity (send this to support)'
+    Ui-Item '7' 'Automatic refresh on / off'
+    Ui-Item '8' 'Remove the licence from this machine'
+    Ui-Item '9' 'Show what the dashboard answers (licence check)'
     Ui-Sep
     Ui-Item '0' 'Back to the main menu'
     Ui-Bottom
@@ -1197,52 +937,35 @@ function Show-LicenseMenu {
     $c = Read-Host "`nEnter Number Of List"
     switch ($c) {
       '0' { return }
-      '1' {
-        if (Sync-DashboardLogin) {
-          if ($script:DashboardLoginChanged -and (Get-DashboardPid)) {
-            Write-Tag 'WARN' 'the dashboard is running with the old login - start it again from the main menu (2).'
-          } else {
-            Write-Tag 'OK' 'the dashboard login is ready - start the dashboard from the main menu (2).'
-          }
-        } else { Write-Tag 'FAIL' $script:DashboardLoginNote }
-      }
-      '2' { Show-LicenseStatus }
-      '3' { Remove-License }
-      '4' { Activate-Agent }
-      '5' { Show-AgentStatus }
-      '6' { $null = Register-AgentTerminal '' }
-      '7' { Update-AgentLease }
-      '8' { Test-AgentLease }
-      '9' { Show-AgentDevice }
-      '10' { Toggle-AgentSchedule }
-      '11' { Remove-AgentLease }
-      '12' { $null = Enter-License }
-      default { Write-Host 'please choose 0-12.' }
+      '1' { Activate-Agent }
+      '2' { Show-AgentStatus }
+      '3' { $null = Register-AgentTerminal '' }
+      '4' { Update-AgentLease }
+      '5' { Test-AgentLease }
+      '6' { Show-AgentDevice }
+      '7' { Toggle-AgentSchedule }
+      '8' { Remove-AgentLease }
+      '9' { Show-LicenseStatus }
+      default { Write-Host 'please choose 0-9.' }
     }
     $null = Read-Host "`nPress Enter to continue"
   }
 }
 
-# What the customer should do next, worked out from the same five facts the
-# screen above prints, so the recommendation and the rows can never disagree.
-function Get-LicenceNextStep([string]$State, [bool]$Saved, [int]$Folders, [bool]$DashStale = $false) {
+# What the customer should do next, worked out from the same facts the screen
+# above prints, so the recommendation and the rows can never disagree.
+function Get-LicenceNextStep([string]$State, [int]$Folders) {
   if (-not (Test-Path $AgentLeaseFile)) {
-    return @{ Kind = 'WARN'; Text = 'activate the Expert first - item 4 asks for the serial' }
+    return @{ Kind = 'WARN'; Text = 'activate the Expert first - item 1 asks for the serial' }
   }
   if ($State -eq 'GRACE') {
     return @{ Kind = 'WARN'; Text = 'the licence has expired - it still works for a few days, renew it now' }
   }
   if ($State -ne 'ACTIVE') {
-    return @{ Kind = 'FAIL'; Text = 'the licence is not active - refresh it (item 7), then contact support if it stays red' }
+    return @{ Kind = 'FAIL'; Text = 'the licence is not active - refresh it (item 4), then contact support if it stays red' }
   }
   if ($Folders -le 0) {
-    return @{ Kind = 'WARN'; Text = 'register the MetaTrader folder (item 6) or the Expert reads no licence' }
-  }
-  if (-not $Saved) {
-    return @{ Kind = 'WARN'; Text = 'build the dashboard login from the same serial (item 1)' }
-  }
-  if ($DashStale) {
-    return @{ Kind = 'WARN'; Text = 'the dashboard login ends before the licence - rebuild it (item 1)' }
+    return @{ Kind = 'WARN'; Text = 'register the MetaTrader folder (item 3) or the Expert reads no licence' }
   }
   return @{ Kind = 'OK'; Text = 'nothing to do - the Expert and the dashboard are ready' }
 }
@@ -1298,8 +1021,7 @@ function Install-Agent {
     # installed and touch nothing.
     if ($local -and (-not $remote -or -not (Test-NewerDashboardVersion $remote $local))) { return $true }
     Set-Content -Path $AgentPy -Value $text -Encoding UTF8
-    Write-Host 'the licence Agent was downloaded to:'
-    Write-Host "  $AgentDir"
+    Write-Host 'the licence Agent was downloaded.'
     if ($local) { Write-Host "  (replaced $local with $remote)" }
     return $true
   } catch {
@@ -1361,7 +1083,7 @@ function Get-AgentLauncher([switch]$Quiet) {
   if (-not (Test-Path $AgentPy)) {
     if (-not $Quiet) {
       Write-Host 'the licence Agent is not installed yet.'
-      Write-Host 'choose 5 or activate once - the menu downloads it automatically.'
+      Write-Host 'choose 2 or activate once - the menu downloads it automatically.'
     }
     return $null
   }
@@ -1460,205 +1182,6 @@ function Get-AgentSummary {
   if ($days -match '^\d+$') { $summary = "$summary, $days day(s) left" }
   $script:AgentSummary = $summary
   return $summary
-}
-
-# ------------------------------------------------------------ derived login
-# One licence, two programs. The serial bought on the site activates the EA half
-# (the Agent holds a signed lease); the dashboard half reads its own two files,
-# dashboard.license and dashboard.auth. They used to be a second licence a
-# customer had to buy and type himself. The Agent now reports what the lease
-# already proves - user, password, account, expiry - and these functions seal
-# that into the files the installed dashboard build expects: nine fields joined
-# by a dash, AES-256-ECB with zero padding, lowercase hex. Nothing is invented
-# here: every field is checked by the dashboard against the Expert's own export,
-# so a wrong value could not unlock anything.
-
-# Like Invoke-Agent, but silent: a stale login must refresh before the dashboard
-# starts without printing an Agent report in the middle of the screen.
-function Invoke-AgentQuiet([string[]]$Arguments) {
-  $launcher = Get-AgentLauncher -Quiet
-  if (-not $launcher) { return '' }
-  $previous = $ErrorActionPreference
-  # The Agent exits non-zero by design (20 = no licence yet). With 'Stop' the
-  # redirected stderr would abort the menu instead of returning the text.
-  $ErrorActionPreference = 'Continue'
-  try {
-    $all = @($launcher.Args) + $Arguments
-    $text = (& $launcher.File @all 2>&1 | Out-String)
-  } finally {
-    $ErrorActionPreference = $previous
-  }
-  $script:AgentSummary = $null
-  $script:AgentFields = $null
-  return $text
-}
-
-# Carried inside the published dashboard build, so they are not a secret stored
-# here - they are the lock the shipped program already has.
-$DashAesKey = '765BC5720769C61677895D7563GHH0TM'
-$DashActiveCode = '213250101'
-
-function Get-DashboardLoginMaterial {
-  $text = Invoke-AgentQuiet @('dashboard-login')
-  $status = Get-LicenseField $text 'status'
-  if ($status -ne 'OK') {
-    $code = Get-LicenseField $text 'code'
-    if (-not $code) { $code = 'AGENT_ERROR' }
-    $note = Get-LicenseField $text 'message'
-    if (-not $note) { $note = 'the licence Agent did not answer.' }
-    $script:DashboardLoginNote = "the Expert licence cannot open the dashboard ($code): $note"
-    return $null
-  }
-  $user = Get-LicenseField $text 'user'
-  $pass = Get-LicenseField $text 'password'
-  $account = Get-LicenseField $text 'account'
-  $expiry = Get-LicenseField $text 'expiry'
-  if (-not $user -or -not $pass -or -not $account -or -not $expiry) {
-    $script:DashboardLoginNote = 'the Agent returned an incomplete dashboard login.'
-    return $null
-  }
-  # The dashboard reads the expiry as year.month.day hour:minute.
-  if ($expiry -notmatch '^(\d{4})\.(\d{2})\.(\d{2}) (\d{2}):(\d{2})$') {
-    $script:DashboardLoginNote = "the Agent returned an unreadable expiry ($expiry)."
-    return $null
-  }
-  return @{
-    User = $user; Password = $pass; Account = $account; Expiry = $expiry
-    Year = $Matches[1]; Month = $Matches[2]; Day = $Matches[3]
-    Hour = $Matches[4]; Minute = $Matches[5]
-  }
-}
-
-function Write-DashboardLicense($Material) {
-  $plain = @(
-    $Material.User, $Material.Password,
-    $Material.Year, $Material.Month, $Material.Day,
-    $Material.Hour, $Material.Minute,
-    $DashActiveCode, $Material.Account
-  ) -join '-'
-  $bytes = [Text.Encoding]::ASCII.GetBytes($plain)
-  $blocks = [int][Math]::Ceiling($bytes.Length / 16.0)
-  $padded = New-Object 'byte[]' ($blocks * 16)
-  [Array]::Copy($bytes, $padded, $bytes.Length)
-  $aes = [Security.Cryptography.Aes]::Create()
-  try {
-    $aes.Mode = [Security.Cryptography.CipherMode]::ECB
-    $aes.Padding = [Security.Cryptography.PaddingMode]::None
-    $aes.Key = [Text.Encoding]::ASCII.GetBytes($DashAesKey)
-    $sealed = $aes.CreateEncryptor().TransformFinalBlock($padded, 0, $padded.Length)
-  } finally {
-    $aes.Dispose()
-  }
-  $hex = ([BitConverter]::ToString($sealed) -replace '-', '').ToLowerInvariant()
-
-  New-Item -ItemType Directory -Force $LicenseDir | Out-Null
-  Set-Content -Path $LicenseFile -Value $hex -Encoding ASCII
-  Set-Content -Path $LicenseAuthFile -Value @($Material.User, $Material.Password) -Encoding ASCII
-  # The password file must stay private to this Windows account.
-  $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-  & icacls $LicenseFile '/inheritance:r' '/grant:r' "${me}:(R,W)" | Out-Null
-  & icacls $LicenseAuthFile '/inheritance:r' '/grant:r' "${me}:(R,W)" | Out-Null
-}
-
-# The login file is sealed with the key the dashboard build carries, so the menu
-# can read the date inside it instead of treating "a file exists" as "the login
-# is right". A login built by Agent 2.1 or older holds the end of the 72 h lease,
-# not the end of the licence: the file is complete and the dashboard stops
-# accepting it a year early, which is the same "2 days" the card used to show.
-# Returns 'yyyy.MM.dd HH:mm', or '' when the file is missing or not readable.
-function Get-DashboardLoginExpiry([string]$Path) {
-  if (-not (Test-Path $Path)) { return '' }
-  try {
-    $hex = ((Get-Content $Path -Raw) -replace '\s', '')
-    if ($hex.Length -lt 32 -or ($hex.Length % 2) -ne 0) { return '' }
-    $bytes = New-Object 'byte[]' ($hex.Length / 2)
-    for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
-    $aes = [Security.Cryptography.Aes]::Create()
-    try {
-      $aes.Mode = [Security.Cryptography.CipherMode]::ECB
-      $aes.Padding = [Security.Cryptography.PaddingMode]::None
-      $aes.Key = [Text.Encoding]::ASCII.GetBytes($DashAesKey)
-      $plain = $aes.CreateDecryptor().TransformFinalBlock($bytes, 0, $bytes.Length)
-    } finally { $aes.Dispose() }
-    $text = ([Text.Encoding]::ASCII.GetString($plain)).TrimEnd([char]0)
-    # user-password-yyyy-mm-dd-hh-mm-code-account, and the first two fields may
-    # contain a dash, so the date is counted from the end.
-    $parts = $text.Split('-')
-    $n = $parts.Count
-    if ($n -lt 9) { return '' }
-    $stamp = '{0}.{1}.{2} {3}:{4}' -f $parts[$n - 7], $parts[$n - 6], $parts[$n - 5], $parts[$n - 4], $parts[$n - 3]
-    if ($stamp -notmatch '^\d{4}\.\d{2}\.\d{2} \d{2}:\d{2}$') { return '' }
-    return $stamp
-  } catch { return '' }
-}
-
-# Rebuilds the dashboard login from the active Expert licence. Returns $false and
-# leaves $script:DashboardLoginNote set when the Expert half is not ready, so the
-# caller can say why instead of asking for a licence the customer never had.
-function Sync-DashboardLogin([switch]$Quiet) {
-  $script:DashboardLoginNote = ''
-  # 1.3.6: install only when nothing is installed. This function now runs on
-  # every start (it compares the derived login with the saved one), and
-  # Install-Agent would otherwise fetch the Agent from GitHub each time on a
-  # machine that runs the .py copy instead of the packaged exe.
-  if (-not (Test-AgentPresent) -and -not (Install-Agent)) {
-    $script:DashboardLoginNote = 'the licence Agent is not installed.'
-    if (-not $Quiet) { Write-MapsimError $script:DashboardLoginNote }
-    return $false
-  }
-  if (-not (Test-Path $AgentLeaseFile)) {
-    $script:DashboardLoginNote = 'no Expert licence is active on this machine yet.'
-    if (-not $Quiet) { Write-Host $script:DashboardLoginNote }
-    return $false
-  }
-  $material = Get-DashboardLoginMaterial
-  if (-not $material) {
-    if (-not $Quiet) { Write-Host $script:DashboardLoginNote }
-    return $false
-  }
-  # 1.3.6: compare, do not merely check that the files exist. The derived user
-  # and password change when the Expert stops exporting a licence user (24.0.30
-  # removed the username input, so the token moved from that name to the key
-  # hint), and the expiry moves on every renewal. A login that is merely present
-  # can therefore be one the dashboard refuses: the browser answers 401 and the
-  # page stays blank.
-  $saved = Get-SavedDashboardLogin
-  $sameUser = ($saved.User -eq [string]$material.User) -and
-              ($saved.Password -eq [string]$material.Password)
-  $sameExpiry = ((Get-DashboardLoginExpiry $LicenseFile) -eq [string]$material.Expiry)
-  if ($sameUser -and $sameExpiry) {
-    if (-not $Quiet) {
-      Write-Tag 'OK' 'the dashboard login is up to date:'
-      Show-DashboardLogin
-    }
-    return $true
-  }
-  try {
-    Write-DashboardLicense $material
-    # Only a changed user or password forces a restart: the running dashboard
-    # reads the pair once, at start.
-    if (-not $sameUser) { $script:DashboardLoginChanged = $true }
-  } catch {
-    $script:DashboardLoginNote = "the dashboard login could not be saved - $($_.Exception.Message)"
-    if (-not $Quiet) { Write-MapsimError $script:DashboardLoginNote }
-    return $false
-  }
-  if (-not (Test-LicenseSaved)) {
-    $script:DashboardLoginNote = 'the dashboard login files were not created.'
-    if (-not $Quiet) { Write-MapsimError $script:DashboardLoginNote }
-    return $false
-  }
-  if (-not $Quiet) {
-    Write-Tag 'OK' 'the dashboard login was prepared from your Expert licence:'
-    Ui-Top
-    Ui-Row 'Login' ([string]$material.User) ($Cyan + [string]$material.User + $NoColor)
-    Ui-Row 'Password' ([string]$material.Password) ($Cyan + [string]$material.Password + $NoColor)
-    Ui-Row 'Account' ([string]$material.Account) ($Cyan + [string]$material.Account + $NoColor)
-    Ui-Row 'Valid to' ([string]$material.Expiry) ($Green + [string]$material.Expiry + $NoColor)
-    Ui-Bottom
-    Write-Hint 'it renews itself whenever the Expert licence is refreshed.'
-  }
-  return $true
 }
 
 function Show-AgentStatus {
@@ -1767,7 +1290,7 @@ function Activate-Agent {
     0  { Write-Tag 'OK' 'the serial was accepted - the Expert is active on this machine.' }
     10 { Write-Tag 'FAIL' 'that serial is not valid - check for a typo in what you pasted.' }
     11 { Write-Tag 'FAIL' 'this serial was already used - ask support to move it to this machine.' }
-    12 { Write-Tag 'FAIL' 'this machine could not be identified - send the device identity (item 9) to support.' }
+    12 { Write-Tag 'FAIL' 'this machine could not be identified - send the device identity (item 6) to support.' }
     13 { Write-Tag 'FAIL' 'the licence server could not be reached - check the internet and try again.' }
     14 { Write-Tag 'FAIL' 'the server refused the activation - the reason is printed above.' }
     15 { Write-Tag 'FAIL' 'this licence is revoked or suspended - contact support.' }
@@ -1779,11 +1302,8 @@ function Activate-Agent {
     Write-Hint 'next, in MetaTrader 5:'
     Write-Hint '  1  open the chart you trade on'
     Write-Hint '  2  attach Mapsim_Assistance_Bot and allow DLL imports'
-    # The same serial now covers the dashboard: prepare its login right away.
-    $null = Sync-DashboardLogin -Quiet
-    if (Test-LicenseSaved) {
-      Write-Hint 'the dashboard login was rebuilt from the same serial - nothing extra to buy.'
-    }
+    # The same serial now covers the dashboard: it reads the same lease.
+    Write-Hint 'the same serial opens the dashboard - start it from the main menu (2).'
   }
 }
 
@@ -1796,9 +1316,8 @@ function Update-AgentLease {
       $fields = Get-AgentFields
       $licUtc = [string]$fields['license_expiry_utc']
       if ($licUtc -and $licUtc -ne '-') { Write-Hint "valid until $licUtc UTC." }
-      # Renewal must reach the dashboard too, or it would expire before the EA.
-      $null = Sync-DashboardLogin -Quiet
-      if (Test-LicenseSaved) { Write-Hint 'the dashboard login was renewed with it.' }
+      # Renewal reaches the dashboard by itself: it reads the same lease.
+      Write-Hint 'the dashboard reads the same licence - nothing else to renew.'
     }
     13 { Write-Tag 'FAIL' 'the licence server could not be reached - check the internet.'
          Write-Hint 'the Expert keeps working while the current lease lasts.' }
@@ -1814,7 +1333,7 @@ function Test-AgentLease {
   if ($code -eq 0) { Write-Tag 'OK' 'the licence on this machine is valid - no internet needed.' }
   else {
     Write-Tag 'FAIL' 'the licence on this machine is not valid - the reason is printed above.'
-    Write-Hint 'refresh it (item 7); if it stays red, send item 9 to support.'
+    Write-Hint 'refresh it (item 4); if it stays red, send item 6 to support.'
   }
 }
 
@@ -1883,19 +1402,13 @@ function Clear-AgentTaskBatteryFlags([string]$Name) {
 
 function Remove-AgentLease {
   if (-not (Test-Path $AgentLeaseFile)) { Write-Tag 'WARN' 'this machine has no licence to remove.'; return }
-  $a = Read-Default 'remove the licence from this machine? the Expert stops trading and the dashboard login goes with it (y/n)' 'n'
+  $a = Read-Default 'remove the licence from this machine? the Expert stops trading and the dashboard closes with it (y/n)' 'n'
   if ($a -ne 'y') { Write-Tag 'WARN' 'cancelled - the licence was not touched.'; return }
   $null = Invoke-Agent @('uninstall')
   Write-Tag 'OK' 'the licence was removed from this machine.'
-  # One licence, one product: the dashboard login is derived from this serial,
-  # so leaving it behind kept a second, independent door open after the owner
-  # believed he had removed the licence. Item 3 still exists for the case where
-  # only the dashboard login should go.
-  if (Test-LicenseSaved) {
-    Remove-Item $LicenseFile, $LicenseAuthFile -Force -ErrorAction SilentlyContinue
-    Write-Tag 'OK' 'the dashboard login was removed with it.'
-  }
-  Write-Hint 'the serial is not lost: item 4 activates it again on this machine.'
+  # One licence, one product: the dashboard verifies this same lease on every
+  # request, so it stops opening by itself - there is no second door to close.
+  Write-Hint 'the serial is not lost: item 1 activates it again on this machine.'
   Write-Hint 'this computer keeps its identity, so no rebind is spent.'
 }
 
@@ -1929,26 +1442,23 @@ function Get-DashboardPid {
   return $null
 }
 
-# The bridge is a python process, so it is found by its command line: the pid
-# file is only the fast path (an older menu or the auto-start task may have
-# started it).
-function Get-BridgePids {
-  $ids = @()
-  if (Test-Path $BridgePidFile) {
-    $pidValue = (Get-Content $BridgePidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
-    if ($pidValue -and (Get-Process -Id $pidValue -ErrorAction SilentlyContinue)) { $ids += [int]$pidValue }
-  }
+# 1.5.0 upgrade path: older menus ran a python "no-login bridge" and kept a
+# derived dashboard login (dashboard.license / dashboard.auth). Both are gone.
+# This stops a bridge left behind by an older install - it would hold the port
+# and answer 502 forever - and removes the dead files once. Safe to run on every
+# start: on a clean machine it finds nothing and touches nothing.
+function Remove-LegacyPieces {
   foreach ($proc in (Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='py.exe'" -ErrorAction SilentlyContinue)) {
     if ($proc.ProcessId -eq $PID) { continue }
-    if ($proc.CommandLine -and $proc.CommandLine -like "*$BridgeFile*") { $ids += [int]$proc.ProcessId }
+    if ($proc.CommandLine -and $proc.CommandLine -like '*dashboard-bridge.py*') {
+      Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+    }
   }
-  return @($ids | Select-Object -Unique)
-}
-
-function Get-BridgePid {
-  $ids = @(Get-BridgePids)
-  if ($ids.Count -gt 0) { return $ids[0] }
-  return $null
+  Remove-Item (Join-Path $MenuDir 'dashboard-bridge.py') -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path $ConfigDir 'dashboard-bridge.pid') -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path $ConfigDir 'dashboard-launch.ps1') -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path $LicenseDir 'dashboard.license') -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path $LicenseDir 'dashboard.auth') -Force -ErrorAction SilentlyContinue
 }
 
 function Trim-Log([string]$Path) {
@@ -1988,7 +1498,10 @@ function Get-HttpCode([int]$Port) {
 
 function Test-DashboardUp([int]$Port) {
   $code = Get-HttpCode $Port
-  return ($code -eq 200 -or $code -eq 401)
+  # 2.1.0 answers 503 with the bilingual notice page when the licence is
+  # unhealthy and 403 when a public bind is missing its key: the process is up
+  # and serving in every one of these cases.
+  return ($code -eq 200 -or $code -eq 401 -or $code -eq 403 -or $code -eq 503)
 }
 
 function Write-Shim {
@@ -2106,16 +1619,15 @@ function Install-Service {
     Stop-Dashboard | Out-Null
   }
   $servicePort = Get-CurrentPort
-  # 1.3.7: at logon the task has to bring up the same pair a manual start does,
-  # otherwise the first visit after a logon asks for the pair again.
-  $python = $null
-  if ((Get-CurrentBind) -eq '127.0.0.1') { $python = Install-Bridge }
-  if ($python) {
-    $launcher = Write-DashboardLauncher $servicePort ($servicePort + 1) $python
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File " + (Quote-Arg $launcher)) -WorkingDirectory $AppDir
-  } else {
-    $action = New-ScheduledTaskAction -Execute $Binary -Argument "--no-browser --port $servicePort" -WorkingDirectory $AppDir
+  # 1.5.0: the task starts the same build with the same bind a manual start
+  # uses. A public bind needs the access key file (the build reads it itself)
+  # and the firewall opening, exactly like Start-Dashboard.
+  $serviceBind = Get-CurrentBind
+  if ($serviceBind -ne '127.0.0.1') {
+    $null = New-AccessKey
+    Open-FirewallPort $servicePort
   }
+  $action = New-ScheduledTaskAction -Execute $Binary -Argument "--no-browser --port $servicePort --bind $serviceBind" -WorkingDirectory $AppDir
   $trigger = New-ScheduledTaskTrigger -AtLogOn
   # 1.3.7: 'LeastPrivilege' is the .NET name; Windows PowerShell 5.1 generates
   # its own enum for this parameter and only accepts Limited/Highest, so the old
@@ -2172,86 +1684,78 @@ function Disable-ServiceTask {
   if (Test-ServiceInstalled) { Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
 }
 
-# 1.3.7: the bridge ships next to the menu, never inside AppDir, because an
-# update replaces AppDir wholesale. A copy beside the running menu file wins (a
-# developer machine, or an install that already fetched it); otherwise the file
-# is fetched once and kept.
-function Install-Bridge {
-  $python = Get-PythonExe
-  if (-not $python) { return $null }
-  $source = ''
-  if ($PSScriptRoot) { $source = Join-Path $PSScriptRoot 'dashboard_bridge.py' }
+# ---------------------------------------------------------------- remote access
+# 1.5.0: internet mode is protected by a random access key, never by the licence
+# identity - a key that leaks in a browser history or a chat message must not
+# carry the licence with it. The menu writes it to ~/.mapsim/dashboard.access
+# (the dashboard build reads that file itself) and prints one ready link:
+# opening it signs the device in for 12 hours. On this computer nothing is ever
+# asked, because the client is loopback and the licence is checked backstage.
+
+function Get-AccessKey {
+  if (Test-Path $AccessKeyFile) {
+    $raw = Get-Content $AccessKeyFile -Raw -ErrorAction SilentlyContinue
+    $k = ([string]$raw -split "`r?`n")[0].Trim()
+    if ($k.Length -ge 12) { return $k }
+  }
+  return ''
+}
+
+function New-AccessKey {
+  $k = Get-AccessKey
+  if ($k) { return $k }
+  # 18 random bytes -> 24 url-safe characters, above the build's 12-char minimum.
+  $bytes = New-Object 'byte[]' 18
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+  $k = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+  New-Item -ItemType Directory -Force $LicenseDir | Out-Null
+  Set-Content -Path $AccessKeyFile -Value $k -Encoding ASCII
+  # The key file must stay private to this Windows account.
+  $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+  & icacls $AccessKeyFile '/inheritance:r' '/grant:r' "${me}:(R,W)" | Out-Null
+  return $k
+}
+
+function Get-LocalIPv4 {
+  $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
+        Sort-Object InterfaceMetric | Select-Object -First 1
+  if ($ip) { return $ip.IPAddress }
+  return ''
+}
+
+function Get-AccessUrl([string]$Bind, [int]$Port) {
+  if ($Bind -eq '127.0.0.1') { return "http://127.0.0.1:$Port/" }
+  $ip = Get-LocalIPv4
+  if (-not $ip) { $ip = '<this-pc-ip>' }
+  $k = Get-AccessKey
+  if ($k) { return "http://${ip}:$Port/?k=$k" }
+  return "http://${ip}:$Port/"
+}
+
+function Show-AccessLink([string]$Bind, [int]$Port) {
+  Write-Host 'dashboard is up:'
+  Write-Host "  local   : http://127.0.0.1:$Port/"
+  if ($Bind -ne '127.0.0.1') {
+    Write-Host ('  remote  : ' + (Get-AccessUrl $Bind $Port))
+    Write-Host '  open this link on any device - no username, no password (valid 12 hours).'
+    Write-Host '  on a VPS use the public IP of the server if it differs from the address above.'
+  } else {
+    Write-Host '  sign-in : not needed on this computer (the licence is checked backstage).'
+  }
+}
+
+# The chosen port, not a hardcoded one: an internet-mode dashboard on 8766 with
+# a firewall rule for 8765 is unreachable, which is what the old bootstrap did.
+function Open-FirewallPort([int]$Port) {
   try {
-    if ($source -and (Test-Path $source) -and ($source -ne $BridgeFile)) {
-      if (-not (Test-Path $BridgeFile) -or (Get-Item $source).Length -ne (Get-Item $BridgeFile).Length) {
-        New-Item -ItemType Directory -Force $MenuDir | Out-Null
-        Copy-Item -Force $source $BridgeFile
-      }
-    } elseif (-not (Test-Path $BridgeFile)) {
-      New-Item -ItemType Directory -Force $MenuDir | Out-Null
-      Invoke-WebRequest -Uri (Get-PinnedUrl $BridgePathInRepo) -OutFile $BridgeFile -TimeoutSec 60 -UseBasicParsing
-    }
+    Get-NetFirewallRule -DisplayName 'Mapsim Dashboard' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    New-NetFirewallRule -DisplayName 'Mapsim Dashboard' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -ErrorAction Stop | Out-Null
+    Write-Host "firewall  : inbound rule for port $Port added"
   } catch {
-    Write-MapsimError 'note: the no-login bridge could not be installed.' 'WARN'
-    Write-Host ('  ' + $_.Exception.Message)
-    return $null
+    Write-Host "firewall  : could not add a rule automatically - allow port $Port manually if needed"
   }
-  if (-not (Test-Path $BridgeFile)) { return $null }
-  return $python
-}
-
-# Started before the dashboard on purpose: for a moment the upstream port is
-# empty, which the bridge answers with 502, and nobody is browsing yet.
-function Start-DashboardBridge([int]$Port, [int]$UpstreamPort, $Python) {
-  $cli = @($Python.Args) + @('-u', $BridgeFile, '--port', "$Port", '--upstream-port', "$UpstreamPort", '--pid-file', $BridgePidFile)
-  $line = ($cli | ForEach-Object { Quote-Arg $_ }) -join ' '
-  try {
-    $proc = Start-Process -FilePath $Python.File -ArgumentList $line -WorkingDirectory $MenuDir -WindowStyle Hidden -PassThru
-  } catch {
-    Write-MapsimError "note: the no-login bridge did not start - $($_.Exception.Message)" 'WARN'
-    return $false
-  }
-  Set-Content $BridgePidFile $proc.Id
-  for ($i = 0; $i -lt 20; $i++) {
-    if (Test-PortListening $Port) { return $true }
-    if ($proc.HasExited) { break }
-    Start-Sleep -Milliseconds 250
-  }
-  Write-MapsimError 'note: the no-login bridge did not answer - the browser will ask for the licence login.' 'WARN'
-  if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
-  if (Test-Path $BridgePidFile) { Remove-Item $BridgePidFile -ErrorAction SilentlyContinue }
-  return $false
-}
-
-function Stop-Bridge {
-  $ids = @(Get-BridgePids)
-  foreach ($procId in $ids) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue }
-  if (Test-Path $BridgePidFile) { Remove-Item $BridgePidFile -ErrorAction SilentlyContinue }
-  return $ids
-}
-
-# The auto-start task used to run the dashboard binary itself. With the bridge
-# the task starts two processes that belong together, so it runs this generated
-# script instead: the bridge, then the dashboard. Waiting for the dashboard is
-# what keeps the task running, so its restart-on-failure still applies, and the
-# bridge is stopped when the dashboard ends so the next start gets a clean port.
-function Write-DashboardLauncher([int]$Port, [int]$UpstreamPort, $Python) {
-  $launcher = Join-Path $ConfigDir 'dashboard-launch.ps1'
-  $cli = @($Python.Args) + @('-u', $BridgeFile, '--port', "$Port", '--upstream-port', "$UpstreamPort", '--pid-file', $BridgePidFile)
-  $line = ($cli | ForEach-Object { Quote-Arg $_ }) -join ' '
-  $lines = @(
-    '# written by the Mapsim BOT control center - the auto-start task runs it',
-    '# the no-login bridge first, then the dashboard; the task lives as long as the dashboard',
-    '$ErrorActionPreference = ''Continue''',
-    ('$bridge = Start-Process -FilePath ' + (Get-PsLiteral $Python.File) + ' -ArgumentList ' + (Get-PsLiteral $line) + ' -WorkingDirectory ' + (Get-PsLiteral $MenuDir) + ' -WindowStyle Hidden -PassThru'),
-    ('$exe = Start-Process -FilePath ' + (Get-PsLiteral $Binary) + ' -ArgumentList ' + (Get-PsLiteral ('--no-browser --port ' + $UpstreamPort)) + ' -WorkingDirectory ' + (Get-PsLiteral $AppDir) + ' -PassThru'),
-    ('Set-Content ' + (Get-PsLiteral $PidFile) + ' $exe.Id'),
-    '$exe.WaitForExit()',
-    'if ($bridge -and -not $bridge.HasExited) { Stop-Process -Id $bridge.Id -Force -ErrorAction SilentlyContinue }'
-  )
-  New-Item -ItemType Directory -Force $ConfigDir | Out-Null
-  Set-Content -Path $launcher -Value $lines -Encoding UTF8
-  return $launcher
 }
 
 function Stop-Dashboard {
@@ -2260,10 +1764,9 @@ function Stop-Dashboard {
     Stop-ServiceTask
     Write-Host 'auto-start task stopped (it starts again at the next logon; menu 6 removes it).'
   }
-  $bridgeIds = @(Stop-Bridge)
   $ids = @(Get-DashboardPids)
   if ($ids.Count -eq 0) {
-    if (-not $wasService -and $bridgeIds.Count -eq 0) { Write-Host 'the dashboard is not running.' }
+    if (-not $wasService) { Write-Host 'the dashboard is not running.' }
     if (Test-Path $PidFile) { Remove-Item $PidFile -ErrorAction SilentlyContinue }
     Trim-Logs
     return
@@ -2275,43 +1778,27 @@ function Stop-Dashboard {
 }
 
 function Start-Dashboard([string]$Bind, [int]$Port) {
-  # 1.3.6: the licence check runs first, because it also brings the saved login
-  # up to date. It used to be skipped while a dashboard was running, so a server
-  # started days ago kept the pair it read at start while the card showed a newer
-  # one - the browser then answered 401 and the page stayed blank.
-  $script:DashboardLoginChanged = $false
+  # 1.5.0: the licence check is the Agent's lease, verified by the installed
+  # build itself (--license-check). Nothing is derived, saved or compared any
+  # more, and a running dashboard re-reads the lease on every request, so a
+  # renewal never needs a restart.
   if (-not (Test-LicenseReady)) {
     Write-MapsimError 'error: the dashboard needs an active Expert licence - it was not started.'
-    Write-Host 'activate your serial in menu 12 (item 4), then start the dashboard again.'
+    Write-Host 'activate your serial in menu 12 (item 1), then start the dashboard again.'
     return
   }
-  # 1.3.7: local-only access goes through the bridge, so the browser never asks
-  # for the licence pair; internet access keeps the dashboard's own dialog,
-  # because that port is reachable by other machines. A machine without python
-  # keeps the dialog too - the bridge is the only extra piece.
-  $python = $null
-  if ($Bind -eq '127.0.0.1') { $python = Install-Bridge }
-  $bridged = [bool]$python
   $dashPid = Get-DashboardPid
   if ($dashPid) {
-    if (-not $script:DashboardLoginChanged -and ($bridged -eq [bool](Get-BridgePid))) {
+    if (($Bind -eq (Get-CurrentBind)) -and ($Port -eq (Get-CurrentPort))) {
       Write-Host "the dashboard is already running (pid $dashPid)."
-      Show-DashboardAccess -Bridged:$bridged
+      Show-AccessLink $Bind $Port
       return
     }
-    # Measured on 2026-11-28: rewriting dashboard.auth under a live dashboard
-    # leaves it answering 401 for the new pair, while a fresh process accepts it
-    # at once. A changed login therefore needs a restart, not just a write. The
-    # same restart is what moves a running instance behind the bridge.
+    # A different bind or port only takes effect in a fresh process.
     Write-Host 'the dashboard is restarting ...'
-    Stop-Bridge | Out-Null
     foreach ($procId in @(Get-DashboardPids)) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue }
     if (Test-Path $PidFile) { Remove-Item $PidFile -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
-  } else {
-    # A bridge left behind by an earlier run (or by a killed dashboard) would
-    # hold the port and answer 502 forever.
-    Stop-Bridge | Out-Null
   }
   if (Test-ServiceInstalled) {
     if (Test-ServiceRunning) {
@@ -2325,42 +1812,29 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
     Write-MapsimError "error: port $Port is already used by another program."
     return
   }
-  $exePort = $Port
-  if ($bridged) {
-    $exePort = $Port + 1
-    if (Test-PortListening $exePort) {
-      Write-MapsimError 'error: the port next to the dashboard port is already used - the no-login address needs it.'
-      return
-    }
-  }
   Write-EnvFile $Bind
   $env:MAPSIM_DASHBOARD_BIND = $Bind
+  if ($Bind -ne '127.0.0.1') {
+    # Fail-closed on the server side: a public bind without a key of at least
+    # 12 characters refuses to start, so the key is created before the process.
+    $null = New-AccessKey
+    Open-FirewallPort $Port
+  }
   New-Item -ItemType Directory -Force $ConfigDir | Out-Null
   Trim-Logs
-  if ($bridged) {
-    if (Start-DashboardBridge $Port $exePort $python) {
-      Write-Host "bridge   : 127.0.0.1:$Port -> 127.0.0.1:$exePort (this computer needs no login)"
-    } else {
-      $bridged = $false
-      $exePort = $Port
-    }
-  }
-  $proc = Start-Process -FilePath $Binary -ArgumentList '--no-browser', "--port", "$exePort" -WorkingDirectory $AppDir -WindowStyle Hidden -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err" -PassThru
+  # --bind is passed for real since 1.5.0: the env file alone never moved the
+  # listener, which is why internet mode printed a remote URL nobody could open.
+  $proc = Start-Process -FilePath $Binary -ArgumentList '--no-browser', "--port", "$Port", "--bind", $Bind -WorkingDirectory $AppDir -WindowStyle Hidden -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err" -PassThru
   Set-Content $PidFile $proc.Id
   for ($i = 0; $i -lt 20; $i++) {
     if ((Get-DashboardPid) -and (Test-DashboardUp $Port)) {
       Set-Content $PortFile $Port -Encoding ASCII
-      Write-Host 'dashboard is up:'
-      Write-Host "  local   : http://127.0.0.1:$Port/"
-      if ($Bind -eq '0.0.0.0') {
-        Write-Host "  remote  : http://<this-pc-ip>:$Port/ (open the port in Windows Firewall)"
-      }
-      Show-DashboardAccess -Bridged:$bridged
+      Show-AccessLink $Bind $Port
       return
     }
     Start-Sleep -Seconds 1
   }
-  Write-MapsimError "error: the dashboard did not answer on port $Port; see $LogFile"
+  Write-MapsimError "error: the dashboard did not answer on port $Port."
   if (Test-Path $LogFile) { Get-Content $LogFile -Tail 5 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" } }
 }
 
@@ -2417,18 +1891,18 @@ function Show-Status {
   elseif (Test-PortListening $port) { Write-Host "port $port : busy (another program)" }
   else { Write-Host "port $port : free" }
   Write-Host "bind      : $(Get-CurrentBind)"
-  if (-not (Test-LicenseSaved)) {
-    Write-Host 'license   : not built yet - the License menu (item 1) builds it from the Expert licence'
-  } elseif (-not (Test-LicenseSupported)) {
-    Write-Host 'license   : saved (the installed build is too old - menu 4)'
+  if (-not (Test-LicenseSupported)) {
+    Write-Host 'license   : the installed build is too old - menu 4'
   } else {
-    $lic = Invoke-LicenseCheck $LicenseFile $LicenseAuthFile
+    $lic = Invoke-LicenseCheck
     $lstatus = Get-LicenseField $lic 'status'
-    $luser = Get-LicenseField $lic 'user'
-    $lexp = Get-LicenseField $lic 'expiry'
-    if ($lstatus -eq 'ACTIVE') { Write-Host "license   : ACTIVE - $luser, expires $lexp" }
+    $lok = Get-LicenseField $lic 'ok'
+    $lexp = Get-LicenseField $lic 'expiry_utc'
+    if ($lok -eq 'yes') { Write-Host "license   : $lstatus - expires $lexp UTC" }
     else { Write-Host "license   : $lstatus ($(Get-LicenseField $lic 'message')) - dashboard will not start" }
   }
+  if ((Get-CurrentBind) -eq '127.0.0.1') { Write-Host 'access    : local only - no sign-in on this computer' }
+  else { Write-Host 'access    : internet - one ready link (menu 2 prints it)' }
   Write-Host "expert    : $(Get-AgentSummary)"
   $sysDrive = Get-PSDrive -Name ($env:SystemDrive.TrimEnd(':'))
   if ($null -ne $sysDrive.Used -and ($sysDrive.Used + $sysDrive.Free) -gt 0) {
@@ -2885,12 +2359,11 @@ function Show-ServiceStatus {
   $port = Get-CurrentPort
   if ($id) {
     Write-Host "  dashboard : pid $id, port $port"
-    if ((Get-CurrentBind) -eq '0.0.0.0') { Write-Host "  url       : http://<this-pc-ip>:$port/" }
-    else { Write-Host "  url       : http://127.0.0.1:$port/" }
+    Write-Host ('  url       : ' + (Get-AccessUrl (Get-CurrentBind) $port))
   } else {
     Write-Host '  dashboard : not running'
   }
-  Write-Host "  logs      : $LogFile (trimmed automatically above 256 KB)"
+  Write-Host '  logs      : trimmed automatically above 256 KB'
 }
 
 function Invoke-ServiceAction([string]$Action) {
@@ -2904,7 +2377,7 @@ function Invoke-ServiceAction([string]$Action) {
     'start' {
       Start-ServiceTask
       Write-Host 'start requested.'
-      if (Wait-Dashboard $port 15) { Write-Host "dashboard is up: http://127.0.0.1:$port/" }
+      if (Wait-Dashboard $port 15) { Write-Host ('dashboard is up: ' + (Get-AccessUrl (Get-CurrentBind) $port)) }
       else { Write-Host "it did not answer on port $port - see status (1)." }
     }
     'stop' {
@@ -2915,7 +2388,7 @@ function Invoke-ServiceAction([string]$Action) {
     'restart' {
       Restart-ServiceTask
       Write-Host 'restart requested.'
-      if (Wait-Dashboard $port 15) { Write-Host "dashboard is up: http://127.0.0.1:$port/" }
+      if (Wait-Dashboard $port 15) { Write-Host ('dashboard is up: ' + (Get-AccessUrl (Get-CurrentBind) $port)) }
       else { Write-Host "it did not answer on port $port - see status (1)." }
     }
     'enable' {
@@ -3031,9 +2504,6 @@ function Show-Menu {
     }
     Ui-Row 'Service' $svcPlain $svcCol
     Ui-Row 'Expert' $eaPlain $eaCol
-    if (Test-LicenseSaved) { $licPlain = 'ready'; $licCol = $Green + $licPlain + $NoColor }
-    else { $licPlain = 'not built'; $licCol = $Red + $licPlain + $NoColor }
-    Ui-Row 'Dashboard login' $licPlain $licCol
     # The Expert's own licence: taken from the Agent, which reads it locally.
     $agentPlain = Get-AgentSummary
     if ($agentPlain -like 'ACTIVE*') { $agentCol = $Green + $agentPlain + $NoColor }
@@ -3069,7 +2539,7 @@ function Show-Menu {
         if (-not (Confirm-License)) { continue }
         Write-Host 'how should the dashboard be reachable?'
         Write-Host '  1) local only   (this computer, http://127.0.0.1)'
-        Write-Host '  2) internet     (any device + this computer, sign in with the license)'
+        Write-Host '  2) internet     (any device + this computer, one ready link)'
         $m = Read-Default 'choose 1 or 2' '1'
         if ($m -eq '2') { $bind = '0.0.0.0' } else { $bind = '127.0.0.1' }
         $port = Choose-Port
@@ -3097,7 +2567,7 @@ function Show-Menu {
         if (-not (Test-Installed)) { Write-Host 'not installed yet - use menu 4.'; continue }
         Write-Host "current bind: $(Get-CurrentBind)"
         Write-Host 'local only: the dashboard opens on this computer without a login (the licence is still checked).'
-        Write-Host 'internet: the browser asks for the license username and password (menu 12).'
+        Write-Host 'internet: one ready link opens the dashboard on any device (no username, no password).'
         Write-Host '  1) local only'
         Write-Host '  2) internet (any device on your network / the internet)'
         $m = Read-Default 'choose 1 or 2' '1'
@@ -3325,6 +2795,7 @@ function Show-EaStatus {
 
 function Uninstall-Everything {
   Remove-AgentInstall
+  Remove-LegacyPieces
   Remove-Service
   Stop-Dashboard | Out-Null
   if (Test-Path $AppDir) { Remove-Item -Recurse -Force $AppDir }
@@ -4095,6 +3566,10 @@ function Close-MapsimHost {
 # file on disk decides the language; this never writes it.
 if ($Status -or $Stop -or $RemoveService -or $Uninstall -or $Bootstrap) { $script:MapsimLang = 'en' }
 
+# An older install may still carry the derived login and the python bridge; a
+# bridge left running would hold the port. Clear them before anything starts.
+Remove-LegacyPieces
+
 if ($Uninstall) { Uninstall-Everything; return }
 if ($RemoveService) { Remove-Service; Write-Host 'service removed.'; return }
 if ($Stop) { Stop-Dashboard; return }
@@ -4105,14 +3580,11 @@ if ($Bootstrap) {
   else { Install-Self; Write-Shim }
   if ($Public) {
     Write-EnvFile '0.0.0.0'
+    $null = New-AccessKey
     Write-Host 'public access: reachable from other devices on 0.0.0.0.'
-    Write-Host '  sign in with the license username and password (menu 12).'
-    try {
-      New-NetFirewallRule -DisplayName 'Mapsim Dashboard' -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -ErrorAction Stop | Out-Null
-      Write-Host 'firewall  : inbound rule for port 8765 added'
-    } catch {
-      Write-Host 'firewall  : could not add a rule automatically - allow port 8765 manually if needed'
-    }
+    Write-Host '  start the dashboard from the menu (2) - it prints one ready link, no username or password.'
+    # The firewall rule follows the chosen port inside Start-Dashboard and
+    # Install-Service; a hardcoded 8765 rule left every other port closed.
   }
   if ($Service) {
     Install-Service
@@ -4128,7 +3600,7 @@ if ($Bootstrap) {
         Write-Host 'the dashboard was not started: a valid Mapsim license is required.'
         Write-Host 'open Mapsim_BOT and choose 12 (License).'
       } else {
-        Write-Host 'starting the dashboard (local mode) ...'
+        Write-Host 'starting the dashboard ...'
         $port = 8765
         if ((Test-PortListening $port) -and -not (Test-DashboardUp $port)) {
           $port = 8766

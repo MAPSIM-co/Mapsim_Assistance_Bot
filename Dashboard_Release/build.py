@@ -20,7 +20,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 SOURCE_FILES = ("live_dashboard.py", "market_engine.py", "mock_feed.py", "news_feed.py")
-LICENSE_FILE = "license_gate.py"
+LICENSE_FILE = "lease_gate.py"
+# The licence Agent is imported by lease_gate as a module. It lives in the
+# product repo beside Dashboard_Release and is staged next to the gate so the
+# packaged build verifies leases with the Agent's own verifier, offline.
+AGENT_FILE = "mapsim_license_agent.py"
+AGENT_SOURCE = HERE.parent / "Agent" / AGENT_FILE
 SOURCE_DIRS = ("web", "Logo")
 SOURCE_EXTRA = ("runtime/candles_sampled.json",)
 ENTRY_FILE = HERE / "entry.py"
@@ -72,13 +77,18 @@ def validate_source(source: Path, license_free: bool = False) -> None:
         raise BuildError(
             "source is missing required files:\n  " + "\n  ".join(sorted(missing))
         )
+    if not license_free and not AGENT_SOURCE.is_file():
+        raise BuildError(f"licence Agent module not found: {AGENT_SOURCE}")
 
 
 def snapshot_hashes(source: Path, license_free: bool = False) -> dict[str, str]:
-    return {
+    hashes = {
         str(path.relative_to(source)): sha256_file(path)
         for path in source_manifest(source, license_free)
     }
+    if not license_free:
+        hashes["Agent/" + AGENT_FILE] = sha256_file(AGENT_SOURCE)
+    return hashes
 
 
 def is_allowed_asset(path: Path, allowed: set[str]) -> bool:
@@ -96,6 +106,7 @@ def copy_whitelist(source: Path, stage: Path, license_free: bool = False) -> Non
         shutil.copy2(source / name, stage / name)
     if not license_free:
         shutil.copy2(source / LICENSE_FILE, stage / LICENSE_FILE)
+        shutil.copy2(AGENT_SOURCE, stage / AGENT_FILE)
     shutil.copy2(ENTRY_FILE, stage / "entry.py")
 
     for name, allowed in (("web", WEB_EXTENSIONS), ("Logo", LOGO_EXTENSIONS)):
@@ -179,7 +190,7 @@ def resolve_artifact(dist: Path, name: str) -> tuple[Path, Path]:
     raise BuildError(f"build finished but no artifact was found in {dist}")
 
 
-def run_pyinstaller(source: Path, stage: Path, dist: Path, work: Path, name: str, console: bool, icon: Path | None) -> None:
+def run_pyinstaller(source: Path, stage: Path, dist: Path, work: Path, name: str, console: bool, icon: Path | None, license_free: bool = False) -> None:
     separator = os.pathsep
     command = [
         sys.executable,
@@ -225,6 +236,10 @@ def run_pyinstaller(source: Path, stage: Path, dist: Path, work: Path, name: str
         "--add-data",
         f"{stage / 'runtime' / 'candles_sampled.json'}{separator}runtime",
     ]
+    if not license_free:
+        # lease_gate loads the Agent from a file beside itself at runtime;
+        # bundling it as data keeps that lookup working inside the one-file build.
+        command.extend(["--add-data", f"{stage / AGENT_FILE}{separator}."])
     if not console:
         command.append("--windowed")
     if icon is not None:
@@ -245,7 +260,7 @@ def main() -> int:
     parser.add_argument("--source", required=True, help="path to the private dashboard source folder")
     parser.add_argument("--out", default=str(HERE / "dist"), help="output folder (default: ./dist)")
     parser.add_argument("--name", default="MapsimDashboard", help="artifact name")
-    parser.add_argument("--license-free", action="store_true", help="build the license-free variant (no license_gate.py)")
+    parser.add_argument("--license-free", action="store_true", help="build the license-free variant (no lease_gate.py, no licence Agent)")
     parser.add_argument("--console", action="store_true", help="keep the console window (debugging only)")
     parser.add_argument("--icon", default=None, help="optional .ico/.icns/.png icon")
     parser.add_argument("--keep-stage", action="store_true", help="keep the staging folder for inspection")
@@ -286,7 +301,7 @@ def main() -> int:
             print(f"note: icon not found at {icon}; building with the default icon")
             icon = None
 
-        run_pyinstaller(source, stage, dist, work, args.name, args.console, icon)
+        run_pyinstaller(source, stage, dist, work, args.name, args.console, icon, license_free)
 
         artifact, executable = resolve_artifact(dist, args.name)
         assert_clean(artifact if artifact.is_dir() else dist)

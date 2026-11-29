@@ -51,7 +51,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-AGENT_VERSION = "2.2.3"
+AGENT_VERSION = "2.3.0"
 AGENT_NAME = "mapsim-license-agent"
 
 # Architecture 3.3 / 5.5: the EA enforces the span, the Agent writes inside it.
@@ -83,6 +83,21 @@ GUARD_COPY_NAME = "license_guard.dat"
 # shop opens the Expert and the dashboard alike.
 DASHBOARD_TAG = "DASHBOARD"
 DASHBOARD_ACTIVE_CODE = "213250101"
+
+# 2.3.0: a server refusal used to live only in the exit code and agent.log, so
+# the lease simply ran out and every reader (menu, dashboard) told a BANNED
+# customer to "renew" - advice he cannot act on, because the block is ours and
+# only support can lift it. The refusal is now recorded beside the device record
+# and folded into current_verdict, so one verdict says "locked, contact support"
+# everywhere. Management rights stay granted regardless (invariant I-3).
+LOCK_CODES = (
+    "REVOKED",
+    "SUSPENDED",
+    "BANNED_SECURITY",
+    "BANNED_ADMIN",
+    "DEVICE_MISMATCH",
+)
+REFUSAL_FIELD = "last_refusal"
 
 # 2.0.2: the public licence host is the shop domain - the API is mounted at
 # /v1 under the certificate the customer already reaches. The old default
@@ -1113,6 +1128,52 @@ def last_seen(directory: Path) -> int:
     return _as_int(record.get("last_seen_srv_time"))
 
 
+def remember_refusal(directory: Path, code: str, message: str) -> None:
+    """Keep the server's own block on disk so every reader reports the same thing."""
+    path = directory / DEVICE_NAME
+    record = read_json(path) or {}
+    record[REFUSAL_FIELD] = {"code": code, "at": now_ts(), "message": message[:200]}
+    write_atomic(path, json.dumps(record, sort_keys=True, indent=2).encode("utf-8"))
+
+
+def clear_refusal(directory: Path) -> None:
+    path = directory / DEVICE_NAME
+    record = read_json(path) or {}
+    if REFUSAL_FIELD not in record:
+        return
+    record.pop(REFUSAL_FIELD, None)
+    write_atomic(path, json.dumps(record, sort_keys=True, indent=2).encode("utf-8"))
+
+
+def refusal_record(directory: Path) -> dict[str, Any]:
+    record = read_json(directory / DEVICE_NAME) or {}
+    value = record.get(REFUSAL_FIELD)
+    return value if isinstance(value, dict) else {}
+
+
+def locked_verdict(directory: Path, verdict: Verdict) -> Verdict:
+    """A recorded server block outranks a lease that still looks valid.
+
+    Only a refusal at or after the lease was issued counts, so a successful
+    re-activation is never shadowed by an older block. ``entries`` goes false and
+    ``management`` stays as it was: a blocked licence must never strip the
+    protection off a position that is already open (I-3).
+    """
+    refusal = refusal_record(directory)
+    code = str(refusal.get("code") or "")
+    if code not in LOCK_CODES:
+        return verdict
+    if _as_int(refusal.get("at")) < _as_int(verdict.payload.get("iat")):
+        return verdict
+    return Verdict(
+        code,
+        entries=False,
+        management=verdict.management,
+        payload=verdict.payload,
+        note="locked by the licence server - contact support",
+    )
+
+
 def api_base(args: argparse.Namespace) -> str:
     return (
         getattr(args, "api", None)
@@ -1130,13 +1191,16 @@ def current_verdict(directory: Path, product: str = "", *, fetch_keys: bool = Fa
         if serial:
             ring.fetch = Api(api_base(_BlankArgs()), serial, device_id(directory)).public_keys
             ring.refresh()
-    return evaluate(
-        load_lease(directory),
-        ring=ring,
-        key=key,
-        device=device_id(directory),
-        product=product,
-        last_seen=last_seen(directory),
+    return locked_verdict(
+        directory,
+        evaluate(
+            load_lease(directory),
+            ring=ring,
+            key=key,
+            device=device_id(directory),
+            product=product,
+            last_seen=last_seen(directory),
+        ),
     )
 
 
@@ -1204,6 +1268,8 @@ def cmd_activate(args: argparse.Namespace) -> int:
         raise AgentError("the server did not return a lease", code="NO_LEASE")
     stored = store_lease(directory, envelope, key)
     remember(directory, serial=serial, last_seen=_as_int((envelope.get("payload") or {}).get("srv_time")))
+    # The server just issued a lease, so any block it recorded earlier is lifted.
+    clear_refusal(directory)
     ring = KeyRing(directory, fetch=api.public_keys)
     ring.refresh()
     written = distribute(directory, stored, key, str(record["device_id"]))
@@ -1280,6 +1346,7 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     with LeaseLock(directory):
         stored = store_lease(directory, envelope, key)
         remember(directory, last_seen=_as_int((envelope.get("payload") or {}).get("srv_time")))
+        clear_refusal(directory)
     ring = KeyRing(directory, fetch=api.public_keys)
     ring.refresh()
     written = distribute(directory, stored, key, str(record["device_id"]))
@@ -1571,6 +1638,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error={exc.code or 'error'}")
         print(f"message={exc}")
         log_line(f"ERROR {exc.code} {exc}")
+        if exc.code in LOCK_CODES:
+            try:
+                remember_refusal(state_dir(), exc.code, str(exc))
+            except OSError:
+                pass
         return exc.exit_code
     except KeyboardInterrupt:
         return EXIT_OK
