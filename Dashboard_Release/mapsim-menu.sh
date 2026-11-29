@@ -21,9 +21,9 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 #
 # This number must move whenever this file's behaviour does, or an installed copy
 # on the same number never sees the fix: refresh_menu_self only replaces the file
-# when the published value is greater. It is kept equal to $MapsimMenuVersion in
-# mapsim-menu.ps1, because both platforms ship the same fixes.
-MENU_VERSION=1.3.5
+# when the published value is greater. The Windows menu counts on its own
+# ($MapsimMenuVersion), so the two numbers differ; each one only has to grow.
+MENU_VERSION=1.3.7
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -50,6 +50,11 @@ WRAPPER="$HOME/.local/bin/mapsim-dashboard"
 LICENSE_DIR="$HOME/.mapsim"
 LICENSE_FILE="$LICENSE_DIR/dashboard.license"
 LICENSE_AUTH_FILE="$LICENSE_DIR/dashboard.auth"
+# The key a remote visitor types once. The dashboard binary reads this file
+# itself (--access-key and MAPSIM_DASHBOARD_ACCESS_KEY win over it), so the menu
+# only has to create it before a non-loopback bind is started.
+ACCESS_KEY_FILE="$LICENSE_DIR/dashboard.access"
+ACCESS_KEY_QUERY="k"
 # The Expert's own licence (serial based). The Agent keeps its lease in the same
 # ~/.mapsim folder, so one directory holds everything the customer was given.
 AGENT_DIR="$HOME/.local/share/MapsimBOT/agent"
@@ -81,6 +86,8 @@ pinned_url() {
   printf '%s' "$plain"
 }
 AGENT_LEASE="$LICENSE_DIR/lease.json"
+# One MQL5 folder per line: what the Expert receives the lease in.
+AGENT_TERMINALS="$LICENSE_DIR/ea_mql5.txt"
 AGENT_TIMER="mapsim-license-agent"
 AGENT_LABEL="com.mapsim.license"
 AGENT_SUMMARY=""
@@ -237,8 +244,43 @@ show_title() {
 
 is_installed() { [ -x "$BINARY" ]; }
 
-# The dashboard login is the license username/password, so the old generated
-# access password is gone. The encoder lives in the app, not in this menu.
+# Since dashboard 2.2.0 a bind other than 127.0.0.1 is refused unless an access
+# key of at least 12 characters exists, and the binary looks for that key here.
+# Nothing used to create it, so choosing "internet" put the dashboard into a
+# restart loop with "Access: 0.0.0.0 needs an access key" and the customer lost
+# the dashboard entirely. The key is generated once, readable only by its owner,
+# and never printed by itself - only inside the ready link.
+stored_access_key() {
+  [ -s "$ACCESS_KEY_FILE" ] || return 0
+  head -n 1 "$ACCESS_KEY_FILE" 2>/dev/null | tr -d ' \r\n'
+}
+
+# ensure_access_key <bind>
+ensure_access_key() {
+  case "$1" in
+    127.0.0.1|localhost|::1|"") return 0 ;;
+  esac
+  [ -n "$(stored_access_key)" ] && return 0
+  mkdir -p "$LICENSE_DIR" 2>/dev/null || return 1
+  chmod 700 "$LICENSE_DIR" 2>/dev/null || true
+  key=""
+  if command -v openssl >/dev/null 2>&1; then
+    key=$(openssl rand -hex 16 2>/dev/null || true)
+  fi
+  if [ -z "$key" ]; then
+    key=$(od -An -tx1 -N16 /dev/urandom 2>/dev/null | tr -d ' \n' || true)
+  fi
+  if [ -z "$key" ]; then
+    key=$(date +%s)$$$RANDOM$RANDOM
+  fi
+  [ -z "$key" ] && return 1
+  ( umask 077; printf '%s\n' "$key" > "$ACCESS_KEY_FILE" ) || return 1
+  chmod 600 "$ACCESS_KEY_FILE" 2>/dev/null || true
+  return 0
+}
+
+# The dashboard login comes from the Expert's lease (menu 13 syncs it); the
+# remote visitor never sees a username, only the access key above.
 
 # HTTP status of the dashboard on a port: prints 000 when nothing answers.
 http_code() {
@@ -423,14 +465,19 @@ host_ip() {
 }
 
 # URL to open in a browser for the current bind/port.
+# A non-loopback bind answers only with the access key, so the ready link is the
+# one that works: without "?k=<key>" a remote visitor gets the access page and
+# has to be told a value he cannot read by himself.
 access_url() {
   port=$(current_port)
   if [ "$(current_bind)" = "0.0.0.0" ]; then
     ip=$(host_ip)
-    if [ -n "$ip" ]; then
-      printf 'http://%s:%s/\n' "$ip" "$port"
+    [ -z "$ip" ] && ip="<this-pc-ip>"
+    key=$(stored_access_key)
+    if [ -n "$key" ]; then
+      printf 'http://%s:%s/?%s=%s\n' "$ip" "$port" "$ACCESS_KEY_QUERY" "$key"
     else
-      printf 'http://<this-pc-ip>:%s/\n' "$port"
+      printf 'http://%s:%s/\n' "$ip" "$port"
     fi
   else
     printf 'http://127.0.0.1:%s/\n' "$port"
@@ -645,6 +692,9 @@ ask() {
 # snapshot omitted -> keep the stored path or auto-detect it; "" -> no path.
 write_env_file() {
   bind="$1"
+  # A non-loopback bind cannot start without the key, so it is created here -
+  # the one place every path to "internet access" passes through.
+  ensure_access_key "$bind" || true
   snap=${2-__auto__}
   if [ "$snap" = "__auto__" ]; then
     snap=$(current_snapshot)
@@ -1219,31 +1269,127 @@ dashboard_login_sync() {
   return 0
 }
 
-# Register the MQL5 folder. Without an entry file the lease has nowhere to go and
-# the Expert only ever sees NO_LEASE - it is a missing path, not a bad licence.
-agent_link() {
-  agent_install || return 1
-  target=""
-  if [ ! -f "$AGENT_LEASE" ]; then
-    echo "the EA reads the licence from <MQL5>/Files/MapsimLive."
-    target=$(ask "MQL5 folder (empty = find it automatically)")
-    if wants_back "$target"; then
-      echo "back."
-      return 1
-    fi
+# The folders the Agent already registered, one per line.
+agent_recorded_terminals() {
+  [ -f "$AGENT_TERMINALS" ] || return 0
+  grep -v '^[[:space:]]*$' "$AGENT_TERMINALS" 2>/dev/null || true
+}
+
+# What the Agent printed for a successful link: the folders it delivered to.
+agent_link_report() {
+  printf '%s\n' "$1" | grep -E '^(terminal|mapped|delivered)=' || true
+}
+
+# The Agent's own reason for refusing a folder (message= line).
+agent_link_reason() {
+  printf '%s\n' "$1" | sed -n 's/^message=//p' | head -n 2
+}
+
+# The candidate folders the Agent itself can see, in its own order: the folder
+# that already holds the lease comes first and the update staging folder last.
+# The menu used to run its own `find`, which also offered
+# <terminal>/liveupdate/MQL5 - a temporary folder MetaTrader empties on the next
+# update - so a customer could register a path the Expert never reads.
+agent_terminal_candidates() {
+  out=$(agent_invoke terminals 2>/dev/null) || true
+  printf '%s\n' "$out" | sed -n 's/^candidate=//p'
+}
+
+# Ask the customer for the MQL5 folder: a number from the folded list, or any
+# path he can read out of MetaTrader (a Windows path is mapped by the Agent).
+# Everything the customer must SEE goes to stderr, so the caller can capture the
+# answer alone with $( ... ) - printing the list on stdout would hide it and
+# hand the whole screen back as the path.
+# Returns 0 with a value on stdout, 1 = back, 2 = search again.
+agent_ask_terminal() {
+  listf=$(mktemp "${TMPDIR:-/tmp}/mapsim-mt5.XXXXXX") || return 1
+  agent_terminal_candidates > "$listf"
+  n=$(grep -c . "$listf" 2>/dev/null) || n=0
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  if [ "$n" -gt 0 ]; then
+    echo "MetaTrader 5 folders found on this computer:" >&2
+    awk '{printf "  %d) %s\n", NR, $0}' "$listf" >&2
   fi
-  if [ -n "$target" ]; then
-    agent_invoke link-terminal --path "$target"
-  else
-    agent_invoke link-terminal
-  fi
-  rc=$?
-  AGENT_SUMMARY=""
-  if [ "$rc" -ne 0 ]; then
-    msg_problem "the MetaTrader folder was not registered - without it the EA cannot see the licence."
+  case "$OS" in
+    Darwin) echo "example: $HOME/Library/Application Support/net.metaquotes.wine.metatrader5/drive_c/Program Files/MetaTrader 5/MQL5" >&2 ;;
+    *) echo "example: $HOME/mt5/drive_c/Program Files/MetaTrader 5/MQL5" >&2 ;;
+  esac
+  printf 'pick a number, or paste the folder (Enter = search again, 0 = back): ' >&2
+  IFS= read -r answer || { rm -f "$listf"; return 1; }
+  case "$answer" in
+    '') rm -f "$listf"; return 2 ;;
+  esac
+  if wants_back "$answer"; then
+    rm -f "$listf"
     return 1
   fi
+  case "$answer" in
+    *[!0-9]*) : ;;
+    *)
+      if [ "$n" -gt 0 ] && [ "$answer" -ge 1 ] && [ "$answer" -le "$n" ]; then
+        answer=$(sed -n "${answer}p" "$listf")
+      fi
+      ;;
+  esac
+  rm -f "$listf"
+  printf '%s\n' "$answer"
   return 0
+}
+
+# Register the MQL5 folder. Without an entry file the lease has nowhere to go and
+# the Expert only ever sees NO_LEASE - it is a missing path, not a bad licence.
+#
+# 1.3.6: the automatic search is tried first, and when it finds nothing the
+# customer names the folder himself - a number from the list this menu builds or
+# any path he can copy out of MetaTrader. A path that is not an MQL5 tree is
+# refused with the Agent's reason instead of being stored, because a wrong entry
+# fails hours later inside the terminal, far from the person who typed it.
+agent_link() {
+  agent_install || return 1
+  echo "the EA reads the licence from <MQL5>/Files/MapsimLive."
+  recorded=$(agent_recorded_terminals)
+  if [ -n "$recorded" ]; then
+    echo "registered now:"
+    printf '%s\n' "$recorded" | sed 's/^/  /'
+  fi
+  attempts=0
+  while [ "$attempts" -lt 3 ]; do
+    attempts=$((attempts + 1))
+    target=""
+    if [ -n "$recorded" ] || [ "$attempts" -gt 1 ]; then
+      target=$(agent_ask_terminal)
+      case "$?" in
+        1) echo "back."; return 1 ;;
+        2) target="" ;;
+      esac
+    fi
+    if [ -n "$target" ]; then
+      out=$(agent_invoke link-terminal --path "$target" 2>&1)
+      rc=$?
+    else
+      echo "looking for the MetaTrader 5 folder ..."
+      out=$(agent_invoke link-terminal 2>&1)
+      rc=$?
+    fi
+    AGENT_SUMMARY=""
+    if [ "$rc" -eq 0 ]; then
+      agent_link_report "$out"
+      msg_ok "the MetaTrader folder is registered; the EA will see the licence."
+      if [ -z "$target" ]; then
+        echo "if that is not your MetaTrader 5, choose 6 again and name the folder."
+      fi
+      return 0
+    fi
+    reason=$(agent_link_reason "$out")
+    if [ -n "$reason" ]; then
+      echo "reason: $reason"
+    fi
+    [ "$attempts" -ge 3 ] && break
+    msg_problem "that folder was not registered - name another one."
+  done
+  msg_problem "the MetaTrader folder is not registered - without it the EA cannot see the licence."
+  echo "hint: open MetaTrader 5 once, then choose 6 again and give the folder that contains MQL5."
+  return 1
 }
 
 agent_activate() {
@@ -2648,13 +2794,9 @@ start_dashboard() {
       echo "dashboard is up:"
       echo "  local   : http://127.0.0.1:$port/"
       if [ "$bind" = "0.0.0.0" ]; then
-        ip=$(host_ip)
-        if [ -n "$ip" ]; then
-          echo "  remote  : http://$ip:$port/ (open the port in your firewall first)"
-        else
-          echo "  remote  : http://<this-computer-ip>:$port/ (allow the port through your firewall)"
-        fi
-        echo "  access  : the license username and password (menu 13)"
+        echo "  remote  : $(access_url)"
+        echo "  access  : the link above already carries the access key - open it as it is."
+        echo "  firewall: allow TCP $port first, or the link will not open."
       fi
       return 0
     fi
@@ -3288,7 +3430,8 @@ menu_configure() {
     return
   fi
   echo "current bind: $(current_bind || echo 127.0.0.1)"
-  echo "sign-in is always the license username and password (menu 13)."
+  echo "internet access is protected by an access key this menu creates once and"
+  echo "keeps in ~/.mapsim/dashboard.access; the ready link below carries it."
   echo "  1) local only"
   echo "  2) internet (any device on your network / the internet)"
   m=$(ask_default "1" "choose 1 or 2 (0 = back)")
@@ -3300,7 +3443,15 @@ menu_configure() {
   [ -n "$(dashboard_pid)" ] && running=1
   if [ "$m" = "2" ]; then
     write_env_file "0.0.0.0"
-    echo "saved: internet access on 0.0.0.0."
+    if [ -n "$(stored_access_key)" ]; then
+      echo "saved: internet access on 0.0.0.0."
+      echo "ready link: $(access_url)"
+      echo "the key is inside that link - do not post it in a public place."
+    else
+      msg_problem "the access key could not be created, so internet access cannot start."
+      echo "hint: check that $LICENSE_DIR is writable, then choose this again."
+      return
+    fi
   else
     write_env_file "127.0.0.1"
     echo "saved: local only."
@@ -3334,6 +3485,12 @@ menu_service_install() {
   if ! license_prepare; then
     echo "the service was not installed."
     return
+  fi
+  # The unit starts the dashboard at every boot, so the key has to exist before
+  # it does: a non-loopback bind without one refuses to start, and systemd would
+  # retry a process that can never come up.
+  if ! ensure_access_key "$(current_bind)"; then
+    msg_problem "the access key could not be created - the service may not start."
   fi
   service_install
   echo "service installed and enabled: the dashboard starts now and at every boot/login."
@@ -3711,7 +3868,8 @@ bootstrap() {
   if [ "$public" -eq 1 ]; then
     write_env_file "0.0.0.0"
     echo "public access: reachable from other devices on 0.0.0.0."
-    echo "  sign in with the license username and password (menu 13)."
+    echo "  ready link: $(access_url)"
+    echo "  the link carries the access key - open it as it is."
   fi
 
   if [ "$service" -eq 1 ]; then

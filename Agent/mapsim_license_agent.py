@@ -9,7 +9,8 @@ calls these names; the customer has no second menu):
     refresh [--force]       new lease, redistributes to every terminal
     verify [--json]         local verification only, no network
     status                  key=value block for the menu
-    link-terminal           record the MQL5 folder(s) the lease must reach
+    link-terminal [--path <folder>]   record the MQL5 folder(s) the lease must reach
+    terminals               list the MQL5 folders found and recorded
     uninstall               remove local state, keep the server record
     device-info             dev, os, arch, dongle (support use)
 
@@ -51,7 +52,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-AGENT_VERSION = "2.3.0"
+AGENT_VERSION = "2.3.2"
 AGENT_NAME = "mapsim-license-agent"
 
 # Architecture 3.3 / 5.5: the EA enforces the span, the Agent writes inside it.
@@ -930,6 +931,167 @@ def _b64(text: str) -> bytes:
 # =====================================================================
 # terminals and distribution (10.2)
 # =====================================================================
+# 2.3.1: the customer may name the folder himself. Everything below therefore
+# accepts the shapes he can copy from MetaTrader - the MQL5 folder, the
+# MetaTrader 5 folder above it, a MetaQuotes ``Terminal/<id>`` data folder, a
+# ``drive_c``, a whole Wine prefix, and the Windows form ``C:\\...`` - and
+# converts it into the one folder the Expert reads.
+DRIVE_MQL5_PATTERNS = (
+    "Program Files/*/MQL5",
+    "Program Files/*/*/MQL5",
+    "users/*/AppData/Roaming/MetaQuotes/Terminal/*/MQL5",
+)
+
+
+def _looks_like_mql5(folder: Path) -> bool:
+    """A usable MQL5 tree carries ``Files`` plus at least one code folder.
+
+    The name alone is not proof: pointing the lease at a folder that only
+    happens to be called ``MQL5`` produces the silent NO_LEASE this module
+    exists to prevent.
+    """
+    if not (folder / "Files").is_dir():
+        return False
+    return any(
+        (folder / name).is_dir() for name in ("Experts", "Indicators", "Scripts", "Libraries")
+    )
+
+
+def wine_drive_roots() -> list[Path]:
+    """Every ``drive_c`` on this machine where Windows software can live.
+
+    MetaTrader on Linux and macOS runs in a Wine prefix the customer may have
+    named anything: the default ``~/.wine``, the Flatpak prefix, or a hand-made
+    one such as ``~/mt5``. Scanning only ``~/.wine`` reported ``terminals=0`` on
+    a machine whose Expert was running right next door, so every prefix under
+    the home folder is considered.
+    """
+    if platform.system().lower() == "windows":
+        return []
+    home = Path(os.path.expanduser("~"))
+    seeds = [
+        home / ".wine",
+        home / ".var" / "app" / "net.metaquotes.wine.metatrader5",
+        home / ".local" / "share" / "wineprefixes" / "metatrader5",
+        home / "Library" / "Application Support" / "net.metaquotes.wine.metatrader5",
+    ]
+    for pattern in ("*/drive_c", "*/*/drive_c"):
+        try:
+            seeds.extend(item.parent for item in home.glob(pattern))
+        except OSError:
+            pass
+    roots: list[Path] = []
+    for seed in seeds:
+        drive = seed / "drive_c"
+        if drive.is_dir() and drive not in roots:
+            roots.append(drive)
+    return roots
+
+
+def _glob_dirs(root: Path, pattern: str) -> list[Path]:
+    try:
+        return [Path(item) for item in sorted(glob.glob(str(root / pattern))) if Path(item).is_dir()]
+    except OSError:
+        return []
+
+
+def _preferred_mql5(folders: list[Path]) -> Path | None:
+    """The folder that already holds a lease copy wins, then a shaped tree."""
+    if not folders:
+        return None
+    folders.sort(
+        key=lambda item: (
+            not item.joinpath(*MQL5_SUBDIR).is_dir(),
+            not _looks_like_mql5(item),
+        )
+    )
+    return folders[0]
+
+
+def _mql5_from(base: Path) -> Path | None:
+    """Best ``MQL5`` folder at or inside ``base``, or None.
+
+    One function serves both readers: a path the customer typed
+    (``link-terminal --path``) and a path an older menu recorded. A stale entry
+    that names the MetaTrader folder then starts working instead of writing the
+    lease one level too high, where the Expert never looks.
+    """
+    if base.name == "MQL5" and base.is_dir():
+        return base
+    if not base.is_dir():
+        return None
+    inline = base / "MQL5"
+    if inline.is_dir():
+        return inline
+    drive = base if base.name == "drive_c" else base / "drive_c"
+    if drive.is_dir():
+        for pattern in DRIVE_MQL5_PATTERNS:
+            chosen = _preferred_mql5(_glob_dirs(drive, pattern))
+            if chosen is not None:
+                return chosen
+    if _looks_like_mql5(base):
+        return base
+    return None
+
+
+def _windows_drive(text: str) -> tuple[str, str] | None:
+    """``C:\\Program Files\\...`` -> ("c", "Program Files/..."); None otherwise."""
+    if len(text) < 2 or text[1] != ":" or not text[0].isalpha():
+        return None
+    return text[0].lower(), text[2:].lstrip("/")
+
+
+def resolve_terminal(raw: str) -> tuple[Path, str]:
+    """Turn what the customer typed into the MQL5 folder, or say why not.
+
+    A wrong entry is worse than none: ``distribute`` copies the lease into
+    ``<MQL5>/Files/MapsimLive`` and the Expert reads it from there, so a folder
+    that only *looks* right produces a silent NO_LEASE hours later. Anything
+    accepted here is checked for the shape of an MQL5 tree, and a Windows path
+    is mapped through the Wine prefix it belongs to before that check.
+
+    Returns the folder and a one-line note when the value had to be corrected.
+    """
+    text = raw.strip().strip('"').strip("'").strip()
+    if not text:
+        raise AgentError(
+            "no folder was given - pass the MQL5 folder of your MetaTrader 5 data folder",
+            code="TERMINAL_NOT_FOUND",
+            exit_code=EXIT_REJECT,
+        )
+    # Customers copy the path from MetaTrader on Windows, so backslashes arrive
+    # here even on Linux, and a hand-typed path may carry an unexpanded variable.
+    text = os.path.expandvars(os.path.expanduser(text.replace("\\", "/")))
+    candidates: list[Path] = []
+    windows = _windows_drive(text)
+    if windows is not None:
+        drive, rest = windows
+        for root in wine_drive_roots():
+            base = root if drive == "c" else root.parent / f"drive_{drive}"
+            if base.is_dir():
+                candidates.append(base / rest if rest else base)
+    if not candidates:
+        candidates.append(Path(text))
+    for candidate in candidates:
+        folder = _mql5_from(Path(os.path.abspath(str(candidate))))
+        if folder is None:
+            continue
+        note = ""
+        if str(folder) != str(candidate):
+            note = f"{candidate} is the MetaTrader 5 folder; the lease goes to {folder}"
+        return folder, note
+    found = discover_terminals()
+    where = ""
+    if found:
+        where = " Folders found on this machine: " + ", ".join(str(item) for item in found[:4])
+    raise AgentError(
+        f"{text} is not a MetaTrader 5 MQL5 folder.{where} "
+        "In MetaTrader 5 use File > Open Data Folder and pass the folder named MQL5 inside it.",
+        code="TERMINAL_NOT_FOUND",
+        exit_code=EXIT_REJECT,
+    )
+
+
 def terminal_folders(directory: Path) -> list[Path]:
     """Every MQL5 folder the Menu recorded. The Agent never guesses.
 
@@ -962,8 +1124,16 @@ def terminal_folders(directory: Path) -> list[Path]:
     folders: list[Path] = []
     for value in values:
         folder = Path(value).expanduser()
-        if folder.is_dir() and folder not in folders:
-            folders.append(folder)
+        if not folder.is_dir():
+            continue
+        # An entry written by an older menu may name the MetaTrader folder or the
+        # whole Wine prefix instead of its MQL5 child. Deliver to the folder the
+        # Expert reads from, so that entry starts working instead of staying
+        # silent, and a wrong folder stops collecting an unread lease copy.
+        corrected = _mql5_from(folder)
+        target = corrected if corrected is not None else folder
+        if target not in folders:
+            folders.append(target)
     return folders
 
 
@@ -1019,20 +1189,32 @@ def discover_terminals() -> list[Path]:
         roaming = os.environ.get("APPDATA", "").strip()
         if roaming:
             patterns.append(str(Path(roaming) / "MetaQuotes" / "Terminal" / "*" / "MQL5"))
-    elif system == "darwin":
-        base = home / "Library" / "Application Support"
-        patterns.append(str(base / "*" / "MQL5"))
-        patterns.append(str(base / "net.metaquotes.wine.metatrader5" / "drive_c" / "Program Files" / "*" / "MQL5"))
+        program = os.environ.get("ProgramFiles", "").strip()
+        if program:
+            patterns.append(str(Path(program) / "MetaTrader 5" / "MQL5"))
     else:
-        drive = home / ".wine" / "drive_c"
-        patterns.append(str(drive / "users" / "*" / "AppData" / "Roaming" / "MetaQuotes" / "Terminal" / "*" / "MQL5"))
-        patterns.append(str(drive / "Program Files" / "*" / "MQL5"))
+        if system == "darwin":
+            patterns.append(str(home / "Library" / "Application Support" / "*" / "MQL5"))
+        for drive in wine_drive_roots():
+            patterns.append(
+                str(drive / "users" / "*" / "AppData" / "Roaming" / "MetaQuotes" / "Terminal" / "*" / "MQL5")
+            )
+            patterns.append(str(drive / "Program Files" / "*" / "MQL5"))
+            patterns.append(str(drive / "Program Files" / "*" / "*" / "MQL5"))
     found: list[Path] = []
     for pattern in patterns:
         for candidate in sorted(glob.glob(pattern)):
             folder = Path(candidate)
             if folder.is_dir() and folder not in found:
                 found.append(folder)
+    # The data folder the Expert really writes to comes first: it already holds
+    # Files/MapsimLive once the bot has run, so it is the one to offer a customer.
+    found.sort(
+        key=lambda item: (
+            not item.joinpath(*MQL5_SUBDIR).is_dir(),
+            not _looks_like_mql5(item),
+        )
+    )
     return found
 
 
@@ -1393,6 +1575,10 @@ def cmd_status(args: argparse.Namespace) -> int:
     # The menu parses key=value; `user` is the licence hint, never the serial.
     print(f"user={verdict.key_hint or '-'}")
     print_status(verdict)
+    # Whether the Expert can see the licence at all is the number of folders the
+    # lease is copied into, and it is not part of the signed payload, so the menu
+    # had no field to read and reported "not registered" even after a good link.
+    print(f"terminals={len(terminal_folders(directory))}")
     print(f"device={device_id(directory) if (directory / DEVICE_NAME).exists() else '-'}")
     return EXIT_OK
 
@@ -1507,23 +1693,30 @@ def cmd_link_terminal(args: argparse.Namespace) -> int:
     ever sees ``NO_LEASE``, which looks like a broken licence but is a missing
     path. When a lease already exists it is delivered immediately, so the
     customer never has to think about the order of these two steps.
+
+    2.3.1: ``--path`` accepts what the customer can actually copy out of the
+    terminal - the MQL5 folder, the MetaTrader 5 folder above it, a MetaQuotes
+    data folder, a Wine prefix, or the Windows form ``C:\\...`` - and a value
+    that is not an MQL5 tree is refused with the reason, instead of being
+    recorded and then failing silently inside MetaTrader.
     """
     directory = _secure_dir(state_dir())
     requested: list[Path] = []
+    note = ""
     if args.path:
-        candidate = Path(os.path.expanduser(args.path)).resolve()
-        if not candidate.is_dir():
-            raise AgentError(f"not a folder: {candidate}", code="TERMINAL_NOT_FOUND", exit_code=EXIT_REJECT)
-        requested.append(candidate)
+        folder, note = resolve_terminal(args.path)
+        requested.append(folder)
     if not requested:
         requested = discover_terminals()
     if not requested:
         print("terminals=0")
-        print("hint=pass --path \"<MetaTrader 5 data folder>\\MQL5\"")
+        print("hint=open MetaTrader 5, use File > Open Data Folder, and pass that folder's MQL5 with --path")
         return EXIT_REJECT
     known = record_terminals(directory, requested)
     for item in requested:
         print(f"terminal={item}")
+    if note:
+        print(f"mapped={note}")
     print(f"terminals={len(known)}")
     stored = load_lease(directory)
     key = KeyStore(directory).load()
@@ -1535,6 +1728,27 @@ def cmd_link_terminal(args: argparse.Namespace) -> int:
     else:
         print("delivered=0")
         log_line(f"LINK terminals={len(known)} no lease yet")
+    return EXIT_OK
+
+
+def cmd_terminals(args: argparse.Namespace) -> int:
+    """List the MQL5 folders found on this machine and the ones recorded.
+
+    The menu asks one question - which folder is your MetaTrader 5 - and this is
+    the list it offers, so the customer picks one instead of typing a path he
+    would have to look up first.
+    """
+    directory = _secure_dir(state_dir())
+    found = discover_terminals()
+    recorded = terminal_folders(directory)
+    seen = {str(item) for item in found}
+    for item in found:
+        print(f"candidate={item}")
+    for item in recorded:
+        if str(item) not in seen:
+            print(f"recorded={item}")
+    print(f"terminals={len(found)}")
+    print(f"known={len(recorded)}")
     return EXIT_OK
 
 
@@ -1622,6 +1836,9 @@ def build_parser() -> argparse.ArgumentParser:
     link = sub.add_parser("link-terminal", help="record the MQL5 folder(s) the lease must reach")
     link.add_argument("--path", default="", help="MQL5 folder; auto-discovered when omitted")
     link.set_defaults(handler=cmd_link_terminal)
+
+    found = sub.add_parser("terminals", help="list the MQL5 folders found and recorded")
+    found.set_defaults(handler=cmd_terminals)
 
     dash = sub.add_parser("dashboard-login", help="the dashboard login derived from the lease")
     dash.set_defaults(handler=cmd_dashboard_login)

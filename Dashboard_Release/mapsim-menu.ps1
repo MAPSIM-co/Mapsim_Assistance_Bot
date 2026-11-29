@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.5.0'
+$MapsimMenuVersion = '1.5.1'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -94,6 +94,7 @@ $AgentTaskName = 'MapsimLicenseAgent'
 $script:AgentLauncher = $null
 $script:AgentSummary = $null
 $script:AgentFields = $null
+$script:AgentOutput = ''
 $VersionFile = Join-Path $ConfigDir 'dashboard.version'
 $UpdatePolicyFile = Join-Path $ConfigDir 'update-policy'
 $UpdateCacheFile = Join-Path $ConfigDir 'update-cache.json'
@@ -400,6 +401,15 @@ $script:FaText = @{
   'the MetaTrader folder is registered - the Expert can read the licence now.' = 'پوشه متاتریدر ثبت شد — اکسپرت اکنون لایسنس را می‌بیند.'
   'the MetaTrader folder was not registered - the Expert reads no licence without it.' = 'پوشه متاتریدر ثبت نشد — بدون آن اکسپرت لایسنس نمی‌بیند.'
   'item 6 asks again; the folder ends in \MQL5.' = 'گزینه ۶ دوباره می‌پرسد؛ نام پوشه با \MQL5 تمام می‌شود.'
+  'registered now:' = 'ثبت‌شده در حال حاضر:'
+  'MetaTrader 5 folders found on this computer:' = 'پوشه‌های متاتریدر ۵ پیدا شده روی این رایانه:'
+  'example: C:\Users\<you>\AppData\Roaming\MetaQuotes\Terminal\<terminal-id>\MQL5' = 'نمونه: C:\Users\<you>\AppData\Roaming\MetaQuotes\Terminal\<terminal-id>\MQL5'
+  'pick a number, or paste the folder (Enter = search again, 0 = back)' = 'یک شماره بزنید یا مسیر پوشه را بچسبانید (Enter = جستجوی دوباره، 0 = بازگشت)'
+  'looking for the MetaTrader 5 folder ...' = 'در جستجوی پوشه متاتریدر ۵ ...'
+  'reason:' = 'دلیل:'
+  'that folder was not registered - name another one.' = 'آن پوشه ثبت نشد — مسیر دیگری را وارد کنید.'
+  'if that is not your MetaTrader 5, choose this item again and name the folder yourself.' = 'اگر این متاتریدر ۵ شما نیست، همین گزینه را دوباره بزنید و مسیر را خودتان بنویسید.'
+  'hint: open MetaTrader 5 once, then choose this item again and give the folder that contains MQL5.' = 'راهنما: متاتریدر ۵ را یک بار باز کنید، بعد همین گزینه را دوباره بزنید و پوشه‌ای را که MQL5 در آن است بدهید.'
   'step 1 of 2: tell the Agent where MetaTrader keeps its files.' = 'گام ۱ از ۲: محل فایل‌های متاتریدر را به ایجنت بگویید.'
   'step 2 of 2: paste the serial exactly as the shop sent it.' = 'گام ۲ از ۲: سریال را دقیقاً همان‌طور که فروشگاه فرستاده بچسبانید.'
   'no serial was entered - nothing was changed.' = 'سریالی وارد نشد — هیچ چیز تغییر نکرد.'
@@ -1103,7 +1113,8 @@ function Get-AgentLauncher([switch]$Quiet) {
 # child process writes to a console nobody can see, so the same lines must go
 # through Write-Host to reach the page. The Agent prints key=value and this menu
 # never reformats it - that contract is older than this window.
-function Invoke-Agent([string[]]$Arguments) {
+function Invoke-Agent([string[]]$Arguments, [switch]$Capture) {
+  $script:AgentOutput = ''
   $launcher = Get-AgentLauncher
   if (-not $launcher) { return 1 }
   $all = @($launcher.Args) + $Arguments
@@ -1112,6 +1123,10 @@ function Invoke-Agent([string[]]$Arguments) {
   foreach ($line in ($text -split "`r?`n")) {
     if ($line -ne '') { Write-Host $line }
   }
+  # A refused folder carries its reason on the same key=value stream as the
+  # fields, so the answer is kept when asked for instead of being parsed twice
+  # from a screen that has already been printed.
+  if ($Capture) { $script:AgentOutput = $text }
   $script:AgentSummary = $null
   $script:AgentFields = $null
   return $code
@@ -1249,22 +1264,101 @@ function Show-AgentStatus {
   Write-Host ''
 }
 
+# The folders the Agent has already recorded - one path per line in
+# ea_mql5.txt. A machine that has one is asked before it is replaced.
+function Get-AgentRecordedTerminals {
+  if (-not (Test-Path $AgentMql5File)) { return @() }
+  return @(Get-Content -Path $AgentMql5File -ErrorAction SilentlyContinue |
+           Where-Object { $_ -and $_.Trim() -ne '' } |
+           ForEach-Object { $_.Trim() })
+}
+
+# The Agent's own reason for refusing a folder, taken from its `message=` line.
+# The Agent knows which folders it saw and what it looked for, so its sentence is
+# better than anything this menu can guess from an exit code.
+function Get-AgentMessage([string]$Text) {
+  if (-not $Text) { return '' }
+  $line = @($Text -split "`r?`n" | Where-Object { $_ -match '^message=' }) | Select-Object -First 1
+  if (-not $line) { return '' }
+  return ([string]$line).Substring('message='.Length).Trim()
+}
+
+# Ask the customer for the MQL5 folder: a number from the list this machine can
+# see, or any path he can copy out of MetaTrader (File -> Open Data Folder).
+# The typed text is only a proposal: the Agent maps a Windows path, completes a
+# folder that holds MQL5 and refuses a tree that is not a terminal, so nothing
+# wrong is stored here.
+# Returns @{ Kind = 'path'|'back'|'search'; Value = <text> }.
+function Read-AgentMql5Folder {
+  # A folder that already receives the lease comes first: on a machine with two
+  # terminals that is the one the Expert is attached to.
+  $list = @(Find-Mql5Folders |
+            Sort-Object @{ Expression = { if (Test-Path (Join-Path $_ 'Files\MapsimLive')) { 0 } else { 1 } } },
+                        @{ Expression = { [string]$_ } })
+  if ($list.Count -gt 0) {
+    Write-Host 'MetaTrader 5 folders found on this computer:'
+    for ($i = 0; $i -lt $list.Count; $i++) {
+      Write-Host ("  {0}) {1}" -f ($i + 1), $list[$i])
+    }
+  }
+  Write-Hint 'example: C:\Users\<you>\AppData\Roaming\MetaQuotes\Terminal\<terminal-id>\MQL5'
+  $answer = [string](Read-Host 'pick a number, or paste the folder (Enter = search again, 0 = back)')
+  $answer = $answer.Trim().Trim('"').Trim("'")
+  if (-not $answer) { return @{ Kind = 'search'; Value = '' } }
+  if ($answer.ToLower() -in @('0', 'b', 'back', 'q')) { return @{ Kind = 'back'; Value = '' } }
+  if ($answer -match '^\d+$') {
+    $index = [int]$answer
+    if ($index -ge 1 -and $index -le $list.Count) { return @{ Kind = 'path'; Value = [string]$list[$index - 1] } }
+  }
+  return @{ Kind = 'path'; Value = $answer }
+}
+
+# Register the MQL5 folder. Without it in ea_mql5.txt the lease has nowhere to
+# go and the Expert only ever sees NO_LEASE - it is a missing path, not a bad
+# licence.
+#
+# 1.5.1: the automatic search runs first, and when it finds nothing the customer
+# names the folder himself - a number from the list above, or any path he can
+# copy out of MetaTrader. A wrong folder used to be stored without a word and
+# failed hours later inside the terminal, far from the person who typed it; now
+# the Agent's own reason is printed and he is asked again, up to three times.
 function Register-AgentTerminal([string]$Target) {
   if (-not (Install-Agent)) { return $false }
-  if (-not $Target) {
-    Write-Host 'the EA reads the licence from <MQL5>\Files\MapsimLive.'
-    $Target = (Read-Host 'MQL5 folder (empty = find it automatically)').Trim('"')
+  if (-not $Target) { Write-Host 'the EA reads the licence from <MQL5>\Files\MapsimLive.' }
+  $recorded = @(Get-AgentRecordedTerminals)
+  if ($recorded.Count -gt 0) {
+    Write-Host 'registered now:'
+    foreach ($line in $recorded) { Write-Host "  $line" -ForegroundColor Cyan }
   }
-  $call = @('link-terminal')
-  if ($Target) { $call += @('--path', $Target) }
-  $code = Invoke-Agent $call
-  if ($code -ne 0) {
-    Write-Tag 'WARN' 'the MetaTrader folder was not registered - the Expert reads no licence without it.'
-    Write-Hint "item 6 asks again; the folder ends in \MQL5."
-    return $false
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    $path = $Target
+    # After a refusal the customer is asked, and a machine that already has a
+    # folder registered is asked too: a search cannot pick between two
+    # terminals, and silently replacing a working entry is worse than asking.
+    if (($attempt -gt 1) -or ((-not $path) -and ($recorded.Count -gt 0))) {
+      $pick = Read-AgentMql5Folder
+      if ($pick.Kind -eq 'back') { Write-Hint 'back.'; return $false }
+      if ($pick.Kind -eq 'search') { $path = '' } else { $path = $pick.Value }
+    }
+    $call = @('link-terminal')
+    if ($path) { $call += @('--path', $path) }
+    else { Write-Host 'looking for the MetaTrader 5 folder ...' }
+    $code = Invoke-Agent $call -Capture
+    if ($code -eq 0) {
+      Write-Tag 'OK' 'the MetaTrader folder is registered - the Expert can read the licence now.'
+      if (-not $path) {
+        Write-Hint 'if that is not your MetaTrader 5, choose this item again and name the folder yourself.'
+      }
+      return $true
+    }
+    $reason = Get-AgentMessage $script:AgentOutput
+    if ($reason) { Write-Hint ((Find-FaText 'reason:') + ' ' + $reason) }
+    if ($attempt -ge 3) { break }
+    Write-Tag 'WARN' 'that folder was not registered - name another one.'
   }
-  Write-Tag 'OK' 'the MetaTrader folder is registered - the Expert can read the licence now.'
-  return $true
+  Write-Tag 'WARN' 'the MetaTrader folder was not registered - the Expert reads no licence without it.'
+  Write-Hint 'hint: open MetaTrader 5 once, then choose this item again and give the folder that contains MQL5.'
+  return $false
 }
 
 function Activate-Agent {
