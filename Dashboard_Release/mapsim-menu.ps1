@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.5.1'
+$MapsimMenuVersion = '1.5.2'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -2251,7 +2251,7 @@ function Show-Title {
   if ($script:GuiHost) {
     Write-Host ''
     Write-GuiWordmark
-    Write-Host 'Dashboard control center' -ForegroundColor DarkGray
+    Write-Host ('Dashboard control center  ·  menu ' + $MapsimMenuVersion + '  ·  ' + (Get-MenuPlatformLabel)) -ForegroundColor DarkGray
     return
   }
   Write-Host ''
@@ -2260,6 +2260,33 @@ function Show-Title {
   Write-Host ($Magenta + '    ## # ## ####### ######   #####  ####### ## # ##  ######  ##   ##   ###  '.Replace('#', $BlockCh) + $NoColor)
   Write-Host ($Magenta + '    ##   ## ##   ## ##           ## ##      ##   ##  ##   ## ##   ##   ###  '.Replace('#', $BlockCh) + $NoColor)
   Write-Host ($Magenta + '    ##   ## ##   ## ##      ######  ####### ##   ##  ######   #####    ###  '.Replace('#', $BlockCh) + $NoColor)
+  Write-MenuVersionLine
+}
+
+# The one place a customer can read which menu he is running. The self-update
+# gate compares numbers and replaces the file silently, so without this line
+# "is my menu current?" can only be answered by opening the script - and every
+# support call about a missing fix starts with that question.
+function Get-MenuPlatformLabel {
+  if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { return 'Windows' }
+  if ([System.Environment]::OSVersion.VersionString -match 'Darwin') { return 'macOS' }
+  if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Unix) { return 'Linux' }
+  return [string][System.Environment]::OSVersion.Platform
+}
+
+function Write-MenuVersionLine {
+  $agentVersion = ''
+  if (Test-Path $AgentPy) { $agentVersion = Get-AgentFileVersion $AgentPy }
+  Write-Host ''
+  Write-Host '  MAPSIM control center' -NoNewline -ForegroundColor Magenta
+  Write-Host ('  menu ' + $MapsimMenuVersion) -NoNewline -ForegroundColor White
+  Write-Host '  ·  ' -NoNewline -ForegroundColor DarkMagenta
+  Write-Host (Get-MenuPlatformLabel) -NoNewline -ForegroundColor Cyan
+  if ($agentVersion) {
+    Write-Host '  ·  ' -NoNewline -ForegroundColor DarkMagenta
+    Write-Host ('licence agent ' + $agentVersion) -NoNewline -ForegroundColor Green
+  }
+  Write-Host ''
 }
 
 # A padded cell of a fixed width can never line up in Persian: the script joins

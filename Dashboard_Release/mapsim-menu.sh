@@ -23,7 +23,7 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # on the same number never sees the fix: refresh_menu_self only replaces the file
 # when the published value is greater. The Windows menu counts on its own
 # ($MapsimMenuVersion), so the two numbers differ; each one only has to grow.
-MENU_VERSION=1.3.7
+MENU_VERSION=1.3.8
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -234,12 +234,36 @@ ui_head() {
   printf '%s│%s  %s%s%*s%s│%s\n' "$CYAN" "$NC" "$YELLOW" "$1" "$pad" '' "$NC" "$CYAN" "$NC"
 }
 
+# The one place a customer can read which menu he is running. The self-update
+# gate compares numbers and replaces the file silently, so without this line
+# "is my menu current?" can only be answered by opening the script - and every
+# support call about a missing fix starts with that question.
+menu_platform_label() {
+  case "$OS" in
+    Darwin) printf 'macOS' ;;
+    Linux)  printf 'Linux' ;;
+    *)      printf '%s' "$OS" ;;
+  esac
+}
+
+show_version_line() {
+  _sv_agent=$(agent_file_version "$AGENT_PY" 2>/dev/null || true)
+  printf '  %sMAPSIM control center%s  %smenu %s%s  %s·%s  %s%s %s%s' \
+    "$BRAND_A" "$NC" "$WHITE" "$MENU_VERSION" "$NC" \
+    "$BRAND_DIM" "$NC" "$CYAN" "$(menu_platform_label)" "$ARCH" "$NC"
+  if [ -n "$_sv_agent" ]; then
+    printf '  %s·%s  %slicence agent %s%s' "$BRAND_DIM" "$NC" "$GREEN" "$_sv_agent" "$NC"
+  fi
+  printf '\n'
+}
+
 show_title() {
   printf '\n%b\n' "${MAGENTA}    ██   ██  █████  ██████   ██████ ███████ ██   ██   █████   █████  ███████${NC}"
   printf '%b\n'   "${MAGENTA}    ███ ███ ██   ██ ██   ██ ██      ██      ███ ███  ██   ██ ██   ██   ███  ${NC}"
   printf '%b\n'   "${MAGENTA}    ██ █ ██ ███████ ██████   █████  ███████ ██ █ ██  ██████  ██   ██   ███  ${NC}"
   printf '%b\n'   "${MAGENTA}    ██   ██ ██   ██ ██           ██ ██      ██   ██  ██   ██ ██   ██   ███  ${NC}"
   printf '%b\n'   "${MAGENTA}    ██   ██ ██   ██ ██      ██████  ███████ ██   ██  ██████   █████    ███  ${NC}"
+  show_version_line
 }
 
 is_installed() { [ -x "$BINARY" ]; }
