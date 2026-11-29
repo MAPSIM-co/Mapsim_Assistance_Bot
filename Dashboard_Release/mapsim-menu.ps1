@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.5.2'
+$MapsimMenuVersion = '1.5.3'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -148,6 +148,7 @@ $script:FaText = @{
   'Dashboard'                         = 'داشبورد'
   'App'                               = 'برنامه'
   'Version'                           = 'نسخه'
+  'Menu'                              = 'منو'
   'Service'                           = 'اجرای خودکار'
   'Expert'                            = 'اکسپرت'
   'License'                           = 'لایسنس'
@@ -1021,16 +1022,28 @@ function Install-Agent {
   $local = Get-AgentFileVersion $AgentPy
   try {
     New-Item -ItemType Directory -Force $AgentDir | Out-Null
-    $text = (Invoke-WebRequest -Uri (Get-PinnedUrl $AgentPath) -TimeoutSec 30 -UseBasicParsing).Content
-    if (-not ($text -is [string]) -or $text -notmatch 'AGENT_VERSION') {
+    # The published bytes, landed as bytes. .Content is a decoded string that
+    # still carries the file's own byte-order mark, and Set-Content then writes
+    # another one in front of it - the file arrived with two, which is what made
+    # the menu greet the customer with "The term '?# Mapsim BOT...' is not
+    # recognized" instead of a menu.
+    $tmp = "$AgentPy.new"
+    Invoke-WebRequest -Uri (Get-PinnedUrl $AgentPath) -OutFile $tmp -TimeoutSec 30 -UseBasicParsing
+    $text = ''
+    try { $text = [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8) } catch { }
+    if (-not $text -or $text -notmatch 'AGENT_VERSION') {
+      Remove-Item $tmp -Force -ErrorAction SilentlyContinue
       throw 'the downloaded file is not the licence Agent.'
     }
     $remote = ''
     if ($text -match '(?m)^\s*AGENT_VERSION\s*=\s*"([0-9][0-9.]*)"') { $remote = $Matches[1] }
     # same number, older copy, or no version in the published file: keep what is
     # installed and touch nothing.
-    if ($local -and (-not $remote -or -not (Test-NewerDashboardVersion $remote $local))) { return $true }
-    Set-Content -Path $AgentPy -Value $text -Encoding UTF8
+    if ($local -and (-not $remote -or -not (Test-NewerDashboardVersion $remote $local))) {
+      Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+      return $true
+    }
+    Move-Item -Force $tmp $AgentPy
     Write-Host 'the licence Agent was downloaded.'
     if ($local) { Write-Host "  (replaced $local with $remote)" }
     return $true
@@ -2136,19 +2149,28 @@ function Update-Refresh([switch]$Force) {
 # one. Without this a fix can never reach a user who only opens the shortcut:
 # the dashboard archive does not carry this file.
 function Update-MenuSelf {
+  # The published bytes are landed as bytes. Writing .Content with Set-Content
+  # re-encoded the file: .Content is a decoded string that still opens with the
+  # file's own byte-order mark, Set-Content wrote a second one in front of it,
+  # and PowerShell then read line 1 as a command. The installed control center
+  # started with "The term '?# Mapsim BOT...' is not recognized", and because the
+  # param() block is no longer the first statement its switches were dead, so
+  # -Status, -Bootstrap, -Uninstall and -RemoveService silently fell through to
+  # the interactive menu. -OutFile keeps the encoding, the BOM and the endings.
+  $tmp = "$MenuPath.new"
   try {
-    $text = (Invoke-WebRequest -Uri (Get-PinnedUrl $MenuPathInRepo) -TimeoutSec 15 -UseBasicParsing).Content
-    if (-not ($text -is [string]) -or -not $text) { return }
+    New-Item -ItemType Directory -Force $MenuDir | Out-Null
+    Invoke-WebRequest -Uri (Get-PinnedUrl $MenuPathInRepo) -OutFile $tmp -TimeoutSec 15 -UseBasicParsing
+    $text = ''
+    try { $text = [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8) } catch { }
+    if (-not $text) { return }
     if ($text -notmatch '(?m)^\$MapsimMenuVersion = ''([0-9][0-9.]*)''') { return }
     $remote = $Matches[1]
     if (-not (Test-NewerDashboardVersion $remote $MapsimMenuVersion)) { return }
     if ($text -notmatch 'function Show-Menu') { return }
-    New-Item -ItemType Directory -Force $MenuDir | Out-Null
-    $tmp = "$MenuPath.new"
-    Set-Content -Path $tmp -Value $text -Encoding UTF8
     Move-Item -Force $tmp $MenuPath
     Write-Host "control center updated to $remote - it is used from the next start." -ForegroundColor Yellow
-  } catch { }
+  } catch { } finally { if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue } }
 }
 
 function Invoke-StartupUpdateCheck {
@@ -2613,6 +2635,9 @@ function Show-Menu {
       $verCol = $Yellow + $verPlain + $NoColor
     }
     Ui-Row 'Version' $verPlain $verCol
+    # Which control centre this is. The dashboard build above can be new while
+    # the menu that manages it is old, and only this row tells the two apart.
+    Ui-Row 'Menu' $MapsimMenuVersion ($Cyan + $MapsimMenuVersion + $NoColor)
     if (Test-ServiceInstalled) {
       $svcState = 'enabled'; if (-not (Test-ServiceEnabled)) { $svcState = 'disabled' }
       $svcRun = 'stopped'; if (Test-ServiceRunning) { $svcRun = 'running' }
@@ -3406,7 +3431,9 @@ function Initialize-MapsimHost {
     catch { $script:GuiTitleFont = New-Object System.Drawing.Font('Segoe UI', 21, [System.Drawing.FontStyle]::Bold) }
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'Mapsim BOT'
+    # On Windows the title bar is what a customer calls "the header", so it
+    # carries the menu counter as well as the wordmark inside the window.
+    $form.Text = 'Mapsim BOT  ·  menu ' + $MapsimMenuVersion
     $form.ClientSize = New-Object System.Drawing.Size(940, 740)
     $form.MinimumSize = New-Object System.Drawing.Size(720, 520)
     $form.StartPosition = 'CenterScreen'
