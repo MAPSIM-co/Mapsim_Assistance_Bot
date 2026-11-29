@@ -28,6 +28,9 @@ AGENT_FILE = "mapsim_license_agent.py"
 AGENT_SOURCE = HERE.parent / "Agent" / AGENT_FILE
 SOURCE_DIRS = ("web", "Logo")
 SOURCE_EXTRA = ("runtime/candles_sampled.json",)
+# The detective analyzer is a stdlib-only package imported by live_dashboard;
+# every module is staged and collected so the one-file binary carries the tab.
+ANALYZER_DIR = "analyzer"
 ENTRY_FILE = HERE / "entry.py"
 
 WEB_EXTENSIONS = {".html", ".js", ".mjs", ".css", ".svg", ".png", ".jpg", ".jpeg", ".ico", ".webp", ".woff", ".woff2"}
@@ -66,6 +69,7 @@ def source_manifest(source: Path, license_free: bool = False) -> list[Path]:
             files.extend(sorted(p for p in folder.rglob("*") if p.is_file()))
     for name in SOURCE_EXTRA:
         files.append(source / name)
+    files.extend(sorted(p for p in (source / ANALYZER_DIR).rglob("*.py") if "__pycache__" not in p.parts))
     return files
 
 
@@ -121,6 +125,14 @@ def copy_whitelist(source: Path, stage: Path, license_free: bool = False) -> Non
     runtime = stage / "runtime"
     runtime.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source / "runtime" / "candles_sampled.json", runtime / "candles_sampled.json")
+
+    analyzer_src = source / ANALYZER_DIR
+    for path in sorted(analyzer_src.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        target = stage / ANALYZER_DIR / path.relative_to(analyzer_src)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
 
 
 def assert_clean(folder: Path) -> None:
@@ -225,6 +237,8 @@ def run_pyinstaller(source: Path, stage: Path, dist: Path, work: Path, name: str
         "cryptography",
         "--collect-submodules",
         "paramiko",
+        "--collect-submodules",
+        "analyzer",
         "--collect-data",
         "certifi",
         "--collect-data",

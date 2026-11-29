@@ -86,9 +86,18 @@ def check_assets(base: str) -> None:
     page = fetch(base + "/").decode("utf-8", errors="replace")
     if "<!doctype html" not in page.lower() or "app.js" not in page:
         raise SystemExit("bundled web/index.html is missing or incomplete")
+    if 'data-tab="analyzer"' not in page:
+        raise SystemExit("bundled page is missing the Analyzer tab (2.2.0)")
     fetch(base + "/styles.css")
     fetch(base + "/app.js")
     fetch(base + "/logo/app_icon.png")
+    # The analyzer endpoint must exist and answer JSON: 200 entitled, 403 the
+    # purchase card / licence notice, 503 engine unavailable. An HTML error or
+    # a 404 would mean the package did not survive PyInstaller.
+    status, body = probe(base + "/api/analyzer/status")
+    if status not in (200, 403, 503):
+        raise SystemExit(f"/api/analyzer/status returned HTTP {status}")
+    json.loads(body.decode("utf-8"))
 
 
 def check_notice(base: str, code: int) -> None:
