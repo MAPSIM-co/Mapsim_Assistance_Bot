@@ -26,7 +26,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.3.9'
+$MapsimMenuVersion = '1.4.0'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -1304,11 +1304,11 @@ function Install-Agent {
     return $true
   } catch {
     if (Test-AgentPresent) {
-      Write-Host "warning: the licence Agent could not be refreshed - $($_.Exception.Message)" -ForegroundColor Yellow
+      Write-MapsimError "warning: the licence Agent could not be refreshed - $($_.Exception.Message)" 'WARN'
       Write-Host 'the installed copy keeps working.' -ForegroundColor Yellow
       return $true
     }
-    Write-Host "error: the licence Agent could not be installed - $($_.Exception.Message)" -ForegroundColor Red
+    Write-MapsimError "error: the licence Agent could not be installed - $($_.Exception.Message)"
     Write-Host 'hint: check the internet, then try again; the dashboard is not affected.' -ForegroundColor Yellow
     return $false
   }
@@ -1368,7 +1368,7 @@ function Get-AgentLauncher([switch]$Quiet) {
   $python = Get-PythonExe
   if (-not $python) {
     if (-not $Quiet) {
-      Write-Host 'error: Python 3 was not found, and no frozen Agent is installed.' -ForegroundColor Red
+      Write-MapsimError 'error: Python 3 was not found, and no frozen Agent is installed.'
       Write-Host 'hint: install Python 3, or drop the frozen mapsim-license-agent.exe into the agent\dist folder.' -ForegroundColor Yellow
     }
     return $null
@@ -1603,7 +1603,7 @@ function Sync-DashboardLogin([switch]$Quiet) {
   # machine that runs the .py copy instead of the packaged exe.
   if (-not (Test-AgentPresent) -and -not (Install-Agent)) {
     $script:DashboardLoginNote = 'the licence Agent is not installed.'
-    if (-not $Quiet) { Write-Host $script:DashboardLoginNote -ForegroundColor Red }
+    if (-not $Quiet) { Write-MapsimError $script:DashboardLoginNote }
     return $false
   }
   if (-not (Test-Path $AgentLeaseFile)) {
@@ -1640,12 +1640,12 @@ function Sync-DashboardLogin([switch]$Quiet) {
     if (-not $sameUser) { $script:DashboardLoginChanged = $true }
   } catch {
     $script:DashboardLoginNote = "the dashboard login could not be saved - $($_.Exception.Message)"
-    if (-not $Quiet) { Write-Host $script:DashboardLoginNote -ForegroundColor Red }
+    if (-not $Quiet) { Write-MapsimError $script:DashboardLoginNote }
     return $false
   }
   if (-not (Test-LicenseSaved)) {
     $script:DashboardLoginNote = 'the dashboard login files were not created.'
-    if (-not $Quiet) { Write-Host $script:DashboardLoginNote -ForegroundColor Red }
+    if (-not $Quiet) { Write-MapsimError $script:DashboardLoginNote }
     return $false
   }
   if (-not $Quiet) {
@@ -1846,7 +1846,7 @@ function Toggle-AgentSchedule {
     $null = Clear-AgentTaskBatteryFlags $AgentTaskName
     Write-Host 'automatic licence refresh enabled (every hour).'
   }
-  else { Write-Host 'the scheduled refresh could not be created.' -ForegroundColor Yellow }
+  else { Write-MapsimError 'the scheduled refresh could not be created.' 'WARN' }
 }
 
 # `schtasks /Create` writes DisallowStartIfOnBatteries and StopIfGoingOnBatteries
@@ -1869,12 +1869,12 @@ function Clear-AgentTaskBatteryFlags([string]$Name) {
     [System.IO.File]::WriteAllText($xml, $text, (New-Object System.Text.UnicodeEncoding($false, $true)))
     & schtasks.exe /Create /TN $Name /XML $xml /F *> $null
     if ($LASTEXITCODE -ne 0) {
-      Write-Host 'note: the refresh task was created but still stops on battery power.' -ForegroundColor Yellow
+      Write-MapsimError 'note: the refresh task was created but still stops on battery power.' 'WARN'
       return $false
     }
     return $true
   } catch {
-    Write-Host 'note: the refresh task was created but its power flags were not cleared.' -ForegroundColor Yellow
+    Write-MapsimError 'note: the refresh task was created but its power flags were not cleared.' 'WARN'
     return $false
   } finally {
     Remove-Item -Path $xml -Force -ErrorAction SilentlyContinue
@@ -2054,9 +2054,9 @@ function Install-Dashboard {
   Remove-Item $UpdateCacheFile -Force -ErrorAction SilentlyContinue
   $now = Get-InstalledVersion
   if (-not $now) {
-    Write-Host "warning: $AppDir was written but reports no version - check the dashboard log." -ForegroundColor Yellow
+    Write-MapsimError "warning: $AppDir was written but reports no version - check the dashboard log." 'WARN'
   } elseif ($now -ne $plain) {
-    Write-Host "warning: the installed build reports $now, expected $plain." -ForegroundColor Yellow
+    Write-MapsimError "warning: the installed build reports $now, expected $plain." 'WARN'
   } else {
     Write-Host "installed: $AppDir ($plain)"
   }
@@ -2086,7 +2086,7 @@ function Install-Self {
         # Copy-Item fail with "with itself"; the running script is already the
         # installed control center, so there is nothing to copy.
         if ($_.Exception.Message -notmatch 'with itself') {
-          Write-Host "note: the control center could not copy itself to $MenuPath - $($_.Exception.Message)" -ForegroundColor Yellow
+          Write-MapsimError "note: the control center could not copy itself to $MenuPath - $($_.Exception.Message)" 'WARN'
           Write-Host '      the dashboard update continues; run install.ps1 once to refresh the menu.' -ForegroundColor Yellow
         }
       }
@@ -2192,7 +2192,7 @@ function Install-Bridge {
       Invoke-WebRequest -Uri (Get-PinnedUrl $BridgePathInRepo) -OutFile $BridgeFile -TimeoutSec 60 -UseBasicParsing
     }
   } catch {
-    Write-Host 'note: the no-login bridge could not be installed.' -ForegroundColor Yellow
+    Write-MapsimError 'note: the no-login bridge could not be installed.' 'WARN'
     Write-Host ('  ' + $_.Exception.Message)
     return $null
   }
@@ -2208,7 +2208,7 @@ function Start-DashboardBridge([int]$Port, [int]$UpstreamPort, $Python) {
   try {
     $proc = Start-Process -FilePath $Python.File -ArgumentList $line -WorkingDirectory $MenuDir -WindowStyle Hidden -PassThru
   } catch {
-    Write-Host "note: the no-login bridge did not start - $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-MapsimError "note: the no-login bridge did not start - $($_.Exception.Message)" 'WARN'
     return $false
   }
   Set-Content $BridgePidFile $proc.Id
@@ -2217,7 +2217,7 @@ function Start-DashboardBridge([int]$Port, [int]$UpstreamPort, $Python) {
     if ($proc.HasExited) { break }
     Start-Sleep -Milliseconds 250
   }
-  Write-Host 'note: the no-login bridge did not answer - the browser will ask for the licence login.' -ForegroundColor Yellow
+  Write-MapsimError 'note: the no-login bridge did not answer - the browser will ask for the licence login.' 'WARN'
   if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   if (Test-Path $BridgePidFile) { Remove-Item $BridgePidFile -ErrorAction SilentlyContinue }
   return $false
@@ -2281,7 +2281,7 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
   # one - the browser then answered 401 and the page stayed blank.
   $script:DashboardLoginChanged = $false
   if (-not (Test-LicenseReady)) {
-    Write-Host 'error: the dashboard needs an active Expert licence - it was not started.' -ForegroundColor Red
+    Write-MapsimError 'error: the dashboard needs an active Expert licence - it was not started.'
     Write-Host 'activate your serial in menu 12 (item 4), then start the dashboard again.'
     return
   }
@@ -2322,14 +2322,14 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
     }
   }
   if (Test-PortListening $Port) {
-    Write-Host "error: port $Port is already used by another program." -ForegroundColor Red
+    Write-MapsimError "error: port $Port is already used by another program."
     return
   }
   $exePort = $Port
   if ($bridged) {
     $exePort = $Port + 1
     if (Test-PortListening $exePort) {
-      Write-Host 'error: the port next to the dashboard port is already used - the no-login address needs it.' -ForegroundColor Red
+      Write-MapsimError 'error: the port next to the dashboard port is already used - the no-login address needs it.'
       return
     }
   }
@@ -2360,7 +2360,7 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
     }
     Start-Sleep -Seconds 1
   }
-  Write-Host "error: the dashboard did not answer on port $Port; see $LogFile" -ForegroundColor Red
+  Write-MapsimError "error: the dashboard did not answer on port $Port; see $LogFile"
   if (Test-Path $LogFile) { Get-Content $LogFile -Tail 5 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" } }
 }
 
@@ -2596,7 +2596,7 @@ function Invoke-StartupUpdateCheck {
     Write-Host "automatic update: $($script:UpdateInstalled) -> $($script:UpdateLatest)" -ForegroundColor Yellow
     $previousVersion = $Version
     $script:Version = "dashboard-v$($script:UpdateLatest)"
-    try { Install-Dashboard } catch { Write-Host "automatic update failed: $($_.Exception.Message)" -ForegroundColor Red }
+    try { Install-Dashboard } catch { Write-MapsimError "automatic update failed: $($_.Exception.Message)" }
     $script:Version = $previousVersion
     Update-Refresh -Force
     $null = Read-Host 'Press Enter to open the menu'
@@ -2627,7 +2627,7 @@ function Show-UpdatePolicyMenu {
       '4' {
         Write-Host 'checking GitHub ...'
         Update-Refresh -Force
-        if (-not $script:UpdateLatest) { Write-Host 'could not reach GitHub (offline or rate limited).' -ForegroundColor Yellow }
+        if (-not $script:UpdateLatest) { Write-MapsimError 'could not reach GitHub (offline or rate limited).' 'WARN' }
         elseif ($script:UpdateAvailable) { Write-Host "update available: $($script:UpdateInstalled) -> $($script:UpdateLatest) (menu 4 installs it)" -ForegroundColor Yellow }
         elseif ($script:UpdateInstalled) { Write-Host "dashboard is up to date ($($script:UpdateInstalled))." -ForegroundColor Green }
         else { Write-Host "latest release: $($script:UpdateLatest)" }
@@ -2665,6 +2665,16 @@ $BoxBL   = [string][char]0x2514
 $BoxBR   = [string][char]0x2518
 $BoxL    = [string][char]0x251C
 $BoxR    = [string][char]0x2524
+
+# Brand accent, sampled from the owner's mapsim-logo.jpeg: magenta #F213EF into
+# purple #8311EC. The console speaks 24-bit ANSI and the window maps the same
+# escape to a real colour, so an error carries the logo's own two colours instead
+# of the nearest of the eight console ones.
+$BrandA   = $ESC + '[38;2;242;19;239m'
+$BrandB   = $ESC + '[38;2;131;17;236m'
+$BrandDim = $ESC + '[38;2;96;44;150m'
+$NodeCh   = [string][char]0x25CF
+$LinkCh   = [string][char]0x2500
 
 function Show-Title {
   # The console logo is block art: a window with a shaped, proportional font
@@ -2799,12 +2809,51 @@ function Ui-Status([string]$Label, [string]$Kind, [string]$Text) {
 # coloured afterwards, so the dictionary still matches the bare sentence.
 function Write-Tag([string]$Kind, [string]$Text) {
   $tag = Find-FaText (Get-TagText $Kind)
-  Write-Host ('  ' + (Get-TagColor $Kind) + $tag + $NoColor + ' ' + (Find-FaText $Text))
+  $line = '  ' + (Get-TagColor $Kind) + $tag + $NoColor + ' ' + (Find-FaText $Text)
+  if ($Kind -eq 'FAIL' -or $Kind -eq 'WARN') { Write-MapsimError $line $Kind -Composed; return }
+  Write-Host $line
 }
 
 # A quiet line under a result: what to do next, or why nothing was changed.
 function Write-Hint([string]$Text) {
   Write-Host ('  ' + (Find-FaText $Text)) -ForegroundColor DarkGray
+}
+
+# ---------------------------------------------------------------- branded errors
+# The owner's rule: no problem is ever shown as bare text. Every failure verdict
+# and every error line goes through this one chokepoint, which puts the Mapsim
+# network emblem and a brand rule above the message. The message itself is not
+# rewritten - same sentence, same dictionary entry, same wording in both
+# languages - so this stays a presentation layer.
+#
+# A console cannot animate, so it gets the static banner. The window shows the
+# same error in a branded strip with the real logo and one slow sheen across it
+# (Show-GuiError, near the window host).
+#
+# -Composed is for a caller that already translated and coloured its own line
+# (Write-Tag translates the tag and the sentence separately, and joining them
+# first would lose the dictionary match). Without it the text is translated here
+# exactly as the Write-Host it replaces did.
+function Write-MapsimError([string]$Text, [string]$Kind = 'FAIL', [switch]$Composed) {
+  if ([string]::IsNullOrWhiteSpace($Text)) { return }
+  if ($Kind -ne 'WARN') { $Kind = 'FAIL' }
+  $line = $Text
+  if (-not $Composed) {
+    $tint = $(if ($Kind -eq 'WARN') { $Yellow } else { $Red })
+    $line = '  ' + $tint + (Find-FaText $Text) + $NoColor
+  }
+  if ($script:GuiHost) {
+    Show-GuiError $line $Kind
+    Write-Host $line
+    return
+  }
+  # Three nodes of the logo's ring, joined the way the logo joins them, then the
+  # wordmark in one run and a brand rule out to the frame width. The wordmark is
+  # a single colour run on purpose: split runs are reordered on a Persian page.
+  $nodes = $BrandA + $NodeCh + $BrandB + $LinkCh + $BrandA + $NodeCh + $BrandB + $LinkCh + $BrandA + $NodeCh + $NoColor
+  $head = '  ' + $nodes + ' ' + $BrandA + 'MAPSIM' + $NoColor + ' '
+  Write-Host ($head + $BrandDim + ($LinkCh * 64) + $NoColor)
+  Write-Host $line
 }
 
 function Choose-Port {
@@ -3036,7 +3085,7 @@ function Show-Menu {
       '3' { Stop-Dashboard }
       '4' {
         try { Install-Dashboard; Update-Refresh -Force }
-        catch { Write-Host "update failed: $($_.Exception.Message)" -ForegroundColor Red }
+        catch { Write-MapsimError "update failed: $($_.Exception.Message)" }
       }
       '5' { Show-ServiceMenu }
       '6' {
@@ -3161,13 +3210,13 @@ function Find-Mql5Folders {
 function Install-Ea([string]$Version) {
   if (-not $Version) { $Version = Get-EaLatestVersion }
   if (-not $Version) {
-    Write-Host 'error: could not determine the latest Expert version - check your internet connection.' -ForegroundColor Red
+    Write-MapsimError 'error: could not determine the latest Expert version - check your internet connection.'
     return
   }
   $mql5List = @(Find-Mql5Folders)
   if ($mql5List.Count -eq 0) {
-    Write-Host 'error: no MetaTrader 5 data folder (MQL5) was found.' -ForegroundColor Red
-    Write-Host 'hint: install MT5, run it once (File -> Open Data Folder), then retry.' -ForegroundColor Red
+    Write-MapsimError 'error: no MetaTrader 5 data folder (MQL5) was found.'
+    Write-Host 'hint: install MT5, run it once (File -> Open Data Folder), then retry.' -ForegroundColor Yellow
     return
   }
   Write-Host "latest Expert version: $Version"
@@ -3205,7 +3254,7 @@ function Install-Ea([string]$Version) {
       foreach ($b in $winBuilds) { Write-Host "  $($b.Name)  ($([math]::Round($b.Length / 1KB)) KB)" }
     }
     if ($ex5.Name -notmatch '64') {
-      Write-Host "warning: $($ex5.Name) is a 32-bit Windows build and MetaTrader 5 runs 64-bit Experts." -ForegroundColor Yellow
+      Write-MapsimError "warning: $($ex5.Name) is a 32-bit Windows build and MetaTrader 5 runs 64-bit Experts." 'WARN'
     }
     $existing = @()
     foreach ($mql5 in @($mql5List)) {
@@ -3306,6 +3355,17 @@ $script:GuiPending = ''
 $script:GuiSnapTaken = $false
 $script:GuiSnapshot = $env:MAPSIM_MENU_SNAPSHOT
 $script:GuiTitleFont = $null
+# Branded error strip (see Show-GuiError). The emblem is decoded once from the
+# base64 copy of Brand\mapsim-emblem-64.png carried inside this file, so the
+# window shows the real logo without downloading anything.
+$script:GuiEmblem = $null
+$script:GuiErrorStrip = $null
+$script:GuiErrorPic = $null
+$script:GuiErrorLabel = $null
+$script:GuiErrorTimer = $null
+$script:GuiErrorKind = 'FAIL'
+$script:GuiErrorPhase = 0.0
+$script:GuiErrorUntil = 0
 
 # Any machine that can run the dashboard also has Segoe UI or Tahoma, both of
 # which shape Persian, so the window never needs a font file installed; a bundled
@@ -3382,6 +3442,12 @@ function Set-GuiLanguage {
   try { $script:GuiLog.RightToLeft = $direction } catch { }
   try { $script:GuiInput.RightToLeft = $direction } catch { }
   try { $script:GuiButton.Text = $(if ($rtl) { 'تأیید' } else { 'OK' }) } catch { }
+  # A right-to-left label reads MiddleLeft as its own right edge, so one
+  # alignment puts the sentence next to the emblem in both languages.
+  # The strip is not a mirrored container, so the emblem is docked to the edge
+  # the page is read from explicitly; Paint-GuiError puts the severity bar on the
+  # same edge. Both languages then read logo-first.
+  try { $script:GuiErrorPic.Dock = $(if ($rtl) { 'Right' } else { 'Left' }) } catch { }
 }
 
 # The console colours (30-37) on a dark log; the palette is the same as the
@@ -3428,6 +3494,7 @@ function Add-GuiRun([string]$Text, [string]$Hex) {
 function Clear-GuiScreen {
   if (-not $script:GuiHost -or -not $script:GuiAlive) { return }
   try { $script:GuiLog.Clear(); $script:GuiPending = '' } catch { }
+  Hide-GuiError
 }
 
 # A RichEdit takes the paragraph direction from the paragraph format and offers
@@ -3474,7 +3541,12 @@ function Write-GuiLine([string]$Text, [bool]$NoNewline, [object]$Tint) {
     $parts = $m.Groups[1].Value.Split(';')
     $code = 0
     [void][int]::TryParse($parts[$parts.Count - 1], [ref]$code)
-    if ($code -eq 0) { $base = Get-GuiColor -Code (Get-GuiTintCode $Tint) }
+    if ($parts.Count -ge 5 -and ($parts[0] -eq '38' -or $parts[0] -eq '48')) {
+      # 24-bit colour (38;2;r;g;b): the error banner carries the logo's own
+      # magenta and purple, which are not among the eight console colours.
+      $base = '#{0:X2}{1:X2}{2:X2}' -f [int]$parts[2], [int]$parts[3], [int]$parts[4]
+    }
+    elseif ($code -eq 0) { $base = Get-GuiColor -Code (Get-GuiTintCode $Tint) }
     else { $base = Get-GuiColor -Code $code -Fallback $base }
     $cursor = $m.Index + $m.Length
   }
@@ -3484,6 +3556,181 @@ function Write-GuiLine([string]$Text, [bool]$NoNewline, [object]$Tint) {
   $log.ScrollToCaret()
   # Keep the window painted while a download or a service call blocks the script.
   [System.Windows.Forms.Application]::DoEvents()
+}
+
+# ------------------------------------------------------- branded error strip
+# The window can do what a console cannot: show the real logo and move. The strip
+# is the same error the log prints, on a dark tile with the brand hairline, the
+# emblem beside it and one slow sheen crossing it - the same visual language as
+# the dashboard and the customer site. It hides itself after a few seconds and on
+# every page change, so it never covers a page the customer is reading.
+#
+# The emblem is the owner's own logo (Brand\mapsim-emblem-64.png, white made
+# transparent) carried inside this file as base64: the menu is one downloaded
+# script, so it must not depend on a second file being reachable.
+$script:MapsimEmblemB64 = @'
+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
+jv8DmlC3LsjS9FcAAAAASUVORK5CYII=
+'@
+
+function Get-MapsimEmblem {
+  if ($script:GuiEmblem) { return $script:GuiEmblem }
+  try {
+    $bytes = [Convert]::FromBase64String(($script:MapsimEmblemB64 -replace '\s', ''))
+    $stream = New-Object System.IO.MemoryStream(, $bytes)
+    $script:GuiEmblem = [System.Drawing.Image]::FromStream($stream)
+  } catch { $script:GuiEmblem = $null }
+  return $script:GuiEmblem
+}
+
+function Hide-GuiError {
+  try {
+    if ($script:GuiErrorTimer) { $script:GuiErrorTimer.Stop() }
+    if ($script:GuiErrorStrip) { $script:GuiErrorStrip.Visible = $false }
+  } catch { }
+}
+
+# One frame of the sheen. The timer only runs while an error is on screen and
+# stops by itself, so an idle menu costs nothing.
+function Step-GuiError {
+  if (-not $script:GuiErrorStrip) { return }
+  if ([Environment]::TickCount -gt $script:GuiErrorUntil) { Hide-GuiError; return }
+  $script:GuiErrorPhase += 0.035
+  if ($script:GuiErrorPhase -gt 1.0) { $script:GuiErrorPhase = 0.0 }
+  try { $script:GuiErrorStrip.Invalidate() } catch { }
+}
+
+function Paint-GuiError([object]$Sender, [object]$e) {
+  $r = $Sender.ClientRectangle
+  if ($r.Width -le 4 -or $r.Height -le 4) { return }
+  $g = $e.Graphics
+  $warn = ($script:GuiErrorKind -eq 'WARN')
+  $tile = $(if ($warn) { '#241C10' } else { '#22101C' })
+  $bg = New-Object System.Drawing.Drawing2D.LinearGradientBrush($r, [System.Drawing.ColorTranslator]::FromHtml($tile), [System.Drawing.ColorTranslator]::FromHtml('#0E1017'), 90.0)
+  $g.FillRectangle($bg, $r)
+  $bg.Dispose()
+  # brand hairline along the bottom edge, magenta into purple
+  $edgeRect = New-Object System.Drawing.Rectangle(0, ($r.Height - 2), $r.Width, 2)
+  $edge = New-Object System.Drawing.Drawing2D.LinearGradientBrush($edgeRect, [System.Drawing.ColorTranslator]::FromHtml('#F213EF'), [System.Drawing.ColorTranslator]::FromHtml('#8311EC'), 0.0)
+  $g.FillRectangle($edge, $edgeRect)
+  $edge.Dispose()
+  # severity bar on the edge the page is read from
+  $sev = [System.Drawing.ColorTranslator]::FromHtml($(if ($warn) { '#F3B64A' } else { '#F04F5F' }))
+  $barX = $(if ($script:MapsimLang -eq 'fa') { $r.Width - 3 } else { 0 })
+  $bar = New-Object System.Drawing.SolidBrush($sev)
+  $g.FillRectangle($bar, (New-Object System.Drawing.Rectangle($barX, 0, 3, $r.Height)))
+  $bar.Dispose()
+  # the sheen: one soft band travelling across the tile
+  $bandW = [int]($r.Width * 0.30)
+  if ($bandW -lt 24) { $bandW = 24 }
+  $x = [int](($r.Width + $bandW) * $script:GuiErrorPhase) - $bandW
+  $bandRect = New-Object System.Drawing.Rectangle($x, 0, $bandW, $r.Height)
+  $sheen = New-Object System.Drawing.Drawing2D.LinearGradientBrush($bandRect, [System.Drawing.Color]::Transparent, [System.Drawing.Color]::Transparent, 0.0)
+  $blend = New-Object System.Drawing.Drawing2D.ColorBlend(3)
+  $blend.Colors = [System.Drawing.Color[]]@([System.Drawing.Color]::Transparent, [System.Drawing.Color]::FromArgb(40, 242, 19, 239), [System.Drawing.Color]::Transparent)
+  $blend.Positions = [float[]]@(0.0, 0.5, 1.0)
+  $sheen.InterpolationColors = $blend
+  $g.FillRectangle($sheen, $bandRect)
+  $sheen.Dispose()
+}
+
+# Called by Write-MapsimError. The line it receives is already translated and
+# coloured for the log; the strip shows the same sentence without the escapes.
+function Show-GuiError([string]$Line, [string]$Kind) {
+  if (-not $script:GuiHost -or -not $script:GuiAlive) { return }
+  if (-not $script:GuiErrorStrip) { return }
+  try {
+    $text = ([regex]::Replace($Line, "$([char]27)\[[0-9;]*m", '')).Trim()
+    $script:GuiErrorKind = $Kind
+    $script:GuiErrorLabel.Text = $text
+    $script:GuiErrorPhase = 0.0
+    $script:GuiErrorUntil = [Environment]::TickCount + 7000
+    $script:GuiErrorStrip.Visible = $true
+    if ($script:GuiErrorTimer -and -not $script:GuiErrorTimer.Enabled) { $script:GuiErrorTimer.Start() }
+    $script:GuiErrorStrip.Invalidate()
+    [System.Windows.Forms.Application]::DoEvents()
+  } catch { }
 }
 
 function Save-GuiSnapshot {
@@ -3628,6 +3875,43 @@ function Initialize-MapsimHost {
     [void]$host3.Controls.Add($log)
     [void]$form.Controls.Add($host3)
     [void]$form.Controls.Add($panel)
+
+    # Branded error strip: hidden until Write-MapsimError reports a problem. The
+    # emblem is a real picture of the owner's logo; the tile, the hairline and the
+    # travelling sheen are painted by Paint-GuiError. Set-GuiLanguage docks the
+    # emblem to the reading edge, so the logo comes first in both languages.
+    $strip = New-Object System.Windows.Forms.Panel
+    $strip.Dock = 'Top'
+    $strip.Height = 58
+    $strip.Visible = $false
+    $strip.BackColor = [System.Drawing.ColorTranslator]::FromHtml('#14161B')
+    $strip.Add_Paint({ param($s, $e) Paint-GuiError $s $e })
+
+    $emblem = New-Object System.Windows.Forms.PictureBox
+    $emblem.Dock = 'Left'
+    $emblem.Width = 60
+    $emblem.SizeMode = 'Zoom'
+    $emblem.Padding = New-Object System.Windows.Forms.Padding(14, 10, 8, 12)
+    $emblem.BackColor = [System.Drawing.Color]::Transparent
+    $emblem.Image = Get-MapsimEmblem
+
+    $errLabel = New-Object System.Windows.Forms.Label
+    $errLabel.Dock = 'Fill'
+    $errLabel.AutoSize = $false
+    $errLabel.TextAlign = 'MiddleLeft'
+    $errLabel.Padding = New-Object System.Windows.Forms.Padding(0, 6, 16, 8)
+    $errLabel.BackColor = [System.Drawing.Color]::Transparent
+    $errLabel.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#F5E9FF')
+    $errLabel.Font = $script:GuiFont
+
+    [void]$strip.Controls.Add($errLabel)
+    [void]$strip.Controls.Add($emblem)
+    [void]$form.Controls.Add($strip)
+
+    $errTimer = New-Object System.Windows.Forms.Timer
+    $errTimer.Interval = 60
+    $errTimer.Add_Tick({ Step-GuiError })
+
     $form.AcceptButton = $ok
 
     $ok.Add_Click({
@@ -3644,6 +3928,10 @@ function Initialize-MapsimHost {
     $script:GuiPanel = $panel
     $script:GuiInput = $input
     $script:GuiButton = $ok
+    $script:GuiErrorStrip = $strip
+    $script:GuiErrorPic = $emblem
+    $script:GuiErrorLabel = $errLabel
+    $script:GuiErrorTimer = $errTimer
     $script:GuiAlive = $true
     $script:GuiHost = $true
     # Direction, button text and input alignment all come from the language;
@@ -3694,6 +3982,13 @@ function Close-MapsimHost {
   $script:GuiHost = $false
   try { $script:GuiForm.Close() } catch { }
   try { $script:GuiForm.Dispose() } catch { }
+  try { $script:GuiErrorTimer.Stop(); $script:GuiErrorTimer.Dispose() } catch { }
+  try { $script:GuiEmblem.Dispose() } catch { }
+  $script:GuiErrorTimer = $null
+  $script:GuiErrorStrip = $null
+  $script:GuiErrorPic = $null
+  $script:GuiErrorLabel = $null
+  $script:GuiEmblem = $null
   $script:GuiForm = $null
   $script:GuiLog = $null
   $script:GuiPanel = $null

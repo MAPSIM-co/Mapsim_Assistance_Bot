@@ -473,6 +473,37 @@ in `web/i18n.fa.js` (`"English text": "متن فارسی"`); composed sentences
 menu uses the same idea: an entry in the `FaText` table in `mapsim-menu.ps1`,
 and a pattern in `FaRules` when the line mixes fixed text with live values.
 
+### Branded errors (menu 1.4.0)
+
+No problem the control center reports is bare text any more. Every failure
+verdict (`[FAIL]`, `[WARN]`) and every error line goes through one chokepoint,
+`Write-MapsimError`, which prints the Mapsim network emblem - three nodes of the
+logo's ring, joined the way the logo joins them - the `MAPSIM` wordmark and a
+brand rule above the message. The accent is the logo's own magenta `#F213EF`
+into purple `#8311EC`, sent as 24-bit ANSI, the same two colours the dashboard
+and the customer site use. The message itself is not rewritten: same sentence,
+same dictionary entry, same wording in both languages.
+
+The Persian window shows the same error as a branded strip under the title bar:
+the real transparent emblem (the owner's `mapsim-logo.jpeg`, carried inside the
+script as base64 so nothing has to be downloaded), a dark tile with the brand
+hairline, a severity bar on the reading edge and one slow sheen crossing the
+tile. The strip hides itself after a few seconds and on every page change, and
+the timer only runs while an error is on screen. The emblem is docked to the
+edge the page is read from, so Persian reads logo-first from the right and
+English from the left. A console cannot animate, so the English console and the
+macOS / Linux menu get the same banner without the motion.
+
+`mapsim-menu.sh` carries the identical banner through `msg_err` and
+`msg_problem`, so a terminal on any platform reads the same way. Informational
+notices (an update is available, a choice is out of range) keep their plain
+amber line - they are not problems.
+
+This is a presentation layer: no menu item, number, licence rule or calculation
+changed, and no new dashboard release was created. Only the menu's own
+self-update counter advanced (1.3.9 -> 1.4.0), which is what makes installed
+copies pick the change up on their next start.
+
 ## Access the dashboard from the internet
 
 By default the dashboard listens on `127.0.0.1` and can only be opened on the

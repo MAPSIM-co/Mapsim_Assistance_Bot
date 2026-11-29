@@ -131,10 +131,28 @@ MAGENTA="$ESC[0;35m"
 WHITE="$ESC[1;37m"
 NC="$ESC[0m"
 
+# Brand accent, sampled from the owner's mapsim-logo.jpeg: magenta #F213EF into
+# purple #8311EC - the same two colours as the Windows menu, the dashboard and
+# the customer site, so one product reads the same on every platform.
+BRAND_A="$ESC[38;2;242;19;239m"
+BRAND_B="$ESC[38;2;131;17;236m"
+BRAND_DIM="$ESC[38;2;96;44;150m"
+
+# The owner's rule: no problem is ever bare text. Every error prints the Mapsim
+# network emblem and a brand rule above the message; the message itself is not
+# rewritten. A terminal cannot animate, so the banner is static here exactly as
+# it is in the Windows console (the Windows window host adds the moving sheen).
+mapsim_error_banner() {
+  printf '%b\n' "  ${BRAND_A}●${BRAND_B}─${BRAND_A}●${BRAND_B}─${BRAND_A}●${NC} ${BRAND_A}MAPSIM${NC} ${BRAND_DIM}$(hline 64)${NC}"
+}
+
 msg_ok()   { printf '%b\n' "${GREEN}✓ $*${NC}"; }
 msg_info() { printf '%b\n' "${BLUE}ℹ $*${NC}"; }
 msg_warn() { printf '%b\n' "${YELLOW}⚠ $*${NC}"; }
-msg_err()  { printf '%b\n' "${RED}✗ $*${NC}"; }
+msg_err()  { mapsim_error_banner; printf '%b\n' "${RED}✗ $*${NC}"; }
+# A warning that reports a real problem - not an informational notice - gets the
+# same branded frame, in amber.
+msg_problem() { mapsim_error_banner; printf '%b\n' "${YELLOW}⚠ $*${NC}"; }
 
 disk_summary() {
   df -h "$HOME" 2>/dev/null | awk 'NR==2 {print $4 " free of " $2 " (" $5 " used)"}'
@@ -936,7 +954,7 @@ agent_install() {
   if ! curl -fsSL --max-time 30 "$(pinned_url 'Agent/mapsim_license_agent.py')" -o "$AGENT_PY.new" 2>/dev/null; then
     rm -f "$AGENT_PY.new"
     if [ -n "$local" ]; then
-      msg_warn "the licence Agent could not be refreshed; version $local keeps working."
+      msg_problem "the licence Agent could not be refreshed; version $local keeps working."
       return 0
     fi
     msg_err "the licence Agent could not be downloaded (no internet?)."
@@ -977,7 +995,7 @@ agent_invoke() {
     }
     "$py" "$AGENT_PY" "$@"
   else
-    msg_warn "the licence Agent is not installed yet."
+    msg_problem "the licence Agent is not installed yet."
     return 1
   fi
 }
@@ -1222,7 +1240,7 @@ agent_link() {
   rc=$?
   AGENT_SUMMARY=""
   if [ "$rc" -ne 0 ]; then
-    msg_warn "the MetaTrader folder was not registered - without it the EA cannot see the licence."
+    msg_problem "the MetaTrader folder was not registered - without it the EA cannot see the licence."
     return 1
   fi
   return 0
@@ -1291,7 +1309,7 @@ agent_verify() {
   if [ $? -eq 0 ]; then
     echo "the local licence is valid."
   else
-    msg_warn "the local licence is not valid - see the code above."
+    msg_problem "the local licence is not valid - see the code above."
   fi
 }
 
@@ -1402,13 +1420,13 @@ agent_schedule() {
     if agent_launchd_install; then
       echo "automatic licence refresh enabled (every hour)."
     else
-      msg_warn "the scheduled refresh could not be created."
+      msg_problem "the scheduled refresh could not be created."
     fi
   else
     if agent_systemd_install; then
       echo "automatic licence refresh enabled (every hour)."
     else
-      msg_warn "the scheduled refresh could not be created (no systemd user session)."
+      msg_problem "the scheduled refresh could not be created (no systemd user session)."
     fi
   fi
 }
@@ -1898,7 +1916,7 @@ update_refresh() {
 update_check_now() {
   update_refresh --force
   if [ -z "${UPDATE_LATEST:-}" ]; then
-    msg_warn "could not reach GitHub (offline or rate limited)."
+    msg_problem "could not reach GitHub (offline or rate limited)."
   elif [ "$UPDATE_AVAILABLE" -eq 1 ]; then
     msg_warn "update available: $UPDATE_INSTALLED -> $UPDATE_LATEST (menu 4 installs it)"
   elif [ -n "${UPDATE_INSTALLED:-}" ]; then
@@ -2078,7 +2096,7 @@ EOF
     return 0
   fi
   if ! command -v systemctl >/dev/null 2>&1; then
-    msg_warn "systemd is not available here; automatic updates run only when the menu starts."
+    msg_problem "systemd is not available here; automatic updates run only when the menu starts."
     return 0
   fi
   dir=$(update_timer_dir) || return 0
@@ -2112,7 +2130,7 @@ EOF
     systemctl --user enable --now "$UPDATE_TIMER_NAME.timer" >/dev/null 2>&1 || true
     linger=$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || true)
     if [ "$linger" != "yes" ]; then
-      msg_warn "run 'sudo loginctl enable-linger $USER' so the update timer also runs after logout."
+      msg_problem "run 'sudo loginctl enable-linger $USER' so the update timer also runs after logout."
     fi
   fi
   msg_info "automatic update: an hourly timer checks GitHub and installs new releases."
