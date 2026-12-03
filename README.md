@@ -91,10 +91,14 @@ what this repository publishes:
 
 | Part | Current line | Where the number is printed |
 |---|---|---|
-| Control centre (Windows) | `1.5.4` | menu header, `1) Status`, SYSTEM tab |
-| Control centre (macOS / Linux) | `1.3.9` | menu header, `1) Status`, SYSTEM tab |
+| Control centre (Windows · macOS · Linux) | `1.6.0` | menu header, `1) Status`, SYSTEM tab |
 | Live dashboard | `2.3.2` (`dashboard-v2.3.2`) | masthead, footer, SYSTEM tab |
 | Expert Advisor | the latest `v*` tag on [Releases](../../releases) | `9) Expert Advisor`, SYSTEM tab |
+
+The control centre is one program kept in two files, `mapsim-menu.ps1` and
+`mapsim-menu.sh`, and both files carry the same number: what the SYSTEM tab calls
+*Control centre* is the version of the menu you are looking at, on whichever
+system you run it.
 
 ![Mapsim dashboard — SYSTEM tab versions and one-press update](https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Dashboard_System_Versions.png)
 

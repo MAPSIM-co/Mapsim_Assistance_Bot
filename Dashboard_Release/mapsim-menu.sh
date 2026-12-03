@@ -23,9 +23,10 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 #
 # This number must move whenever this file's behaviour does, or an installed copy
 # on the same number never sees the fix: refresh_menu_self only replaces the file
-# when the published value is greater. The Windows menu counts on its own
-# ($MapsimMenuVersion), so the two numbers differ; each one only has to grow.
-MENU_VERSION=1.3.9
+# when the published value is greater. It is the one number the control centre
+# uses: the Windows file carries the same value and both are bumped together, so
+# a customer reads the same version on every platform.
+MENU_VERSION=1.6.0
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"

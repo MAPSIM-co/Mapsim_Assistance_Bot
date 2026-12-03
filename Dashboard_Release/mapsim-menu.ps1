@@ -30,7 +30,10 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.5.4'
+# One control centre, one number: the macOS/Linux file (mapsim-menu.sh) carries
+# the same value and the two are bumped together, so the version a customer reads
+# is the version of the product, not the version of one platform's script.
+$MapsimMenuVersion = '1.6.0'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
