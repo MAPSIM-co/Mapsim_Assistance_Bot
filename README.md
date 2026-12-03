@@ -1,73 +1,143 @@
-## Mapsim Assistance Bot
+<div align="center">
 
-> **First time here? Start with [`START_HERE.md`](START_HERE.md)** — the complete
+# Mapsim Assistance Bot
+
+**The MetaTrader 5 assistant that decides with you — and proves it afterwards.**
+
+Hardware control · rule engine · position & recovery management · read-only live dashboard
+<br />Windows 10/11 · macOS 12+ · 64-bit Linux
+
+![Mapsim dashboard — general overview](https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Dashboard_Overview.png)
+
+</div>
+
+> **First time here?** Start with [`START_HERE.md`](START_HERE.md) — the complete
 > first-run tutorial (English and Persian): install, buy the serial, activate it,
-> run the Expert and open the dashboard.
+> run the Expert and open the dashboard. Everything below is the product view;
+> that file is the hands-on view.
 
-- Mapsim Assistance Bot is an innovative solution designed to enhance your trading experience in MetaTrader 5. It combines hardware and software to provide seamless and efficient market interactions.
+---
 
--  This product consists of three main components:
+## What this is
 
-    **Mapsim Device (Hardware)**
+Mapsim Assistance Bot is a trading assistant for MetaTrader 5 built as one system
+in three parts:
 
-    **Mapsim Device Software**
+| Part | What it does | Where it lives |
+|---|---|---|
+| **Mapsim Device** (hardware, optional) | A USB controller you can trade through — entries, partials and closes by hand, with a physical confirmation step in front of every one of them. | separate download, see below |
+| **Mapsim Assistance Bot Expert** | The Expert Advisor on your chart: it evaluates the rules, manages the position, watches the trading window, raises the alarms and writes the audit trail. | `MQL5\Experts\Mapsim_Assistance_Bot\` |
+| **Mapsim Live Dashboard + control centre** | A read-only browser report of what the Expert is doing, plus the menu that installs, licenses and updates everything. | your machine, `http://127.0.0.1:8765` |
 
-    **Mapsim Assistance Bot Expert** (Expert Advisor for MetaTrader 5)
+One serial covers the Expert and the dashboard. The dashboard **never sends an
+order and never writes** to MetaTrader 5 or to the Expert — it reads what the
+Expert already recorded.
 
-## Product
+---
 
-- **Mapsim Device** :
-  
-  <div style="text-align: center;">
-    <img src="https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Device_V1.png" 
-         alt="Mapsim Device" 
-         width="400" 
-         height="600" 
-         style="object-fit: cover;">
-  </div>
+## What you get
 
-- **Mapsim Device Software** :
+### The Expert on the chart
 
-  <div style="text-align: center;">
-    <img src="https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Device_Software.png" 
-         alt="Mapsim Device" 
-         width="800" 
-         height="1000" 
-         style="object-fit: cover;">
-  </div>
-- **Mapsim Assistance Bot Expert** :
+![The Expert panel on a MetaTrader 5 chart](https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Assistance_bot_expert.png)
 
-  <div style="text-align: center;">
-    <img src="https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Assistance_bot_expert.png" 
-         alt="Mapsim Device" 
-         width="800" 
-         height="1000" 
-         style="object-fit: cover;">
-  </div>
-  
+* **Rule engine, not a hunch.** Every entry passes a written set of gates —
+  momentum, spread, session, daily trade count, daily profit limit, exposure —
+  and the reason a trade was refused is recorded, not guessed. The RULES tab of
+  the dashboard shows the last evaluations with the gate that stopped each one.
+* **Position management you can read.** Stop loss and take profit in pips,
+  automatic break-even with a spread buffer, three partial-close steps with their
+  own volume percentages, trial stop loss, risk-based volume computed from the
+  account rather than typed in.
+* **Trading-time discipline.** Sessions and New-York-calendar reset windows are
+  enforced by the Expert; the RESET tab shows which window was reached, which was
+  blocked and which was skipped — four different colours, because those are four
+  different facts.
+* **Alarms where you are.** Chart comments, popups and sounds for entries,
+  exits, warnings and daily P/L, with size, position, colour, font and duration
+  all configurable.
+* **Recovery.** After a terminal restart or a disconnect the Expert rebuilds its
+  state from its own database instead of trading blind, and the RECOVERY tab shows
+  exactly what it recovered.
+* **An audit trail, not a memory.** Every decision is written to the local
+  database and to the Experts log, so a day can be reconstructed afterwards.
 
+### The live dashboard
 
-## Features
+Thirteen tabs, one page, refreshed live: GENERAL, TRADES, STRUCTURE, RESETS,
+RECOVERY, RULES, LOG, PERFORMANCE, MARKET, ACTIVITY, LINK, ANALYZER, SYSTEM. It
+reads the snapshot the Expert writes; it does not touch the terminal.
 
-1. Mapsim Device
-A hardware device that connects to your computer.
-Enables direct interaction with MetaTrader 5 through dedicated software.
+* **SYSTEM & licence** — licence state, what the licence allows, the data path,
+  a health checklist and the diagnosis list *"why this bot is not trading"*.
+* **LINK** — point the same page at a VPS over SFTP. The password stays in
+  memory and nothing is stored on disk.
+* **Read-only by design** — no order buttons anywhere. The dashboard can be
+  opened on a phone from another network without it becoming a trading surface.
 
-2. Mapsim Device Software
-A companion application that bridges the hardware with MetaTrader 5.
-Must be running on your computer to use the Mapsim Device.
+### The control centre (`Mapsim_BOT`)
 
-3. Mapsim Assistance Bot Expert
-An Expert Advisor (EA) for MetaTrader 5.
-Helps automate and streamline trading actions using the Mapsim Device.
+One menu installs, licenses, starts, stops, updates and removes everything, and
+asks only when a decision is genuinely yours to make. It is bilingual: press
+**L** for Persian at any time.
 
+---
+
+## Three parts, one release
+
+The dashboard, the control centre and the Expert are one product released on
+three lines. Both places that show versions show all three, side by side, against
+what this repository publishes:
+
+| Part | Current line | Where the number is printed |
+|---|---|---|
+| Control centre (Windows · macOS · Linux) | `1.6.0` | menu header, `1) Status`, SYSTEM tab |
+| Live dashboard | `2.3.2` (`dashboard-v2.3.2`) | masthead, footer, SYSTEM tab |
+| Expert Advisor | the latest `v*` tag on [Releases](../../releases) | `9) Expert Advisor`, SYSTEM tab |
+
+The control centre is one program kept in two files, `mapsim-menu.ps1` and
+`mapsim-menu.sh`, and both files carry the same number: what the SYSTEM tab calls
+*Control centre* is the version of the menu you are looking at, on whichever
+system you run it.
+
+![Mapsim dashboard — SYSTEM tab versions and one-press update](https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Dashboard_System_Versions.png)
+
+*The screenshots on this page come from the dashboard's built-in demo feed
+(`mock_feed`), so no customer account data appears in them.*
+
+### Keeping itself up to date
+
+Nothing here needs the customer to remember a version number:
+
+1. **The Expert installs into its own folder.** `9) Expert Advisor: install /
+   update` puts the compiled Expert in `MQL5\Experts\Mapsim_Assistance_Bot\`,
+   together with the SQLite library, the include files and the sounds, and removes
+   the old flat copy once the new one is in place. Identical on Windows and on
+   macOS / Linux.
+2. **A new release installs itself.** With the update policy on **auto**, the menu
+   updates the dashboard, its own file and the Expert at start, and an hourly
+   background task does the same on a machine where nobody opens the menu
+   (a scheduled task on Windows, a timer on macOS / Linux). A published Expert is
+   therefore replaced on the trader's machine without him hunting for it — the
+   only thing left to do is re-attach it to the chart.
+3. **One press updates everything.** Press **U** in the menu, or the green
+   **Update everything now** button on the dashboard's SYSTEM tab. Both run the
+   same code path, so the two entry points cannot drift apart. The button only
+   works on the computer that runs the dashboard: a link opened on another device
+   can read the versions and cannot install anything.
+4. **The policy is yours.** `13) Update policy` (Windows) / `14)` (macOS, Linux)
+   chooses **notify** (default — you are told, you decide), **auto** (install by
+   itself) or **off**. Updates never touch MetaTrader 5 settings, your chart or
+   your data.
+
+---
 
 ## Getting started (5 steps)
 
-> **The full walkthrough is [`START_HERE.md`](START_HERE.md)** - English and
-> Persian, with a troubleshooting table. This is the same journey in short.
+> The full walkthrough with screenshots and a troubleshooting table is
+> [`START_HERE.md`](START_HERE.md). This is the same journey in short.
 
-**1. Install the control centre** - one line; it installs the dashboard too:
+**1. Install the control centre** — one line; it installs the dashboard too:
 
 ```powershell
 # Windows 10/11 (PowerShell)
@@ -79,282 +149,145 @@ irm https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Dashb
 curl -fsSL https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Dashboard_Release/install.sh | sh
 ```
 
-From then on the command `Mapsim_BOT` opens the menu (bilingual: press **L**).
+From then on the command `Mapsim_BOT` opens the menu.
 
-**2. Install the Expert** - in the menu choose `9) Expert Advisor: install /
-update`. It finds your MetaTrader 5 folder and copies the Expert, the SQLite
-library and the sounds into place. Restart MetaTrader 5, attach the Expert to a
-chart and allow DLL imports and algorithmic trading.
+**2. Install the Expert** — menu `9) Expert Advisor: install / update`. It finds
+your MetaTrader 5 folder and copies the Expert, the SQLite library, the include
+files and the sounds into `MQL5\Experts\Mapsim_Assistance_Bot\`. Restart
+MetaTrader 5, attach the Expert to a chart, allow DLL imports and algorithmic
+trading.
 
-**3. Buy the licence** - <https://shop.mapsim.shop> → sign up → top up the wallet
-with USDT (TRC20 / ERC20 / BEP20, plus the transaction id) → choose a plan on
-`/plans` → the **serial** appears immediately on `/app/licences` (press
-*Reveal*).
+**3. Buy the licence** — <https://shop.mapsim.shop> → sign up → top up the wallet
+(USDT TRC20 / ERC20 / BEP20, plus the transaction id) → choose a plan → the
+**serial** appears immediately on `/app/licences` (press *Reveal*).
 
-**4. Activate the serial** - `Mapsim_BOT` → **License** → `4) Activate the Expert
+**4. Activate the serial** — `Mapsim_BOT` → **License** → `4) Activate the Expert
 with a serial`. The menu registers your MetaTrader folder, binds the serial to
-this machine, and **derives the dashboard login from the same licence**.
+this machine and **derives the dashboard login from the same licence**. Nothing to
+type twice, no second key to buy.
 
-**5. Start both** - the Expert shows ACTIVE on the chart; `Mapsim_BOT` → `2) Start
-dashboard` opens <http://127.0.0.1:8765>. If the browser asks for a username and
-password, use the dashboard login the menu printed (the same value in both
-boxes); `License → 1` prints it again at any time.
-
-### Mapsim Device (hardware)
-
-The USB device and its software are a separate download:
-
-* Windows - [Mapsim_Device_Settings_And_Installation_For_Windows7](https://github.com/MAPSIM-co/Mapsim_Device_Settings_And_Installation_For_Windows7)
-* macOS - [Mapsim_Device_Settings_And_Installation_For_MACOS](https://github.com/MAPSIM-co/Mapsim_Device_Settings_And_Installation_For_MACOS)
-
-Connect the device and launch its software before starting MetaTrader 5; the
-Expert talks to it over USB. Buying and activating the licence does not involve
-the device.
+**5. Start both** — the Expert shows ACTIVE on the chart; `Mapsim_BOT` →
+`2) Start dashboard` opens <http://127.0.0.1:8765>. If the browser asks for a
+user and password, use the dashboard login the menu printed (the same value in
+both boxes); `License → 1` shows it again at any time.
 
 ---
 
-## How It Works
+## The menu, at a glance
 
-Connect: Plug in the Mapsim Device and launch the Mapsim Device Software.
+| # | Windows | macOS / Linux |
+|---|---|---|
+| 1 | Status (versions, ports, licence, disk) | Status |
+| 2 | Start dashboard | Start dashboard |
+| 3 | Stop dashboard | Stop dashboard |
+| 4 | Install / update dashboard | Install / update dashboard |
+| 5 | Service management (auto-start at boot) | Service management |
+| 6 | Remove auto-start service | Remove auto-start service |
+| 7 | Access mode (this computer / internet) | Access mode |
+| 8 | Uninstall everything | Uninstall everything |
+| 9 | **Expert Advisor: install / update** | **Expert Advisor: install / update** |
+| 10 | Expert Advisor: version check | Expert Advisor: version check |
+| 11 | Disk space / server storage | Disk space / server storage |
+| 12 | License (one serial: Expert + dashboard) | Snapshot file / data source |
+| 13 | Update policy (notify / auto / off) | License (one serial) |
+| 14 | Exit | Update policy (notify / auto / off) |
+| 15 | — | Exit |
+| **U** | **Update everything now** | **Update everything now** |
+| **L** | Language: فارسی / English | Language: فارسی / English |
 
-Run MetaTrader 5: Open your trading terminal and attach the Mapsim Assistance Bot Expert to your desired chart.
+Inside any option, `0` (or `b` / `back` / `q`) returns to the menu without
+changing anything. Numbers are stable across releases: **U** was added as a
+letter so no existing number ever moved.
 
-**Interact: Use the hardware device to execute trading actions like Buy, Sell,Partial Position,or Close with precision.**
+Flags work without opening the menu, for unattended setups and for support:
+`Mapsim_BOT --auto-update` (the pass the timer runs) and `Mapsim_BOT --update-now`
+(update whatever the policy says); on Windows the same two are `-AutoUpdate` and
+`-UpdateNow`, next to `-Status`. The installer itself takes the setup choices —
+`install.sh --public`, `--service`, `--remove-service`, `--uninstall` and
+`install.ps1 -Public`, `-Service`, `-RemoveService`, `-Uninstall`.
 
+---
 
-## Mapsim Live Dashboard (desktop app)
+## Mapsim Device (hardware)
 
-A read-only desktop dashboard for your MetaTrader 5 account. It reads the
-snapshot that the Expert Advisor writes and shows positions, recovery state,
-market structure, news and the event log in your browser.
+The USB device and its software are a separate download:
 
-> The dashboard **never sends orders** and **never writes** to MetaTrader 5 or
-> to the Expert Advisor. It only reads data.
+* Windows — [Mapsim_Device_Settings_And_Installation_For_Windows7](https://github.com/MAPSIM-co/Mapsim_Device_Settings_And_Installation_For_Windows7)
+* macOS — [Mapsim_Device_Settings_And_Installation_For_MACOS](https://github.com/MAPSIM-co/Mapsim_Device_Settings_And_Installation_For_MACOS)
 
-No Python installation is required. Download one file, unpack it and run it.
+![The Mapsim Device](https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Device_V1.png)
 
-### One-command install
+![The Mapsim Device software](https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Product/Mapsim_Device_Software.png)
 
-**macOS and Linux** — paste in Terminal:
+Connect the device and launch its software before starting MetaTrader 5; the
+Expert talks to it over USB. The licence does not depend on the device — the
+product works fully without it.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Dashboard_Release/install.sh | sh
-```
+---
 
-**Windows 10/11 (64-bit)** — paste in PowerShell:
+## Downloads
 
-```powershell
-irm https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Dashboard_Release/install.ps1 | iex
-```
+The one-command install above is the supported path: the control centre also
+builds the dashboard login from your Expert licence, which a bare archive cannot.
+For an offline or hand-unpacked install, take the build for your system from
+[**Releases**](https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/releases/latest):
 
-The installer detects your system, downloads the latest `dashboard-v*` release,
-verifies its SHA-256 checksum, installs it for your user and starts it:
+| System | File | Installed to |
+|---|---|---|
+| Windows 10/11 (64-bit) | `MapsimDashboard-windows-x64.zip` | `%LOCALAPPDATA%\MapsimDashboard` + a `Mapsim_BOT` shortcut |
+| macOS — Apple Silicon | `MapsimDashboard-macos-arm64.zip` | `~/Applications/MapsimDashboard.app` |
+| macOS — Intel | `MapsimDashboard-macos-x64.zip` | `~/Applications/MapsimDashboard.app` |
+| Linux (64-bit) | `MapsimDashboard-linux-x64.tar.gz` | `~/.local/share/MapsimDashboard` + `Mapsim_BOT` command and app-menu entry |
 
-| System | Installed to |
-|---|---|
-| macOS | `~/Applications/MapsimDashboard.app` |
-| Linux | `~/.local/share/MapsimDashboard` (plus `mapsim-dashboard` / `Mapsim_BOT` commands and an app-menu entry) |
-| Windows | `%LOCALAPPDATA%\MapsimDashboard` (plus a `Mapsim_BOT` Desktop shortcut) |
-
-### Mapsim BOT control center
-
-After installing, manage everything from one interactive menu — it asks only
-when a decision is needed (local or internet, port, license, service) and does
-the rest itself:
-
-```sh
-Mapsim_BOT          # macOS / Linux: status, start/stop, install/update,
-                    # auto-start service, access mode, license, uninstall
-```
-
-```powershell
-Mapsim_BOT.cmd      # Windows (Desktop shortcut or %LOCALAPPDATA%\MapsimDashboard)
-```
-
-The same actions are also available as installer flags (`--public`,
-`--service`, `--remove-service`, `--uninstall`) — see
-[`Dashboard_Release/README.md`](Dashboard_Release/README.md):
-
-- **One licence for the Expert and the dashboard** — the serial bought on
-  <https://shop.mapsim.shop> activates the Expert (`License → 4`, which also
-  registers your MetaTrader folder first, otherwise the Expert reports
-  `NO_LEASE`), and the menu then **builds the dashboard login from that same
-  licence** (`License → 1` shows or refreshes it, `2` shows its status). There is
-  no second licence to buy and nothing to type twice; the dashboard's web
-  sign-in is that derived login. `5` shows what the Expert sees, `6` registers
-  another MetaTrader folder, `7` refreshes the licence now (after a renewal),
-  `10` turns the automatic refresh on or off, `11` removes it from this machine.
-  The serial decides which product you bought - assistant (every phase-one
-  feature except automatic trading) or full - so the menu never asks you to pick
-  a model, and the licence Agent is downloaded on first use: `Mapsim_BOT` stays
-  the only menu a customer needs.
-- **Watch the dashboard from the internet / other devices** — run `Mapsim_BOT`
-  and choose **7) Access mode (local / internet)** (or reinstall with
-  `--public` / `-Public`): it binds to all network interfaces and asks for the
-  license credentials on every request. Plain HTTP, so prefer a trusted network
-  or put it behind HTTPS.
-- **Start automatically after every reboot** — `Mapsim_BOT` menu 5 opens the
-  service submenu (status, install + enable, start, stop, restart, enable or
-  disable at boot/login), or reinstall with `--service` / `-Service`: systemd
-  on Linux, LaunchAgent on macOS, a scheduled task on Windows. Menu 6 removes
-  the service.
-- **Stop for real** — menu 3 stops every process of the dashboard (including
-  the child that PyInstaller onefile starts), frees the port and also stops the
-  auto-start service, so nothing restarts in the background. Logs stay small
-  automatically: past 256 KB only the newest lines remain.
-- **Install or update the Expert Advisor** — `Mapsim_BOT` menu 9 finds your
-  MetaTrader 5 folder, downloads the newest EA release and copies the expert,
-  include files, libraries and sounds into place; menu 10 checks for a newer
-  version and updates with one key.
-- **Check server storage** — `Mapsim_BOT` menu 11 shows every filesystem, the
-  dashboard folder sizes and free space. The panel at the top of the menu also
-  shows free disk space at all times (green below 75% used, yellow 75–89%,
-  red 90% or more).
-- **Confirm the setup at a glance** - the dashboard's SYSTEM tab shows the
-  licence terms, what the licence allows, the transport and a six-row health
-  checklist, plus the shop (`shop.mapsim.shop`) and release links for renewal.
-- **Point the dashboard at your data** — `Mapsim_BOT` menu 12 (macOS/Linux) shows which
-  `snapshot.json` the dashboard reads and how old it is. It searches every Wine
-  prefix for `MQL5/Files/MapsimLive/snapshot.json`; if your MT5 lives elsewhere,
-  type the file, the MQL5 folder or the MT5 folder itself — Windows-style paths
-  such as `C:\Program Files\MetaTrader 5` are translated to the right
-  `drive_c` folder automatically.
-- **Keep the dashboard up to date** — the version is printed in the dashboard
-  footer and under the title (`Dashboard Version v2.0.0`). When a newer release is published, the dashboard shows
-  a red update banner with the release-notes link, and the menu warns at start.
-  Menu 14 on macOS/Linux (13 on Windows) chooses: **notify** (default),
-  **auto** (download, checksum-check and install the new release by itself at
-  the next menu start) or **off**. Updates never touch MetaTrader 5 or the EA.
-- **Leave any option and go back** — inside every menu option, type `0` (or
-  `b` / `back` / `q`) at a prompt to return to the main menu without changing
-  anything.
-- **Remove everything** — `Mapsim_BOT` menu 8 (or `install.sh --uninstall` /
-  `install.ps1 -Uninstall`) deletes the app, the auto-start service, the saved
-  license and all logs. Nothing touches MetaTrader 5.
-
-### Download (advanced / offline install)
-
-> The one-command install above is the supported path: the control centre also
-> builds the dashboard login from your Expert licence, which a bare zip cannot.
-> If you unpack a release by hand, run `Mapsim_BOT → License → 1` once before
-> starting the dashboard.
-
-Open the [**Releases**](https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/releases/latest)
-page and download the build for your system:
-
-| System | File |
-|---|---|
-| Windows 10/11 (64-bit) | `MapsimDashboard-windows-x64.zip` |
-| macOS — Apple Silicon (M1/M2/M3/M4) | `MapsimDashboard-macos-arm64.zip` |
-| macOS — Intel | `MapsimDashboard-macos-x64.zip` |
-| Linux (64-bit) | `MapsimDashboard-linux-x64.tar.gz` |
-
-Each release also publishes a `.sha256` file next to each archive so you can
-verify the download.
-
-### Install on Windows
-
-1. Install the Expert Advisor first (see **Installation and Setup** above) and
-   attach it to a chart in MetaTrader 5.
-2. Download `MapsimDashboard-windows-x64.zip` and unzip it anywhere you like
-   (for example `C:\MapsimDashboard`).
-3. Run `MapsimDashboard.exe`.
-4. Windows SmartScreen may warn about an unknown publisher the first time.
-   Choose **More info → Run anyway**.
-5. Your browser opens the dashboard at `http://127.0.0.1:8765/`.
-
-The dashboard detects the default MetaTrader 5 data folder automatically
-(`%APPDATA%\MetaQuotes\Terminal\<instance>\MQL5\Files\MapsimLive\snapshot.json`),
-including portable installs under `%ProgramFiles%\MetaTrader 5`.
-
-### Install on macOS and Linux
-
-- **macOS** — unzip and open `MapsimDashboard.app`. If macOS blocks it,
-  right-click the app and choose **Open**.
-- **Linux** — unpack the archive, run `chmod +x MapsimDashboard` once, then
-  start it.
-
-### Using the dashboard
-
-- Start the dashboard after MetaTrader 5 and the EA are running. If several MT5
-  terminals or snapshots are present, the newest snapshot is used; with several
-  terminals, start MT5 first and restart the app if the wrong one was picked.
-- To use a specific file instead, start the app from a terminal with
-  `--file /path/to/snapshot.json` (or set `MAPSIM_SNAPSHOT`).
-- If port `8765` is busy, start with `--port 8799` (or any free port).
-- To watch a VPS account, open the **Link** tab in the dashboard and connect
-  over SFTP. The password is kept in memory only.
-- Logs are written to `dashboard.log` in the per-user application folder
-  (`%APPDATA%\MapsimDashboard` on Windows).
-
-Full details, build instructions and troubleshooting: [`Dashboard_Release/README.md`](Dashboard_Release/README.md).
+Every release carries a `.sha256` file next to each archive so you can verify the
+download, and the installer checks it before running anything. No Python needs to
+be installed: the dashboard ships as a single self-contained file.
 
 ---
 
 ## Requirements
 
-- Operating System: Windows 10/11 (64-bit) or macOS 12+ / 64-bit Linux
-
-- Driver Mapsim Device For Windows 32/64 Bit
-
-- Mapsim Device (hardware, optional) — the licence does not depend on it
-
-- Licence serial from <https://shop.mapsim.shop> — one serial covers the Expert
+* MetaTrader 5, 64-bit
+* Windows 10/11 (64-bit), macOS 12+, or 64-bit Linux
+* **Allow DLL imports** on the chart — the Expert uses the bundled SQLite library
+  for its records; without it the Expert reports `DB_OFF` and says so
+* Algorithmic trading enabled for the Expert to act
+* Internet access for activation and for updates (trading itself works offline)
+* Licence serial from <https://shop.mapsim.shop> — one serial covers the Expert
   and the dashboard
-
-- MetaTrader Version: MetaTrader 5 (64-bit)
-
-- Hardware Interface: USB
+* Mapsim Device (hardware) — optional, USB
 
 ---
-## UPDATE EXPERT
 
-  This Expert Advisor is a highly customizable Forex Trading EA that provides advanced risk management, partial close features,momentum control, and visual feedback on the chart.
+## Security and privacy, stated plainly
 
-- Version V24.0.29 is the current build; `Mapsim_BOT → 9` installs the newest
-  release and `10` tells you when a newer one exists.
-
-  ## 🔹 Key Features
-  
-    - TP/SL Management
-    - Set Stop Loss (SL) and Take Profit (TP) in pips
-    - Enable or disable automatic SL/TP
-    - Risk & Volume Management
-    - Default lot/contract size
-    - Automatic calculation of allowed trade volume based on account risk
-    - Display allowed volume according to your risk settings
-    - Partial Close Management
-    - Enable/disable partial close for Step 1, Step 2, Step 3
-    - Option to use Trial SL with partial steps
-    - Configure percentage of volume for each partial step and manual partial
-    - Daily Trade Control
-    - Limit number of trades per day (MaxDailyTrades)
-    - Daily profit limit (MaxDailyProfitUSD)
-    - Optional display of trade calculations in the output
-    - Momentum Management
-    - Market momentum calculation for trade eligibility
-    - Trade allowed or blocked based on momentum value
-    - Chart Information Display
-    - Information Box and Volume Box with customizable size, position, font, and color
-    - Daily High & Low lines
-    - OB+ / OB- (Order Block) lines with adjustable style, width, and color
-    - Delivery price lines (High, Low, Open)
-    - Auto Break-Even Mode
-    - Automatic close at break-even
-    - Spread buffer for safe exit
-    - Popup Message Management
-    - Error, warning, and daily P/L popup messages
-    - Fully customizable box size, position, color, font, sound, and display duration
+* **The dashboard is read-only.** It never places, modifies or closes an order,
+  and never writes to MetaTrader 5 or to the Expert's files.
+* **Local by default.** It binds to `127.0.0.1` and asks for no password on this
+  computer. Opening it to the network is a choice you make in menu `7`, and it
+  then requires the licence-derived login on every request.
+* **No telemetry.** The dashboard and the control centre contact GitHub only, for
+  releases and version checks. Nothing about your account, your positions or your
+  machine is sent anywhere.
+* **Credentials stay put.** An SFTP password for a VPS is held in memory for the
+  session only; the licence file and the lease live in your per-user folder.
+* **The Expert is licensed per machine and per account.** A copied serial does
+  not run on a second computer, and the dashboard refuses data until the lease
+  verifies.
 
 ---
 
 ## Support
 
-- Shop, licence panel and renewals: **<https://shop.mapsim.shop>**
-- Issues and questions: **[GitHub issues](https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/issues)**
-- Telegram: [**@Tarantula_trade**](https://t.me/Tarantula_trade)
-- Email: **support@mapsimco.sbs**
+* Shop, licence panel and renewals: **<https://shop.mapsim.shop>**
+* Issues and questions: **[GitHub issues](https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/issues)**
+* Telegram: [**@Tarantula_trade**](https://t.me/Tarantula_trade)
+* Email: **support@mapsimco.sbs**
 
-## License 
+Deeper documentation: [`START_HERE.md`](START_HERE.md) (first run),
+[`Dashboard_Release/README.md`](Dashboard_Release/README.md) (the control centre,
+the dashboard, build and troubleshooting).
+
+## License
 
 MIT License: [**MIT**](https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/LICENSE)
