@@ -9,6 +9,8 @@
 # Usage:
 #   Mapsim_BOT                open the interactive menu
 #   Mapsim_BOT --bootstrap    non-interactive install (used by install.sh)
+#   Mapsim_BOT --auto-update  unattended update pass (what the hourly timer runs)
+#   Mapsim_BOT --update-now   update everything now, whatever the policy says
 #
 set -u
 
@@ -23,7 +25,7 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # on the same number never sees the fix: refresh_menu_self only replaces the file
 # when the published value is greater. The Windows menu counts on its own
 # ($MapsimMenuVersion), so the two numbers differ; each one only has to grow.
-MENU_VERSION=1.3.8
+MENU_VERSION=1.3.9
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -46,6 +48,14 @@ UPDATE_HTTP_TIMEOUT=6
 UPDATE_INSTALLED=""
 UPDATE_LATEST=""
 UPDATE_AVAILABLE=0
+# The published menu counter, captured while the self-refresh downloads the new
+# file anyway. The Versions block needs it to tell the customer that a newer
+# control center exists even in the session that does not run it yet.
+MENU_REMOTE_VERSION=""
+# The Expert's published version is asked for with the same rule as the
+# dashboard's: cached for UPDATE_CACHE_TTL so repainting the menu costs nothing,
+# and a stale cache still beats showing nothing when GitHub is unreachable.
+EA_CACHE_FILE="$CONFIG_DIR/ea-cache"
 WRAPPER="$HOME/.local/bin/mapsim-dashboard"
 LICENSE_DIR="$HOME/.mapsim"
 LICENSE_FILE="$LICENSE_DIR/dashboard.license"
@@ -2022,6 +2032,8 @@ refresh_menu_self() {
     rm -f "$tmp" 2>/dev/null || true
     return 0
   fi
+  # Published, so the Versions block can show it even when this file stays.
+  MENU_REMOTE_VERSION="$remote"
   local_v=$(menu_version_of "$dest")
   [ -z "${local_v:-}" ] && local_v=0.0.0
   if ! version_gt "$remote" "$local_v"; then
@@ -2104,25 +2116,44 @@ update_startup() {
   # Forced: acting on a cached tag is how a release published minutes ago stays
   # invisible for hours.
   update_refresh --force
-  if [ -z "${UPDATE_LATEST:-}" ] || [ "$UPDATE_AVAILABLE" -eq 0 ]; then
-    return 0
-  fi
   if [ "$policy" = "auto" ]; then
-    echo ""
-    msg_warn "automatic update: $UPDATE_INSTALLED -> $UPDATE_LATEST"
-    WANT_VERSION="dashboard-v$UPDATE_LATEST"
-    download_and_install
-    unset WANT_VERSION
-    update_refresh --force
-    if [ -t 0 ]; then
+    did=0
+    if [ -n "${UPDATE_LATEST:-}" ] && [ "$UPDATE_AVAILABLE" -eq 1 ]; then
+      echo ""
+      msg_warn "automatic update: $UPDATE_INSTALLED -> $UPDATE_LATEST"
+      WANT_VERSION="dashboard-v$UPDATE_LATEST"
+      download_and_install
+      unset WANT_VERSION
+      update_refresh --force
+      did=1
+    fi
+    # The Expert has its own release line, so it is checked even when the
+    # dashboard was already current: a build published today must reach the chart
+    # without anyone pressing anything.
+    ea_before=$(ea_installed_version)
+    ea_auto_update || true
+    ea_after=$(ea_installed_version)
+    if [ "$ea_before" != "$ea_after" ]; then
+      did=1
+      echo "the Expert was replaced - restart MetaTrader 5 and attach it again (Experts/$EA_SUBFOLDER)."
+    fi
+    if [ "$did" -eq 1 ] && [ -t 0 ]; then
       printf '%s' "press Enter to open the menu..."
       IFS= read -r _ || true
       echo ""
     fi
     return 0
   fi
-  echo ""
-  msg_warn "dashboard update available: $UPDATE_INSTALLED -> $UPDATE_LATEST (menu 4 installs it)"
+  if [ -n "${UPDATE_LATEST:-}" ] && [ "$UPDATE_AVAILABLE" -eq 1 ]; then
+    echo ""
+    msg_warn "dashboard update available: $UPDATE_INSTALLED -> $UPDATE_LATEST (menu 4 installs it)"
+  fi
+  ea_cur=$(ea_installed_version)
+  ea_latest=$(ea_latest_version --force)
+  if [ -n "${ea_latest:-}" ] && [ "$ea_latest" != "$ea_cur" ]; then
+    echo ""
+    msg_warn "Expert update available: ${ea_cur:-not installed} -> $ea_latest (menu 9 installs it)"
+  fi
 }
 
 # Append to a small log so an unattended update leaves a trace.
@@ -2145,33 +2176,37 @@ auto_update_run() {
     update_log "policy=$policy - no automatic update."
     return 0
   fi
-  if ! is_installed; then
-    update_log "dashboard is not installed - nothing to update."
-    return 0
-  fi
-  # The 6h menu cache would hide a release published since the last check.
-  rm -f "$UPDATE_CACHE_FILE"
+  # The cached tags would hide a release published since the last check.
+  rm -f "$UPDATE_CACHE_FILE" "$EA_CACHE_FILE" 2>/dev/null || true
   refresh_menu_self
-  update_refresh
-  if [ -z "${UPDATE_LATEST:-}" ]; then
-    update_log "check failed (GitHub unreachable or rate limited)."
-    return 1
+  rc=0
+  if is_installed; then
+    update_refresh
+    if [ -z "${UPDATE_LATEST:-}" ]; then
+      update_log "check failed (GitHub unreachable or rate limited)."
+      rc=1
+    elif [ "$UPDATE_AVAILABLE" -eq 1 ]; then
+      update_log "update available: $UPDATE_INSTALLED -> $UPDATE_LATEST; installing."
+      WANT_VERSION="dashboard-v$UPDATE_LATEST"
+      if download_and_install >> "$UPDATE_LOG_FILE" 2>&1; then
+        unset WANT_VERSION
+        new=$(installed_version || true)
+        update_log "installed $UPDATE_LATEST (version file: ${new:-unknown})."
+      else
+        unset WANT_VERSION
+        update_log "install of $UPDATE_LATEST failed - see the lines above."
+        rc=1
+      fi
+    else
+      update_log "up to date ($UPDATE_INSTALLED)."
+    fi
+  else
+    update_log "dashboard is not installed - nothing to update."
   fi
-  if [ "$UPDATE_AVAILABLE" -eq 0 ]; then
-    update_log "up to date ($UPDATE_INSTALLED)."
-    return 0
-  fi
-  update_log "update available: $UPDATE_INSTALLED -> $UPDATE_LATEST; installing."
-  WANT_VERSION="dashboard-v$UPDATE_LATEST"
-  if download_and_install >> "$UPDATE_LOG_FILE" 2>&1; then
-    unset WANT_VERSION
-    new=$(installed_version || true)
-    update_log "installed $UPDATE_LATEST (version file: ${new:-unknown})."
-    return 0
-  fi
-  unset WANT_VERSION
-  update_log "install of $UPDATE_LATEST failed - see the lines above."
-  return 1
+  # The Expert is updated on its own line: an unattended machine needs the new
+  # build in Experts even when the dashboard had nothing to install.
+  ea_auto_update >> "$UPDATE_LOG_FILE" 2>&1 || true
+  return $rc
 }
 
 # ---------------------------------------------------------------- update timer
@@ -2312,11 +2347,19 @@ menu_update_policy() {
     if [ -t 1 ]; then clear; fi
     cur=$(update_policy)
     echo ""
-    echo "dashboard updates"
+    echo "Mapsim updates"
     echo "  current policy: $cur"
+    echo "  applies to: the dashboard, the Expert Advisor and the menu itself"
+    if [ "$cur" = "auto" ]; then
+      if update_timer_installed; then
+        echo "  hourly background check: installed"
+      else
+        echo "  hourly background check: not installed"
+      fi
+    fi
     echo ""
     echo "  1) notify - check when the menu starts and tell me (default)"
-    echo "  2) auto   - install new releases automatically (hourly background check)"
+    echo "  2) auto   - install a new version automatically, at menu start and every hour"
     echo "  3) off    - never check for updates"
     echo "  4) check now"
     a=$(ask "choose 1-4 (0 = back)")
@@ -2840,16 +2883,23 @@ show_status() {
     echo "app       : not installed"
   fi
   ver=$(installed_version || true)
-  if [ -n "${ver:-}" ]; then
-    latest=$(latest_version || true)
-    if [ -n "${latest:-}" ] && version_gt "$latest" "$ver"; then
-      echo "version   : $ver (update $latest available - menu 4)"
-    else
-      echo "version   : $ver"
-    fi
-  else
-    echo "version   : unknown"
+  latest=$(latest_version || true)
+  # The three parts of the product answer one question, so they are printed as one
+  # block: what is installed and what GitHub publishes for each of them.
+  upd=0
+  version_row "$ver" "$latest"
+  echo "versions  : dashboard  $VR_TEXT"
+  [ "$VR_KIND" = "update" ] && upd=$((upd + 1))
+  version_row "$MENU_VERSION" "${MENU_REMOTE_VERSION:-}"
+  echo "            menu       $VR_TEXT"
+  [ "$VR_KIND" = "update" ] && upd=$((upd + 1))
+  version_row "$(ea_installed_version)" "$(ea_latest_version)"
+  echo "            expert     $VR_TEXT"
+  [ "$VR_KIND" = "update" ] && upd=$((upd + 1))
+  if [ "$upd" -gt 0 ]; then
+    echo "            $upd part(s) can be updated - open the menu and press U"
   fi
+  echo "policy    : $(update_policy) (hourly timer: $(if update_timer_installed; then echo installed; else echo 'not installed'; fi))"
   pid=$(dashboard_pid)
   if [ -n "$pid" ]; then
     echo "dashboard : RUNNING (pid $pid)"
@@ -2926,19 +2976,47 @@ wants_back() {
 # ---------------------------------------------------------------- expert advisor
 
 EA_STATE="$CONFIG_DIR/ea-state.env"
+# The Expert lives in a folder of its own under Experts, so it cannot be
+# confused with anything else in that flat directory and its own include files
+# stay together. The Windows menu uses the identical name.
+EA_SUBFOLDER="Mapsim_Assistance_Bot"
 
+# Newest published Expert tag. --force skips the cache, because an explicit
+# check must see today's release; without it the cached answer is used, since
+# the menu now prints this line on every repaint.
 ea_latest_version() {
-  tags=$(curl -fsSL "https://api.github.com/repos/$REPO/tags?per_page=100" 2>/dev/null \
+  force=0
+  [ "${1:-}" = "--force" ] && force=1
+  now=$(date +%s 2>/dev/null || echo 0)
+  if [ "$force" -eq 0 ] && [ -f "$EA_CACHE_FILE" ]; then
+    ts=$(cut -d' ' -f1 "$EA_CACHE_FILE" 2>/dev/null || true)
+    tag=$(cut -d' ' -f2 "$EA_CACHE_FILE" 2>/dev/null || true)
+    case "${ts:-}" in ''|*[!0-9]*) ts=0 ;; esac
+    age=$((now - ts))
+    if [ -n "${tag:-}" ] && [ "$ts" -gt 0 ] && [ "$age" -ge 0 ] && [ "$age" -lt "$UPDATE_CACHE_TTL" ]; then
+      printf '%s\n' "$tag"
+      return 0
+    fi
+  fi
+  tags=$(curl -fsSL --max-time "$UPDATE_HTTP_TIMEOUT" "https://api.github.com/repos/$REPO/tags?per_page=100" 2>/dev/null \
     | grep -o '"name": *"v[0-9][^"]*"' | sed 's/.*"name": *"\([^"]*\)"/\1/') || true
   # v213.x is the old publishing series (the V_213 builds). It is numerically
   # larger than the current v24.x line, so it would hide every newer Expert.
   tags=$(printf '%s\n' "$tags" | grep -E '^v[0-9]+(\.[0-9]+){1,3}$' \
     | awk -F. 'substr($1, 2) + 0 < 100') || true
   if [ -z "$tags" ]; then
-    echo ""
+    # The network failed: a stale tag is still a better answer than none.
+    if [ -f "$EA_CACHE_FILE" ]; then
+      cut -d' ' -f2 "$EA_CACHE_FILE" 2>/dev/null || true
+    else
+      echo ""
+    fi
     return
   fi
-  printf '%s\n' "$tags" | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | sed 's/^/v/'
+  ea_cached_latest=$(printf '%s\n' "$tags" | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | sed 's/^/v/')
+  mkdir -p "$CONFIG_DIR" 2>/dev/null || true
+  printf '%s %s\n' "$now" "$ea_cached_latest" > "$EA_CACHE_FILE" 2>/dev/null || true
+  printf '%s\n' "$ea_cached_latest"
 }
 
 ea_installed_version() {
@@ -3002,14 +3080,25 @@ ea_pick_expert() {
   echo "$picked"
 }
 
+# ea_install <version> [--auto]
+# --auto is the unattended path used by the update pass: it never asks anything,
+# because no user is there to answer, and it installs into every terminal found
+# on this machine so an open chart can be re-attached to the new build.
 ea_install() {
   if ! command -v unzip >/dev/null 2>&1; then
     echo "error: 'unzip' is required but was not found." >&2
     return 1
   fi
-  version="${1:-}"
+  ea_auto=0
+  version=""
+  for ea_arg in "$@"; do
+    case "$ea_arg" in
+      --auto) ea_auto=1 ;;
+      *) [ -z "$version" ] && version="$ea_arg" ;;
+    esac
+  done
   if [ -z "$version" ]; then
-    version=$(ea_latest_version)
+    version=$(ea_latest_version --force)
   fi
   if [ -z "$version" ]; then
     echo "error: could not determine the latest Expert version - check your internet connection." >&2
@@ -3040,7 +3129,11 @@ ea_install() {
   done
   IFS=$old_ifs
   total=$((n - 1))
-  if [ "$total" -gt 1 ]; then
+  if [ "$ea_auto" -eq 1 ]; then
+    # The unattended pass installs everywhere: a terminal that is not updated
+    # keeps running the old Expert, which is exactly what an update must avoid.
+    sel="a"
+  elif [ "$total" -gt 1 ]; then
     while true; do
       sel=$(ask_default "1" "choose 1-$total (or 'a' for all, 0 = back)")
       if wants_back "$sel"; then
@@ -3099,15 +3192,19 @@ ea_install() {
       continue
     fi
     n=$((n + 1))
-    f="$d/Experts/$(basename "$ex5")"
-    if [ -f "$f" ]; then
+    f="$d/Experts/$EA_SUBFOLDER/$(basename "$ex5")"
+    g="$d/Experts/$(basename "$ex5")"
+    if [ -f "$f" ] || [ -f "$g" ]; then
       [ -z "$replacing" ] && echo "this replaces an Expert that is already installed ($(basename "$ex5")):"
-      echo "  $f"
+      [ -f "$f" ] && echo "  $f"
+      [ -f "$g" ] && echo "  $g"
       replacing=1
     fi
   done
   IFS=$old_ifs
-  if [ -n "$replacing" ]; then
+  if [ -n "$replacing" ] && [ "$ea_auto" -eq 1 ]; then
+    echo "automatic update: replacing the installed Expert without asking."
+  elif [ -n "$replacing" ]; then
     a=$(ask_default "n" "replace it? (y/n, 0 = back)")
     if wants_back "$a"; then
       rm -rf "$tmp"
@@ -3134,8 +3231,8 @@ ea_install() {
       continue
     fi
     n=$((n + 1))
-    mkdir -p "$d/Experts" "$d/Libraries" "$d/Include" "$d/Files/Mapsim_Assistance_Bot/Sounds"
-    cp -f "$ex5" "$d/Experts/"
+    mkdir -p "$d/Experts/$EA_SUBFOLDER" "$d/Libraries" "$d/Include" "$d/Files/Mapsim_Assistance_Bot/Sounds"
+    cp -f "$ex5" "$d/Experts/$EA_SUBFOLDER/"
     [ -f "$pkg/Libraries/sqlite3.dll" ] && cp -f "$pkg/Libraries/sqlite3.dll" "$d/Libraries/"
     if [ -n "$include_zip" ]; then
       unzip -o -q "$include_zip" -d "$d/Include/"
@@ -3143,6 +3240,16 @@ ea_install() {
     if [ -d "$pkg/Sounds/Mapsim_Assistance_Bot/Sounds" ]; then
       cp -f "$pkg/Sounds/Mapsim_Assistance_Bot/Sounds/"*.wav "$d/Files/Mapsim_Assistance_Bot/Sounds/" 2>/dev/null || true
     fi
+    # Once the published version sits in its own folder, the old flat copy has no
+    # purpose left and two copies of one Expert is how a chart ends up running
+    # the wrong one, so the leftover is removed instead of being kept.
+    for old in "$d/Experts"/Mapsim_Assistance_Bot*.ex5; do
+      [ -f "$old" ] || continue
+      rm -f "$old" 2>/dev/null || true
+      if [ ! -f "$old" ]; then
+        echo "old flat copy removed: $old"
+      fi
+    done
     installed_to="$installed_to $d"
   done
   IFS=$old_ifs
@@ -3153,20 +3260,25 @@ ea_install() {
   {
     echo "EA_VERSION=$version"
     echo "EA_FILE=$(basename "$ex5")"
+    echo "EA_SUBFOLDER=$EA_SUBFOLDER"
     echo "EA_MQL5=$installed_to"
     echo "EA_UPDATED=$(date +%F)"
   } > "$EA_STATE"
+  # The published version just changed on this machine's record: drop the cache so
+  # the next look reports the truth instead of the tag seen an hour ago.
+  rm -f "$EA_CACHE_FILE" 2>/dev/null || true
   echo "installed: $(basename "$ex5") ($version) ->$installed_to"
+  echo "the Expert is now in its own folder: Experts/$EA_SUBFOLDER"
   echo "next steps in MetaTrader 5:"
   echo "  1) restart MetaTrader 5"
   echo "  2) allow DLL imports in the EA options"
-  echo "  3) attach the Mapsim Assistance Bot Expert to your chart"
+  echo "  3) attach the Mapsim Assistance Bot Expert to your chart (Navigator - Experts - $EA_SUBFOLDER)"
   echo "  4) activate your serial in the License menu (item 4)"
   echo "  5) the same serial opens the dashboard (main menu - 2)"
 }
 
 menu_ea_install() {
-  latest=$(ea_latest_version)
+  latest=$(ea_latest_version --force)
   if [ -z "$latest" ]; then
     echo "error: could not reach GitHub to find the latest Expert version." >&2
     return
@@ -3185,7 +3297,7 @@ menu_ea_install() {
 
 menu_ea_status() {
   cur=$(ea_installed_version)
-  latest=$(ea_latest_version)
+  latest=$(ea_latest_version --force)
   if [ -z "$cur" ]; then
     echo "Expert Advisor: not installed through $MENU_CMD"
   else
@@ -3211,6 +3323,113 @@ menu_ea_status() {
   fi
 }
 
+# Unattended Expert pass: the published build replaces the installed one without
+# asking anything. A new release in the repository has to end up on the chart on
+# its own, so this is called from the menu start (policy auto) and from the
+# hourly background check, exactly like the dashboard update.
+ea_auto_update() {
+  latest=$(ea_latest_version --force)
+  if [ -z "$latest" ]; then
+    update_log "expert check failed (GitHub unreachable or rate limited)."
+    return 1
+  fi
+  cur=$(ea_installed_version)
+  if [ -n "$cur" ] && [ "$cur" = "$latest" ]; then
+    return 0
+  fi
+  if [ -z "$(ea_find_mql5)" ]; then
+    update_log "no MetaTrader 5 folder found - the Expert was not updated."
+    return 1
+  fi
+  echo "automatic Expert update: ${cur:-none} -> $latest"
+  update_log "expert update available: ${cur:-none} -> $latest; installing."
+  if ! ea_install "$latest" --auto; then
+    update_log "expert install of $latest failed."
+    return 1
+  fi
+  if [ "$(ea_installed_version)" = "$latest" ]; then
+    update_log "expert installed $latest."
+  else
+    update_log "expert is still $(ea_installed_version) - the install of $latest did not finish."
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------- versions block
+
+# version_row <installed> <latest>  ->  sets VR_TEXT (installed -> published) and
+# VR_KIND (ok / update / unknown). A leading 'v' is ignored so the Expert's
+# v24.x tags and the dashboard's plain numbers are compared the same way.
+version_row() {
+  inst=${1:-}
+  lat=${2:-}
+  [ -z "$inst" ] && inst="not installed"
+  if [ -z "$lat" ]; then
+    VR_TEXT="$inst"
+    VR_KIND="unknown"
+    return 0
+  fi
+  if [ "$inst" = "not installed" ]; then
+    VR_TEXT="$inst -> $lat"
+    VR_KIND="update"
+    return 0
+  fi
+  VR_TEXT="$inst -> $lat"
+  if version_gt "${lat#v}" "${inst#v}"; then
+    VR_KIND="update"
+  else
+    VR_KIND="ok"
+  fi
+  return 0
+}
+
+version_color() {
+  case "$1" in
+    update) printf '%s' "$YELLOW" ;;
+    unknown) printf '%s' "$CYAN" ;;
+    *) printf '%s' "$GREEN" ;;
+  esac
+}
+
+# One press for every part of the product: the menu replaces itself, the
+# dashboard installs the published release and the Expert is refreshed. The same
+# work the hourly timer does, only started by hand and shown on screen.
+update_all_now() {
+  echo ""
+  echo "the update pass is running, please wait ..."
+  refresh_menu_self
+  rm -f "$UPDATE_CACHE_FILE" "$EA_CACHE_FILE" 2>/dev/null || true
+  update_refresh --force
+  changed=0
+  if [ -n "${MENU_REMOTE_VERSION:-}" ] && version_gt "$MENU_REMOTE_VERSION" "$MENU_VERSION"; then
+    changed=1
+  fi
+  if [ -z "${UPDATE_LATEST:-}" ]; then
+    msg_problem "could not reach GitHub - the versions above may be old."
+  elif [ "$UPDATE_AVAILABLE" -eq 1 ]; then
+    msg_warn "automatic update: $UPDATE_INSTALLED -> $UPDATE_LATEST"
+    WANT_VERSION="dashboard-v$UPDATE_LATEST"
+    if download_and_install; then changed=1; fi
+    unset WANT_VERSION
+  else
+    msg_ok "dashboard is up to date (${UPDATE_INSTALLED:-not installed})."
+  fi
+  ea_before=$(ea_installed_version)
+  ea_auto_update || true
+  ea_after=$(ea_installed_version)
+  if [ "$ea_before" != "$ea_after" ]; then
+    changed=1
+    echo "the Expert was replaced - restart MetaTrader 5 and attach it again (Experts/$EA_SUBFOLDER)."
+  fi
+  echo ""
+  if [ "$changed" -eq 1 ]; then
+    msg_ok "new versions installed - reopen the dashboard to use them."
+  else
+    msg_info "nothing new on GitHub - everything is up to date."
+  fi
+  update_log "update requested from the menu (dashboard $(installed_version || true), expert ${ea_after:-none})."
+}
+
 # ---------------------------------------------------------------- uninstall
 
 uninstall_everything() {
@@ -3218,6 +3437,9 @@ uninstall_everything() {
   # A removed dashboard must not leave a licence agent and its hourly refresh
   # behind.
   agent_remove_install
+  # The update timer runs this file every hour; without removing it here an
+  # uninstall would leave a scheduled job pointing at a deleted script.
+  update_timer_remove
   remove_command_link
   stop_dashboard --force >/dev/null 2>&1 || true
   case "$OS" in
@@ -3717,27 +3939,6 @@ menu_main() {
       app_plain="not installed"
       app="${RED}$app_plain${NC}"
     fi
-    ea=$(ea_installed_version)
-    if [ -n "$ea" ]; then
-      ea_plain="$ea"
-      ea="${GREEN}$ea${NC}"
-    else
-      ea_plain="not installed"
-      ea="${YELLOW}$ea_plain${NC}"
-    fi
-    ver=$(installed_version || true)
-    if [ -n "${ver:-}" ]; then
-      if [ "${UPDATE_AVAILABLE:-0}" -eq 1 ] && [ -n "${UPDATE_LATEST:-}" ]; then
-        ver_plain="$ver  (update $UPDATE_LATEST available - menu 4)"
-        ver_col="${YELLOW}$ver_plain${NC}"
-      else
-        ver_plain="$ver"
-        ver_col="${GREEN}$ver_plain${NC}"
-      fi
-    else
-      ver_plain="unknown"
-      ver_col="${YELLOW}$ver_plain${NC}"
-    fi
     bind=$(current_bind)
     port=$(current_port)
     if [ "$bind" = "0.0.0.0" ]; then
@@ -3802,15 +4003,47 @@ menu_main() {
     ui_top
     ui_row "Dashboard" "$st_plain" "$st"
     ui_row "App" "$app_plain" "$app"
-    ui_row "Version" "$ver_plain" "$ver_col"
     ui_row "Service" "$svc_plain" "$svc_col"
-    ui_row "Expert" "$ea_plain" "$ea"
     ui_row "Dashboard login" "$lic_plain" "$lic_col"
     ui_row "Expert lic" "$agent_plain" "$agent_col"
     ui_row "Access" "$acc" "${CYAN}$acc${NC}"
     ui_row "URL" "$(access_url)"
     ui_row "Snapshot" "$snap_plain" "$snap_col"
     ui_row "Disk" "$disk" "${disk_col}$disk${NC}"
+    # ---------------------------------------------------------------- versions
+    # The three parts of the product are shown together, with the version that is
+    # installed next to the one GitHub publishes, so "am I current?" is answered by
+    # one look instead of by three different menus.
+    ui_sep
+    ui_head "Versions & updates"
+    dash_latest="${UPDATE_LATEST:-}"
+    [ -z "$dash_latest" ] && dash_latest=$(latest_version || true)
+    version_row "$(installed_version || true)" "$dash_latest"
+    ui_row "Dashboard version" "$VR_TEXT" "$(version_color "$VR_KIND")$VR_TEXT${NC}"
+    d_kind="$VR_KIND"
+    version_row "$MENU_VERSION" "${MENU_REMOTE_VERSION:-}"
+    ui_row "Menu version" "$VR_TEXT" "$(version_color "$VR_KIND")$VR_TEXT${NC}"
+    m_kind="$VR_KIND"
+    version_row "$(ea_installed_version)" "$(ea_latest_version)"
+    ui_row "Expert version" "$VR_TEXT" "$(version_color "$VR_KIND")$VR_TEXT${NC}"
+    e_kind="$VR_KIND"
+    pol=$(update_policy)
+    ui_row "Policy" "$pol" "${CYAN}$pol${NC}"
+    upd=0
+    for k in $d_kind $m_kind $e_kind; do
+      [ "$k" = "update" ] && upd=$((upd + 1))
+    done
+    if [ "$upd" -gt 0 ]; then
+      if [ "$upd" -eq 1 ]; then
+        upd_text="1 part can be updated - press U"
+      else
+        upd_text="$upd parts can be updated - press U"
+      fi
+      ui_row "Update" "$upd_text" "${YELLOW}$upd_text${NC}"
+    else
+      upd_text="everything is up to date"
+      ui_row "Update" "$upd_text" "${GREEN}$upd_text${NC}"
+    fi
     ui_sep
     ui_item "1" "Status"
     ui_item "2" "Start dashboard"
@@ -3826,6 +4059,7 @@ menu_main() {
     ui_item "12" "Snapshot file / data source"
     ui_item "13" "License (one serial: Expert + dashboard)"
     ui_item "14" "Update policy (notify / auto / off)"
+    ui_item "U" "Update everything now (menu + dashboard + Expert)"
     ui_item "15" "Exit"
     ui_bottom
     printf '%s\n' "${CYAN}tip: type 0 inside any option to return to this menu.${NC}"
@@ -3850,8 +4084,9 @@ menu_main() {
       12) menu_snapshot ;;
       13) menu_license ;;
       14) menu_update_policy ;;
+      U|u) update_all_now ;;
       15) echo "bye."; exit 0 ;;
-      *) msg_warn "please choose 1-15." ;;
+      *) msg_warn "please choose 1-15 or U." ;;
     esac
     printf '%s' "${CYAN}Press Enter to continue...${NC}"
     IFS= read -r _ || { echo ""; exit 0; }
@@ -3950,12 +4185,18 @@ case "${1:-}" in
   --auto-update)
     auto_update_run
     ;;
+  # The dashboard's update button lands here. It is the same work the menu's U key
+  # does - pressed by a person who asked for it - so it ignores the stored policy:
+  # 'notify' must not talk back to someone who just clicked Update.
+  --update-now)
+    update_all_now
+    ;;
   ""|-i|--menu)
     trim_logs
     menu_main
     ;;
   *)
-    echo "usage: $MENU_CMD [--bootstrap ...] [--status] [--stop] [--auto-update]" >&2
+    echo "usage: $MENU_CMD [--bootstrap ...] [--status] [--stop] [--auto-update] [--update-now]" >&2
     exit 2
     ;;
 esac

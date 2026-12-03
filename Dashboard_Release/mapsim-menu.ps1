@@ -7,6 +7,8 @@
 # Usage:
 #   Mapsim_BOT                  open the interactive menu
 #   Mapsim_BOT -Status          one-line status
+#   Mapsim_BOT -AutoUpdate      unattended update pass (what the hourly task runs)
+#   Mapsim_BOT -UpdateNow       update everything now, whatever the policy says
 #   .\mapsim-menu.ps1 -Bootstrap [-Public] [-Service] [-NoLaunch] [-Version X]
 param(
   [switch]$Bootstrap,
@@ -18,6 +20,8 @@ param(
   [switch]$RemoveService,
   [switch]$Uninstall,
   [switch]$Console,
+  [switch]$AutoUpdate,
+  [switch]$UpdateNow,
   [string]$Version
 )
 
@@ -26,7 +30,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # Bumped whenever this file changes in a way an installed copy must receive: at
 # start the menu compares this number with the copy published on main and
 # replaces its own installed file when that one is newer (Update-MenuSelf).
-$MapsimMenuVersion = '1.5.3'
+$MapsimMenuVersion = '1.5.4'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -68,6 +72,10 @@ $LogFile = Join-Path $ConfigDir 'dashboard.log'
 $LogMaxBytes = 262144
 $LogKeepLines = 200
 $TaskName = 'MapsimDashboard'
+# policy=auto on Windows needs the same background heartbeat the macOS/Linux
+# timer has: the hourly task below runs this same file with -AutoUpdate, so a
+# release published while nobody opened the menu is still installed.
+$UpdateTaskName = 'MapsimDashboardUpdate'
 $LicenseDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.mapsim'
 # 1.5.0: one licence, no second credential. The dashboard verifies the Agent's
 # lease backstage on every request; on this computer nothing is ever asked.
@@ -98,6 +106,8 @@ $script:AgentOutput = ''
 $VersionFile = Join-Path $ConfigDir 'dashboard.version'
 $UpdatePolicyFile = Join-Path $ConfigDir 'update-policy'
 $UpdateCacheFile = Join-Path $ConfigDir 'update-cache.json'
+$UpdateLogFile = Join-Path $ConfigDir 'update.log'
+$EaCacheFile = Join-Path $ConfigDir 'ea-cache.json'
 
 # ---------------------------------------------------------------- language (presentation only)
 # Menu text is translated at the output layer: the Write-Host replacement below,
@@ -179,6 +189,32 @@ $script:FaText = @{
   # The L item names the language it switches TO, never the one on screen, so
   # it reads "Language: FA" in English and "زبان: EN" in Persian.
   'Language: FA'                      = 'زبان: EN'
+
+  # --- versions & updates (1.5.4) ----------------------------------------
+  # One block answers one question: which version of each of the three parts is
+  # on this machine and is a newer one published. The labels Version, Menu and
+  # Expert already exist; these are the lines that were still untranslated.
+  'Versions & updates'                = 'نسخه‌ها و بروزرسانی'
+  'Policy'                            = 'روش بروزرسانی'
+  'Update'                            = 'بروزرسانی'
+  'up to date'                        = 'به‌روز'
+  'Update everything now'             = 'بروزرسانی همه (منو + داشبورد + اکسپرت)'
+  'please choose 1-14, U or L.'       = 'یک شماره از ۱ تا ۱۴ یا U یا L را وارد کنید.'
+  'nothing new on GitHub - everything is up to date.' = 'چیز جدیدی در گیت‌هاب نیست — همه چیز به‌روز است.'
+  'Dashboard version'                 = 'نسخهٔ داشبورد'
+  'Menu version'                      = 'نسخهٔ منو'
+  'Expert version'                    = 'نسخهٔ اکسپرت'
+  'everything is up to date'          = 'همه چیز به‌روز است'
+  'the update pass is running, please wait ...' = 'بروزرسانی در حال اجراست، لطفاً صبر کنید ...'
+  'new versions installed - reopen the dashboard to use them.' = 'نسخه‌های جدید نصب شدند — برای استفاده، داشبورد را دوباره اجرا کنید.'
+  'hourly update task installed (checks GitHub every hour).' = 'زمان‌بند بروزرسانی ساعتی نصب شد (هر ساعت گیت‌هاب را بررسی می‌کند).'
+  'hourly update task removed.'       = 'زمان‌بند بروزرسانی ساعتی حذف شد.'
+  'GitHub could not be checked - the versions above may be old.' = 'گیت‌هاب بررسی نشد — نسخه‌های بالا ممکن است قدیمی باشند.'
+  'Mapsim updates'                    = 'بروزرسانی‌های Mapsim'
+  'applies to: the dashboard, the Expert Advisor and the menu itself' = 'شمول: داشبورد، اکسپرت ادوایزر و خودِ منو'
+  'hourly background check: installed' = 'بررسی پس‌زمینهٔ ساعتی: نصب است'
+  'hourly background check: not installed' = 'بررسی پس‌زمینهٔ ساعتی: نصب نیست'
+  '2) auto   - install a new version automatically, at menu start and every hour' = '۲) خودکار — نسخهٔ جدید را خودکار نصب کن، هم در شروع منو و هم هر ساعت'
 
   # --- prompts ------------------------------------------------------------
   'Enter Number Of List'              = 'شماره گزینه را وارد کنید'
@@ -536,6 +572,11 @@ $script:FaRules = @(
   @{ p = '^update available: (.+) -> (.+) \(menu 4 installs it\)$'; r = 'بروزرسانی موجود است: {0} ← {1} (گزینه ۴ نصب می‌کند)' }
   @{ p = '^dashboard update available: (.+) -> (.+) \(menu 4 installs it\)$'; r = 'بروزرسانی داشبورد موجود است: {0} ← {1} (گزینه ۴ نصب می‌کند)' }
   @{ p = '^automatic update: (.+) -> (.+)$'; r = 'بروزرسانی خودکار: {0} ← {1}' }
+  @{ p = '^Expert update available: (.+) -> (.+) \(menu 9 installs it\)$'; r = 'بروزرسانی اکسپرت موجود است: {0} ← {1} (گزینه ۹ نصب می‌کند)' }
+  @{ p = '^automatic Expert update: (.+) -> (.+)$'; r = 'بروزرسانی خودکار اکسپرت: {0} ← {1}' }
+  @{ p = '^(\d+) parts? can be updated - press U$'; r = '{0} بخش آمادهٔ بروزرسانی است — U را بزنید' }
+  @{ p = '^old flat copy removed: (.+)$'; r = 'نسخه قدیمیِ هم‌نام در پوشه Experts حذف شد: {0}' }
+  @{ p = '^the Expert is now in its own folder: (.+)$'; r = 'اکسپرت از این پس در پوشه خودش است: {0}' }
   @{ p = '^version (\d[\d.]*) is already installed - reinstall\? \(y/n\)$'; r = 'نسخه {0} از قبل نصب است — دوباره نصب شود؟ (y/N)' }
   @{ p = '^latest Expert version: (.+)$'; r = 'آخرین نسخه اکسپرت: {0}' }
   @{ p = '^downloading Expert (.+) \.\.\.$'; r = 'در حال دانلود اکسپرت {0} ...' }
@@ -1979,18 +2020,23 @@ function Show-Status {
   Write-Host "system    : Windows x64"
   if (Test-Installed) { Write-Host "app       : installed ($AppDir)" } else { Write-Host 'app       : not installed' }
   $ver = Get-InstalledVersion
-  if ($ver) {
-    $latestTag = Get-LatestDashboardTag
-    $latestPlain = ''
-    if ($latestTag) { $latestPlain = $latestTag -replace '^dashboard-v', '' }
-    if ($latestPlain -and (Test-NewerDashboardVersion $latestPlain $ver)) {
-      Write-Host "version   : $ver (update $latestPlain available - menu 4)"
-    } else {
-      Write-Host "version   : $ver"
-    }
-  } else {
-    Write-Host 'version   : unknown'
+  # One block for the three parts of the product: installed -> published, plus the
+  # policy that decides who installs it. A customer reading -Status (or the
+  # dashboard's own system page) used to get the dashboard version alone.
+  if (-not $ver) { $ver = 'not installed' }
+  $latestTag = Get-LatestDashboardTag
+  $latestPlain = ''
+  if ($latestTag) { $latestPlain = $latestTag -replace '^dashboard-v', '' }
+  $rDash = Get-VersionRow $ver $latestPlain
+  $rMenu = Get-VersionRow $MapsimMenuVersion $script:MenuRemoteVersion
+  $rEa = Get-VersionRow (Get-EaInstalledVersion) (Get-EaLatestVersion)
+  Write-Host "versions  : dashboard  $($rDash.text)"
+  Write-Host "            menu       $($rMenu.text)"
+  Write-Host "            expert     $($rEa.text)"
+  if ($rDash.kind -eq 'update' -or $rMenu.kind -eq 'update' -or $rEa.kind -eq 'update') {
+    Write-Host "            update available - open the menu and press U"
   }
+  Write-Host "policy    : $(Get-UpdatePolicy) (hourly task: $(if (Test-UpdateTaskInstalled) { 'installed' } else { 'not installed' }))"
   $id = Get-DashboardPid
   if ($id) { Write-Host "dashboard : RUNNING (pid $id)" } else { Write-Host 'dashboard : stopped' }
   $port = Get-CurrentPort
@@ -2123,6 +2169,124 @@ function Set-UpdatePolicy([string]$Policy) {
   Set-Content -Path $UpdatePolicyFile -Value $Policy -Encoding ASCII
 }
 
+# An unattended pass has to leave a trace or a customer can never say what it did.
+# The file is kept small the same way the dashboard log is.
+function Write-UpdateLog([string]$Text) {
+  try {
+    New-Item -ItemType Directory -Force $ConfigDir | Out-Null
+    Add-Content -Path $UpdateLogFile -Value ('{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Text) -Encoding ASCII
+    $item = Get-Item $UpdateLogFile -ErrorAction SilentlyContinue
+    if ($item -and $item.Length -gt 65536) {
+      Get-Content $UpdateLogFile -Tail 200 | Set-Content $UpdateLogFile -Encoding ASCII
+    }
+  } catch { }
+}
+
+# ---------------------------------------------------------------- hourly update task
+# macOS and Linux already had an hourly timer. Windows had nothing between menu
+# starts, so "auto" only ever meant "when I happen to open the menu". This task
+# runs the same file with -AutoUpdate once an hour and never shows a window.
+function Test-UpdateTaskInstalled {
+  return [bool](Get-ScheduledTask -TaskName $UpdateTaskName -ErrorAction SilentlyContinue)
+}
+
+function Install-UpdateTask {
+  # Only an installed control centre can be scheduled: a menu started from a
+  # downloaded copy has no stable path to run later.
+  if (-not (Test-Path $MenuPath)) { return $false }
+  $target = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -AutoUpdate' -f $MenuPath
+  $null = & schtasks.exe /Create /SC HOURLY /TN $UpdateTaskName /TR $target /F 2>&1
+  if ($LASTEXITCODE -ne 0) { return $false }
+  # schtasks writes the two battery flags as true, which is the documented reason
+  # a task never runs on a laptop; the existing helper clears them for any task.
+  $null = Clear-AgentTaskBatteryFlags $UpdateTaskName
+  return $true
+}
+
+function Remove-UpdateTask {
+  $null = & schtasks.exe /Query /TN $UpdateTaskName 2>&1
+  if ($LASTEXITCODE -eq 0) { & schtasks.exe /Delete /TN $UpdateTaskName /F | Out-Null }
+}
+
+# Called on every menu start and after every policy change: auto keeps the task,
+# anything else removes it, so the background behaviour always matches the choice
+# printed in the Versions block.
+function Sync-UpdateTask([switch]$Quiet) {
+  if ((Get-UpdatePolicy) -ne 'auto') {
+    if (Test-UpdateTaskInstalled) {
+      Remove-UpdateTask
+      if (-not $Quiet) { Write-Host 'hourly update task removed.' }
+    }
+    return
+  }
+  if (Test-UpdateTaskInstalled) { return }
+  if (Install-UpdateTask) {
+    if (-not $Quiet) { Write-Host 'hourly update task installed (checks GitHub every hour).' }
+    Write-UpdateLog "hourly update task installed: $MenuPath -AutoUpdate"
+  } else {
+    Write-UpdateLog 'the hourly update task could not be created - automatic updates run only when the menu starts.'
+    if (-not $Quiet) { Write-MapsimError 'the hourly update task could not be created - automatic updates run only when the menu starts.' 'WARN' }
+  }
+}
+
+# The whole unattended pass: the same three things the menu does at start when
+# the policy is auto, except that nothing here ever waits for a person.
+function Invoke-AutoUpdatePass {
+  $policy = Get-UpdatePolicy
+  if ($policy -ne 'auto') {
+    Write-UpdateLog "policy=$policy - no automatic update."
+    return
+  }
+  # The 15 minute caches would hide a release published since the last check.
+  Remove-Item $UpdateCacheFile -Force -ErrorAction SilentlyContinue
+  Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
+  Update-MenuSelf
+  if (Test-Installed) {
+    Update-Refresh
+    if (-not $script:UpdateLatest) {
+      Write-UpdateLog 'dashboard check failed (GitHub unreachable or rate limited).'
+    } elseif ($script:UpdateAvailable) {
+      Write-UpdateLog "dashboard update available: $($script:UpdateInstalled) -> $($script:UpdateLatest); installing."
+      $previousVersion = $Version
+      $script:Version = "dashboard-v$($script:UpdateLatest)"
+      try { Install-Dashboard } catch { Write-UpdateLog "dashboard install failed: $($_.Exception.Message)" }
+      $script:Version = $previousVersion
+      Write-UpdateLog "dashboard now $(Get-InstalledVersion)."
+    } else {
+      Write-UpdateLog "dashboard is up to date ($($script:UpdateInstalled))."
+    }
+  } else {
+    Write-UpdateLog 'dashboard is not installed - nothing to update.'
+  }
+  Invoke-EaAutoUpdate
+}
+
+# One press for everything that can be updated: the menu replaces itself, the
+# dashboard and the Expert install from their newest published tags.
+function Update-EverythingNow {
+  Write-Host 'the update pass is running, please wait ...'
+  Update-MenuSelf
+  Remove-Item $UpdateCacheFile -Force -ErrorAction SilentlyContinue
+  Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
+  Update-Refresh -Force
+  if (-not $script:UpdateLatest) {
+    Write-MapsimError 'GitHub could not be checked - the versions above may be old.' 'WARN'
+  } elseif ($script:UpdateAvailable) {
+    Write-Host "automatic update: $($script:UpdateInstalled) -> $($script:UpdateLatest)" -ForegroundColor Yellow
+    $previousVersion = $Version
+    $script:Version = "dashboard-v$($script:UpdateLatest)"
+    try { Install-Dashboard } catch { Write-MapsimError "update failed: $($_.Exception.Message)" }
+    $script:Version = $previousVersion
+  } else {
+    Write-Host "dashboard is up to date ($($script:UpdateInstalled))." -ForegroundColor Green
+  }
+  Invoke-EaAutoUpdate
+  Update-Refresh -Force
+  Sync-UpdateTask
+  Write-Host 'new versions installed - reopen the dashboard to use them.'
+  Write-UpdateLog "update requested from the menu (dashboard $(Get-InstalledVersion), expert $(Get-EaInstalledVersion))."
+}
+
 function Update-Refresh([switch]$Force) {
   $script:UpdateInstalled = Get-InstalledVersion
   $latestTag = Get-LatestDashboardTag -Force:$Force
@@ -2166,6 +2330,9 @@ function Update-MenuSelf {
     if (-not $text) { return }
     if ($text -notmatch '(?m)^\$MapsimMenuVersion = ''([0-9][0-9.]*)''') { return }
     $remote = $Matches[1]
+    # Published so the Versions block can tell the customer that a newer control
+    # centre exists even in the session that has not started using it yet.
+    $script:MenuRemoteVersion = $remote
     if (-not (Test-NewerDashboardVersion $remote $MapsimMenuVersion)) { return }
     if ($text -notmatch 'function Show-Menu') { return }
     Move-Item -Force $tmp $MenuPath
@@ -2176,12 +2343,16 @@ function Update-MenuSelf {
 function Invoke-StartupUpdateCheck {
   Update-MenuSelf
   $policy = Get-UpdatePolicy
+  # auto also means background: the hourly task is created here, so a machine on
+  # which the menu is opened once still receives every release after it.
+  Sync-UpdateTask -Quiet
   if ($policy -eq 'off') { return }
   # Forced: acting on a cached tag is how a release published minutes ago stays
   # invisible for hours, which is exactly the "auto update does nothing" bug.
   Update-Refresh -Force
-  if (-not $script:UpdateAvailable) { return }
-  if ($policy -eq 'auto') {
+  $dashUp = [bool]$script:UpdateAvailable
+  $didInstall = $false
+  if ($dashUp -and $policy -eq 'auto') {
     Write-Host ''
     Write-Host "automatic update: $($script:UpdateInstalled) -> $($script:UpdateLatest)" -ForegroundColor Yellow
     $previousVersion = $Version
@@ -2189,11 +2360,27 @@ function Invoke-StartupUpdateCheck {
     try { Install-Dashboard } catch { Write-MapsimError "automatic update failed: $($_.Exception.Message)" }
     $script:Version = $previousVersion
     Update-Refresh -Force
-    $null = Read-Host 'Press Enter to open the menu'
+    $didInstall = $true
+  }
+  if ($policy -eq 'auto') {
+    # The Expert has its own release channel on the same repository: a build
+    # published today must reach the chart without anyone pressing anything.
+    $eaBefore = Get-EaInstalledVersion
+    Invoke-EaAutoUpdate
+    if ((Get-EaInstalledVersion) -ne $eaBefore) { $didInstall = $true }
+    if ($didInstall) { $null = Read-Host 'Press Enter to open the menu' }
     return
   }
-  Write-Host ''
-  Write-Host "dashboard update available: $($script:UpdateInstalled) -> $($script:UpdateLatest) (menu 4 installs it)" -ForegroundColor Yellow
+  if ($dashUp) {
+    Write-Host ''
+    Write-Host "dashboard update available: $($script:UpdateInstalled) -> $($script:UpdateLatest) (menu 4 installs it)" -ForegroundColor Yellow
+  }
+  $eaLatest = Get-EaLatestVersion
+  $eaCur = Get-EaInstalledVersion
+  if ($eaLatest -and ((-not $eaCur) -or ($eaCur -ne $eaLatest))) {
+    Write-Host ''
+    Write-Host "Expert update available: $(if ($eaCur) { $eaCur } else { 'none' }) -> $eaLatest (menu 9 installs it)" -ForegroundColor Yellow
+  }
 }
 
 function Show-UpdatePolicyMenu {
@@ -2201,19 +2388,28 @@ function Show-UpdatePolicyMenu {
     Clear-Host
     $cur = Get-UpdatePolicy
     Write-Host ''
-    Write-Host 'dashboard updates'
+    Write-Host 'Mapsim updates'
     Write-Host "  current policy: $cur"
+    Write-Host '  applies to: the dashboard, the Expert Advisor and the menu itself'
+    if ($cur -eq 'auto') {
+      $taskPlain = 'not installed'
+      if (Test-UpdateTaskInstalled) { $taskPlain = 'installed' }
+      Write-Host "  hourly background check: $taskPlain"
+    }
     Write-Host ''
     Write-Host '  1) notify - check when the menu starts and tell me (default)'
-    Write-Host '  2) auto   - install a new version automatically when the menu starts'
+    Write-Host '  2) auto   - install a new version automatically, at menu start and every hour'
     Write-Host '  3) off    - never check for a new dashboard (the menu still fixes itself)'
     Write-Host '  4) check now'
     $a = Read-Host 'choose 1-4 (0 = back)'
     if ($a -eq '0') { return }
     switch ($a) {
-      '1' { Set-UpdatePolicy 'notify'; Write-Host 'policy: notify.' }
-      '2' { Set-UpdatePolicy 'auto'; Write-Host 'policy: auto - a new release installs at menu start.' }
-      '3' { Set-UpdatePolicy 'off'; Write-Host 'policy: off.' }
+      '1' { Set-UpdatePolicy 'notify'; Sync-UpdateTask; Write-Host 'policy: notify.' }
+      '2' {
+        Set-UpdatePolicy 'auto'; Write-Host 'policy: auto - a new release installs at menu start.'
+        Sync-UpdateTask
+      }
+      '3' { Set-UpdatePolicy 'off'; Sync-UpdateTask; Write-Host 'policy: off.' }
       '4' {
         Write-Host 'checking GitHub ...'
         Update-Refresh -Force
@@ -2591,6 +2787,33 @@ function Show-ServiceMenu {
   }
 }
 
+# One line of the Versions block: what is installed, what is published, and the
+# verdict. A part whose published version could not be read is never called up to
+# date, and a part that is not installed at all is always counted as pending.
+function Get-VersionRow([string]$Installed, [string]$Latest) {
+  if (-not $Installed) { $Installed = 'not installed' }
+  if (-not $Latest) {
+    return @{ text = $Installed; kind = 'unknown' }
+  }
+  if ($Installed -eq 'not installed') {
+    return @{ text = "$Installed -> $Latest"; kind = 'update' }
+  }
+  $isNewer = $false
+  try {
+    $isNewer = ([version]($Latest -replace '^v', '')) -gt ([version]($Installed -replace '^v', ''))
+  } catch { }
+  if ($isNewer) { return @{ text = "$Installed -> $Latest"; kind = 'update' } }
+  return @{ text = "$Installed -> $Latest"; kind = 'ok' }
+}
+
+function Get-VersionColor([string]$Kind) {
+  switch ($Kind) {
+    'update'  { return $Yellow }
+    'unknown' { return $Cyan }
+  }
+  return $Green
+}
+
 function Show-Menu {
   Invoke-StartupUpdateCheck
   while ($true) {
@@ -2601,8 +2824,6 @@ function Show-Menu {
     if (Test-Installed) { $appPlain = 'installed'; $appCol = $Green + $appPlain + $NoColor }
     else { $appPlain = 'not installed'; $appCol = $Red + $appPlain + $NoColor }
     $ea = Get-EaInstalledVersion
-    if ($ea) { $eaPlain = $ea; $eaCol = $Green + $ea + $NoColor }
-    else { $eaPlain = 'not installed'; $eaCol = $Yellow + $eaPlain + $NoColor }
     $bindNow = Get-CurrentBind
     $portNow = Get-CurrentPort
     if ($bindNow -eq '0.0.0.0') { $acc = "internet (0.0.0.0) - port $portNow" }
@@ -2622,22 +2843,6 @@ function Show-Menu {
     Ui-Top
     Ui-Row 'Dashboard' $stPlain $stCol
     Ui-Row 'App' $appPlain $appCol
-    $verPlain = Get-InstalledVersion
-    if ($verPlain) {
-      if ($script:UpdateAvailable -and $script:UpdateLatest) {
-        $verPlain = "$verPlain  (update $($script:UpdateLatest) available - menu 4)"
-        $verCol = $Yellow + $verPlain + $NoColor
-      } else {
-        $verCol = $Green + $verPlain + $NoColor
-      }
-    } else {
-      $verPlain = 'unknown'
-      $verCol = $Yellow + $verPlain + $NoColor
-    }
-    Ui-Row 'Version' $verPlain $verCol
-    # Which control centre this is. The dashboard build above can be new while
-    # the menu that manages it is old, and only this row tells the two apart.
-    Ui-Row 'Menu' $MapsimMenuVersion ($Cyan + $MapsimMenuVersion + $NoColor)
     if (Test-ServiceInstalled) {
       $svcState = 'enabled'; if (-not (Test-ServiceEnabled)) { $svcState = 'disabled' }
       $svcRun = 'stopped'; if (Test-ServiceRunning) { $svcRun = 'running' }
@@ -2649,7 +2854,6 @@ function Show-Menu {
       $svcCol = $Yellow + $svcPlain + $NoColor
     }
     Ui-Row 'Service' $svcPlain $svcCol
-    Ui-Row 'Expert' $eaPlain $eaCol
     # The Expert's own licence: taken from the Agent, which reads it locally.
     $agentPlain = Get-AgentSummary
     if ($agentPlain -like 'ACTIVE*') { $agentCol = $Green + $agentPlain + $NoColor }
@@ -2660,6 +2864,30 @@ function Show-Menu {
     Ui-Row 'Disk' $diskLine ($diskCol + $diskLine + $NoColor)
     if ($script:MapsimLang -eq 'fa') { $langPlain = 'Persian' } else { $langPlain = 'English' }
     Ui-Row 'Language' $langPlain ($Cyan + $langPlain + $NoColor)
+    # ---------------------------------------------------------------- versions
+    # The three parts of the product answer one question, so they are printed in
+    # one block: installed -> published for each of them and a single verdict.
+    # They used to sit on three unrelated rows of the status list, each carrying
+    # its own idea of an update note in a different wording.
+    Ui-Sep
+    Ui-Head 'Versions & updates'
+    $polPlain = Get-UpdatePolicy
+    $rDash = Get-VersionRow (Get-InstalledVersion) $script:UpdateLatest
+    $rMenu = Get-VersionRow $MapsimMenuVersion $script:MenuRemoteVersion
+    $rEa = Get-VersionRow (Get-EaInstalledVersion) (Get-EaLatestVersion)
+    Ui-Row 'Dashboard version' $rDash.text ((Get-VersionColor $rDash.kind) + $rDash.text + $NoColor)
+    Ui-Row 'Menu version' $rMenu.text ((Get-VersionColor $rMenu.kind) + $rMenu.text + $NoColor)
+    Ui-Row 'Expert version' $rEa.text ((Get-VersionColor $rEa.kind) + $rEa.text + $NoColor)
+    Ui-Row 'Policy' $polPlain ($Cyan + $polPlain + $NoColor)
+    $updCount = 0
+    foreach ($kind in @($rDash.kind, $rMenu.kind, $rEa.kind)) { if ($kind -eq 'update') { $updCount++ } }
+    if ($updCount -gt 0) {
+      if ($updCount -eq 1) { $shown = '1 part can be updated - press U' } else { $shown = "$updCount parts can be updated - press U" }
+      Ui-Row 'Update' $shown ($Yellow + $shown + $NoColor)
+    } else {
+      $shown = 'everything is up to date'
+      Ui-Row 'Update' $shown ($Green + $shown + $NoColor)
+    }
     Ui-Sep
     Ui-Item '1' 'Status'
     Ui-Item '2' 'Start dashboard'
@@ -2676,6 +2904,9 @@ function Show-Menu {
     Ui-Item '13' 'Update policy (notify / auto / off)'
     Ui-Item '14' 'Exit'
     Ui-Item 'L' 'Language: FA'
+    # A letter, not a fifteenth number: pressing it must never move any of the
+    # items a customer has memorised, and old guides keep pointing at 1-14.
+    Ui-Item 'U' 'Update everything now'
     Ui-Bottom
     $c = Read-Host "`nEnter Number Of List"
     switch ($c) {
@@ -2751,6 +2982,7 @@ function Show-Menu {
       '12' { Show-LicenseMenu }
       '13' { Show-UpdatePolicyMenu }
       '14' { Write-Host 'bye.'; return }
+      'u' { Update-EverythingNow }
       'l' {
         if ($script:MapsimLang -eq 'fa') { $script:MapsimLang = 'en' } else { $script:MapsimLang = 'fa' }
         New-Item -ItemType Directory -Force $ConfigDir | Out-Null
@@ -2770,7 +3002,7 @@ function Show-Menu {
         }
         continue
       }
-      default { Write-Host 'please choose 1-14 or L.' }
+      default { Write-Host 'please choose 1-14, U or L.' }
     }
     $null = Read-Host "`nPress Enter to continue"
   }
@@ -2779,8 +3011,23 @@ function Show-Menu {
 # ---------------------------------------------------------------- expert advisor
 
 $EaState = Join-Path $ConfigDir 'ea-state.env'
+# The Expert is installed in its own folder under Experts, exactly as the
+# published package carries it (Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot).
+# A flat file in Experts used to be dropped next to every other Expert a customer
+# has, and MetaTrader's Navigator listed the product unnamed beside them.
+$EaSubFolder = 'Mapsim_Assistance_Bot'
 
-function Get-EaLatestVersion {
+# The newest published Expert. Cached like the dashboard tag, because the menu
+# now shows it on every repaint; -Force skips the cache for anything the user
+# asked for explicitly and for the automatic pass.
+function Get-EaLatestVersion([switch]$Force) {
+  if (-not $Force -and (Test-Path $EaCacheFile)) {
+    try {
+      $cache = Get-Content $EaCacheFile -Raw | ConvertFrom-Json
+      $age = [DateTimeOffset]::Now.ToUnixTimeSeconds() - [int64]$cache.checked
+      if ($age -ge 0 -and $age -lt $UpdateCacheTtl -and $cache.tag) { return [string]$cache.tag }
+    } catch { }
+  }
   try {
     $tags = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/tags?per_page=100" -TimeoutSec 15
     # v213.x is the old publishing series (the V_213 builds). It is numerically
@@ -2789,8 +3036,18 @@ function Get-EaLatestVersion {
         $_ -match '^v(\d+)(\.\d+){1,3}$' -and [int]$Matches[1] -lt 100
       })
     if ($v.Count -eq 0) { return '' }
-    return ($v | Sort-Object { [version]($_.Substring(1)) } | Select-Object -Last 1)
+    $tag = [string]($v | Sort-Object { [version]($_.Substring(1)) } | Select-Object -Last 1)
+    New-Item -ItemType Directory -Force $ConfigDir | Out-Null
+    @{ checked = [DateTimeOffset]::Now.ToUnixTimeSeconds(); tag = $tag } | ConvertTo-Json | Set-Content -Path $EaCacheFile -Encoding ASCII
+    return $tag
   } catch {
+    # A stale answer beats no answer, but it is never newer than reality.
+    if (Test-Path $EaCacheFile) {
+      try {
+        $cache = Get-Content $EaCacheFile -Raw | ConvertFrom-Json
+        if ($cache.tag) { return [string]$cache.tag }
+      } catch { }
+    }
     return ''
   }
 }
@@ -2823,7 +3080,7 @@ function Find-Mql5Folders {
   return $found
 }
 
-function Install-Ea([string]$Version) {
+function Install-Ea([string]$Version, [switch]$Auto) {
   if (-not $Version) { $Version = Get-EaLatestVersion }
   if (-not $Version) {
     Write-MapsimError 'error: could not determine the latest Expert version - check your internet connection.'
@@ -2840,7 +3097,12 @@ function Install-Ea([string]$Version) {
   if ($current) { Write-Host "installed version    : $current" }
   Write-Host 'MQL5 folders found:'
   for ($i = 0; $i -lt $mql5List.Count; $i++) { Write-Host "  $($i + 1)) $($mql5List[$i])" }
-  if ($mql5List.Count -gt 1) { $sel = Read-Default "choose 1-$($mql5List.Count) (or 'a' for all)" '1' }
+  if ($Auto) {
+    # The unattended pass never asks anything: every terminal found on this
+    # machine receives the published build, so a chart can be re-attached to it.
+    $sel = 'a'
+  }
+  elseif ($mql5List.Count -gt 1) { $sel = Read-Default "choose 1-$($mql5List.Count) (or 'a' for all)" '1' }
   else { $sel = '1' }
 
   Write-Host "downloading Expert $Version ..."
@@ -2874,10 +3136,14 @@ function Install-Ea([string]$Version) {
     }
     $existing = @()
     foreach ($mql5 in @($mql5List)) {
-      $f = Join-Path $mql5 "Experts\$($ex5.Name)"
+      $f = Join-Path $mql5 "Experts\$EaSubFolder\$($ex5.Name)"
       if (Test-Path $f) { $existing += $f }
+      # The flat copy left behind by an older menu: it is the same file in the
+      # wrong place, and the user must know it is about to go.
+      $g = Join-Path $mql5 "Experts\$($ex5.Name)"
+      if (Test-Path $g) { $existing += $g }
     }
-    if ($existing.Count -gt 0) {
+    if ($existing.Count -gt 0 -and -not $Auto) {
       Write-Host "this replaces an Expert that is already installed ($($ex5.Name)):"
       foreach ($f in $existing) { Write-Host "  $f" }
       $a = Read-Default 'replace it? (y/n)' 'n'
@@ -2891,11 +3157,20 @@ function Install-Ea([string]$Version) {
     for ($i = 0; $i -lt $mql5List.Count; $i++) {
       if ($sel -ne 'a' -and $sel -ne 'A' -and $sel -ne [string]($i + 1)) { continue }
       $mql5 = $mql5List[$i]
-      New-Item -ItemType Directory -Force "$mql5\Experts", "$mql5\Libraries", "$mql5\Include", "$mql5\Files\Mapsim_Assistance_Bot\Sounds" | Out-Null
-      Copy-Item -Force $ex5.FullName "$mql5\Experts\"
+      $eaDir = Join-Path $mql5 "Experts\$EaSubFolder"
+      New-Item -ItemType Directory -Force $eaDir, "$mql5\Libraries", "$mql5\Include", "$mql5\Files\Mapsim_Assistance_Bot\Sounds" | Out-Null
+      Copy-Item -Force $ex5.FullName "$eaDir\"
       if (Test-Path $dll) { Copy-Item -Force $dll "$mql5\Libraries\" }
       if ($includeZip) { Expand-Archive -Path $includeZip.FullName -DestinationPath "$mql5\Include" -Force }
       if (Test-Path $sounds) { Copy-Item -Force "$sounds\*.wav" "$mql5\Files\Mapsim_Assistance_Bot\Sounds\" }
+      # The flat copy is dead weight: an older build lying in Experts is still
+      # listed by MetaTrader's Navigator, so a customer can attach the replaced
+      # version by mistake. It is removed once the new one is in place.
+      foreach ($old in @(Get-ChildItem (Join-Path $mql5 'Experts') -Filter "Mapsim_Assistance_Bot*.ex5" -ErrorAction SilentlyContinue)) {
+        if ($old.FullName -eq (Join-Path $eaDir $ex5.Name)) { continue }
+        Remove-Item -Force $old.FullName -ErrorAction SilentlyContinue
+        if (-not (Test-Path $old.FullName)) { Write-Host "old flat copy removed: $($old.FullName)" }
+      }
       $installedTo += $mql5
     }
   } finally {
@@ -2905,21 +3180,24 @@ function Install-Ea([string]$Version) {
   @(
     "EA_VERSION=$Version",
     "EA_FILE=$($ex5.Name)",
+    "EA_SUBFOLDER=$EaSubFolder",
     "EA_MQL5=$($installedTo -join ';')",
     "EA_UPDATED=$(Get-Date -Format yyyy-MM-dd)"
   ) | Set-Content $EaState -Encoding ASCII
+  Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
   Write-Host "installed: $($ex5.Name) ($Version) -> $($installedTo -join '; ')"
+  Write-Host "the Expert is now in its own folder: Experts\$EaSubFolder"
   Write-Host 'next steps in MetaTrader 5:'
   Write-Host '  1) restart MetaTrader 5'
   Write-Host '  2) allow DLL imports in the EA options'
-  Write-Host '  3) attach the Mapsim Assistance Bot Expert to your chart'
+  Write-Host "  3) attach the Mapsim Assistance Bot Expert to your chart (Navigator - Experts - $EaSubFolder)"
   Write-Host '  4) activate your serial in the License menu (item 4)'
   Write-Host '  5) the same serial opens the dashboard (main menu - 2)'
 }
 
 function Show-EaStatus {
   $cur = Get-EaInstalledVersion
-  $latest = Get-EaLatestVersion
+  $latest = Get-EaLatestVersion -Force
   if (-not $cur) { Write-Host "Expert Advisor: not installed through Mapsim_BOT" }
   else {
     Write-Host "installed version : $cur"
@@ -2939,8 +3217,28 @@ function Show-EaStatus {
   }
 }
 
+# policy=auto covers the Expert as well as the dashboard: a build published on
+# GitHub replaces the installed one without anyone opening this menu, so the new
+# Expert is waiting in Experts\Mapsim_Assistance_Bot when MetaTrader starts.
+# It changes no Expert setting and never touches a running terminal's files.
+function Invoke-EaAutoUpdate {
+  $latest = Get-EaLatestVersion -Force
+  if (-not $latest) { Write-UpdateLog 'expert check failed (GitHub unreachable or rate limited).'; return }
+  $cur = Get-EaInstalledVersion
+  if ($cur -and $cur -eq $latest) { return }
+  Write-UpdateLog "expert update available: $(if ($cur) { $cur } else { 'none' }) -> $latest; installing."
+  Write-Host "automatic Expert update: $(if ($cur) { $cur } else { 'none' }) -> $latest" -ForegroundColor Yellow
+  try { Install-Ea $latest -Auto } catch { Write-UpdateLog "expert install of $latest failed: $($_.Exception.Message)"; return }
+  if ((Get-EaInstalledVersion) -eq $latest) {
+    Write-UpdateLog "expert installed $latest."
+  } else {
+    Write-UpdateLog "expert is still $(Get-EaInstalledVersion) - the install of $latest did not finish."
+  }
+}
+
 function Uninstall-Everything {
   Remove-AgentInstall
+  Remove-UpdateTask
   Remove-LegacyPieces
   Remove-Service
   Stop-Dashboard | Out-Null
@@ -3712,7 +4010,7 @@ function Close-MapsimHost {
 # The one-shot switches print into this console, which cannot draw Persian, so
 # they answer in English even when the menu itself is set to Persian. Only the
 # file on disk decides the language; this never writes it.
-if ($Status -or $Stop -or $RemoveService -or $Uninstall -or $Bootstrap) { $script:MapsimLang = 'en' }
+if ($Status -or $Stop -or $RemoveService -or $Uninstall -or $Bootstrap -or $AutoUpdate -or $UpdateNow) { $script:MapsimLang = 'en' }
 
 # An older install may still carry the derived login and the python bridge; a
 # bridge left running would hold the port. Clear them before anything starts.
@@ -3722,6 +4020,24 @@ if ($Uninstall) { Uninstall-Everything; return }
 if ($RemoveService) { Remove-Service; Write-Host 'service removed.'; return }
 if ($Stop) { Stop-Dashboard; return }
 if ($Status) { Show-Status; return }
+
+# The hourly task runs this branch. No window, no menu, no question: it does what
+# the automatic policy would have done the next time the menu was opened, which on
+# a machine that is rarely opened is otherwise never.
+if ($AutoUpdate) {
+  Trim-Logs
+  Invoke-AutoUpdatePass
+  return
+}
+
+# The dashboard's update button lands here. It is the same work the menu's U key
+# does - pressed by a person who asked for it - so it ignores the stored policy:
+# 'notify' must not talk back to someone who just clicked Update.
+if ($UpdateNow) {
+  Trim-Logs
+  Update-EverythingNow
+  return
+}
 
 if ($Bootstrap) {
   if (-not (Test-Installed)) { Install-Dashboard }
