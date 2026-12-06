@@ -12,7 +12,11 @@ Full walkthrough, English and Persian:
 MACos and Windows:
   Libraries/            -> MQL5/Libraries        (sqlite3.dll)
   Sounds/               -> MQL5/Files            (Mapsim_Assistance_Bot/Sounds/*.wav)
-  the Expert file       -> MQL5/Experts
+  the Expert file       -> MQL5/Experts/Mapsim_Assistance_Bot/
+
+The Expert belongs in its own folder inside Experts, not flat in Experts: a
+superseded copy lying flat is still listed in MetaTrader's Navigator, and
+attaching the wrong build is how an already-fixed bug comes back to life.
 
 Then restart MetaTrader 5, allow DLL imports in the Expert properties, turn
 the Algo Trading button on, and attach the Expert to a chart.
@@ -27,6 +31,13 @@ https://shop.mapsim.shop and activate it once, from the menu:
 The menu registers your MetaTrader folder, binds the serial to this machine
 and builds the dashboard login from the same licence (License -> 1 prints
 it again). There is no second licence and nothing to enter twice.
+
+# Where the files are, if you would rather take them yourself
+-----------------------------------------------------------------------
+Sign in on https://shop.mapsim.shop and open Downloads (/app/downloads): it
+lists this repository's Expert, dashboard, Agent and menu files with their
+sizes and a link to each one on GitHub, and the same files are here in
+Expert/Meta_trader_5/.
 
 Run Mapsim Device APP (optional hardware), set your config
 (risk management, money management, ...), then enjoy.
