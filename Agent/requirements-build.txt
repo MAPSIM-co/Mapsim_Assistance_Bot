@@ -1,0 +1,6 @@
+# Build-time dependencies of the standalone licence Agent.
+#
+# The Agent source imports nothing outside the standard library - that is a
+# ground rule of mapsim_license_agent.py and test_agent.py fails if it breaks -
+# so PyInstaller is the only thing needed to freeze it.
+pyinstaller>=6.11,<7

@@ -537,14 +537,17 @@ class EvaluateTests(AgentTestCase):
         now = agent.now_ts()
         cases = {
             "NO_LEASE": None,
-            "UNSUPPORTED_LEASE": self.good(v=1),
-            "CLOCK_SKEW": self.good(),
+            # Every fixture below is built for this exact `now`, because
+            # `verdict_for` is called with it: a payload stamped a second later
+            # would read NOT_YET_VALID whenever the clock crossed a boundary.
+            "UNSUPPORTED_LEASE": self.good(now=now, v=1),
+            "CLOCK_SKEW": self.good(now=now),
             "GRACE": self.good(now=now, exp=now - 1, grace_until=now + 10),
             "EXPIRED": self.good(now=now, exp=now - 10, grace_until=now - 5),
             "LEASE_SPAN_VIOLATION": self.good(now=now, exp=now + agent.MAX_LEASE_SPAN + 1),
             "LEASE_MALFORMED": {"payload": [], "sig": "x"},
-            "LEASE_TAMPERED": dict(self.good(), sig_local="0" * 64),
-            "DEVICE_MISMATCH": self.good(dev="dev-other"),
+            "LEASE_TAMPERED": dict(self.good(now=now), sig_local="0" * 64),
+            "DEVICE_MISMATCH": self.good(now=now, dev="dev-other"),
         }
         for expected, envelope in cases.items():
             with self.subTest(expected):

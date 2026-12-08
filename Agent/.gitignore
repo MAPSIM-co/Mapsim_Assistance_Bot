@@ -1,0 +1,9 @@
+# Build output. The standalone binaries are published as release assets by the
+# agent-build job, never committed into the repository.
+.build/
+dist/
+build/
+*.spec
+__pycache__/
+*.pyc
+.DS_Store
