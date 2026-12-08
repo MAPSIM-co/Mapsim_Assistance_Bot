@@ -304,10 +304,16 @@ $script:FaText = @{
   'Expert licence'                    = 'لایسنس اکسپرت'
   'not activated'                     = 'فعال نشده'
   'not readable - the Agent is missing' = 'خوانده نشد — Agent موجود نیست'
-  'the licence Agent was downloaded.' = 'Agent لایسنس دانلود شد.'
+  'the licence Agent script was downloaded.' = 'اسکریپت Agent لایسنس دانلود شد.'
   'hint: check the internet, then try again; the dashboard is not affected.' = 'راهنما: اینترنت را بررسی کنید و دوباره تلاش کنید؛ به داشبورد دست زده نشد.'
   'the licence Agent is not installed yet.' = 'Agent لایسنس هنوز نصب نشده است.'
-  'hint: install Python 3, or drop the frozen mapsim-license-agent.exe into the agent\dist folder.' = 'راهنما: Python 3 را نصب کنید یا فایل mapsim-license-agent.exe را در پوشه agent\dist بگذارید.'
+  # The standalone build removed the Python requirement, so the old "install
+  # Python 3 or copy the exe by hand" hint is gone with the code that printed it.
+  'error: only the Agent script is installed and this Windows has no Python 3.' = 'خطا: فقط اسکریپت Agent نصب شده و این ویندوز Python 3 ندارد.'
+  'the Agent script is used instead - it needs Python 3 on this machine.' = 'اسکریپت Agent استفاده می‌شود — این راه به Python 3 روی این سیستم نیاز دارد.'
+  'the standalone Agent needs no Python - run the licence install again once GitHub is reachable.' = 'Agent مستقل به Python نیاز ندارد — پس از دسترسی به GitHub دوباره نصب لایسنس را اجرا کنید.'
+  'the licence Agent is not available - automatic refresh was not installed.' = 'Agent لایسنس در دسترس نیست — به‌روزرسانی خودکار نصب نشد.'
+  'automatic licence refresh is installed (every hour).' = 'به‌روزرسانی خودکار لایسنس نصب است (هر ساعت).'
   'the EA reads the licence from <MQL5>\Files\MapsimLive.' = 'اکسپرت لایسنس را از <MQL5>\Files\MapsimLive می‌خواند.'
   'MQL5 folder (empty = find it automatically)' = 'مسیر پوشه MQL5 (خالی = جستجوی خودکار)'
   'continue with the activation anyway? (y/n)' = 'بدون آن هم فعال‌سازی ادامه یابد؟ (y/N)'
@@ -320,6 +326,21 @@ $script:FaText = @{
   'automatic licence refresh removed.' = 'به‌روزرسانی خودکار لایسنس حذف شد.'
   'automatic licence refresh enabled (every hour).' = 'به‌روزرسانی خودکار لایسنس فعال شد (هر ساعت).'
   'the scheduled refresh could not be created.' = 'به‌روزرسانی زمان‌بندی‌شده ساخته نشد.'
+  # --- the install the shop's launcher runs --------------------------------
+  'this machine has no licence yet - paste the serial the shop sent you.' = 'این سیستم هنوز لایسنس ندارد — سریالی را که فروشگاه فرستاده جای‌گذاری کنید.'
+  'a licence is already stored on this machine - nothing is asked for it again.' = 'لایسنس روی این سیستم ذخیره است — دوباره چیزی پرسیده نمی‌شود.'
+  'the licence Agent could not be installed - the Expert cannot be activated yet.' = 'Agent لایسنس نصب نشد — هنوز نمی‌توان اکسپرت را فعال کرد.'
+  'the dashboard, the licence and the Expert are installed on this machine.' = 'داشبورد، لایسنس و اکسپرت روی این سیستم نصب هستند.'
+  'installation state'                 = 'وضعیت نصب'
+  'licence Agent'                      = 'Agent لایسنس'
+  'in grace - refresh it (item 4)'      = 'در دوره مهلت — به‌روزرسانی کنید (گزینه ۴)'
+  'no licence on this machine'          = 'لایسنسی روی این سیستم نیست'
+  'no MetaTrader folder registered'     = 'هیچ پوشه‌ی متاتریدر ثبت نشده'
+  'every hour - runs through Python'    = 'هر ساعت — با Python اجرا می‌شود'
+  'every hour'                          = 'هر ساعت'
+  'standalone Agent'                    = 'Agent مستقل'
+  'terminal folder'                     = 'پوشه‌ی ترمینال'
+  'refresh task'                        = 'وظیفه‌ی به‌روزرسانی'
   'this machine has no licence to remove.' = 'لایسنسی برای حذف روی این دستگاه نیست.'
   'remove the licence from this machine? the Expert stops trading and the dashboard closes with it (y/n)' = 'لایسنس از این دستگاه حذف شود؟ اکسپرت معامله نمی‌کند و داشبورد هم با آن بسته می‌شود (y/N)'
   'the licence was removed from this machine.' = 'لایسنس از این دستگاه حذف شد.'
@@ -453,7 +474,9 @@ $script:FaText = @{
   'step 1 of 2: tell the Agent where MetaTrader keeps its files.' = 'گام ۱ از ۲: محل فایل‌های متاتریدر را به ایجنت بگویید.'
   'step 2 of 2: paste the serial exactly as the shop sent it.' = 'گام ۲ از ۲: سریال را دقیقاً همان‌طور که فروشگاه فرستاده بچسبانید.'
   'no serial was entered - nothing was changed.' = 'سریالی وارد نشد — هیچ چیز تغییر نکرد.'
-  'the serial was accepted - the Expert is active on this machine.' = 'سریال پذیرفته شد — اکسپرت روی این رایانه فعال است.'
+  'the serial was accepted by the licence server.' = 'سریال توسط سرور لایسنس پذیرفته شد.'
+  'the licence is active but no MetaTrader folder receives it yet - register the folder (item 3).' = 'لایسنس فعال است ولی پوشه‌ی متاتریدر هنوز آن را نمی‌گیرد — ثبت پوشه (گزینه ۳).'
+  'the licence could not be read back - open the licence detail (item 2).' = 'وضعیت لایسنس دوباره خوانده نشد — جزئیات لایسنس را باز کنید (گزینه ۲).'
   'that serial is not valid - check for a typo in what you pasted.' = 'این سریال معتبر نیست — با دقت بررسی کنید درست چسبانده اید.'
   'the server refused the activation - the reason is printed above.' = 'سرور فعال‌سازی را رد کرد — دلیل در بالای صفحه نوشته شده است.'
   'this licence is revoked or suspended - contact support.' = 'این لایسنس باطل یا معلق شده — با پشتیبانی تماس بگیرید.'
@@ -544,6 +567,26 @@ $script:FaRules = @(
   # The only English a Persian customer could still meet in the licence flow is
   # this sentence, printed when a newer Agent replaces the installed one.
   @{ p = '^\(replaced (.+) with (.+)\)$'; r = '(نسخه {0} با {1} جایگزین شد)' }
+  # The standalone Agent install puts a version and a file name into these lines,
+  # so they belong to the rules and not to the literal table.
+  @{ p = '^downloading the licence Agent (\S+) \((.+)\) \.\.\.$'; r = 'در حال دانلود Agent لایسنس {0} ({1}) ...' }
+  @{ p = '^the licence Agent (\S+) is installed\.$'; r = 'Agent لایسنس نسخه {0} نصب شد.' }
+  @{ p = '^\(replaced (\S+)\)$'; r = '(نسخه {0} جایگزین شد)' }
+  @{ p = '^the licence Agent is in use - version (\S+) keeps running\.$'; r = 'Agent لایسنس در حال استفاده است — نسخه {0} به کار ادامه می‌دهد.' }
+  @{ p = '^the licence is verified on this machine and (\d+) MetaTrader folder\(s\) receive it\.$'; r = 'لایسنس روی این سیستم تأیید شد و {0} پوشه‌ی متاتریدر آن را می‌گیرد.' }
+  @{ p = '^the serial was accepted but the licence reads (\S+) - refresh it \(item 4\)\.$'; r = 'سریال پذیرفته شد ولی وضعیت لایسنس {0} است — به‌روزرسانی کنید (گزینه ۴).' }
+  @{ p = '^the licence could not be refreshed \(code (\d+)\) - the current lease keeps working\.$'; r = 'لایسنس به‌روز نشد (کد {0}) — لایز فعلی همچنان کار می‌کند.' }
+  @{ p = '^the refresh task starts a file that is no longer the Agent \((.+)\) - fixing it\.$'; r = 'وظیفه‌ی به‌روزرسانی فایلی را اجرا می‌کند که دیگر Agent نیست ({0}) — در حال اصلاح.' }
+  @{ p = '^not complete yet: (.+) - open Mapsim_BOT and follow the lines above\.$'; r = 'نصب کامل نیست: {0} — Mapsim_BOT را باز کنید و خطوط بالا را دنبال کنید.' }
+  @{ p = '^(\d+) folder\(s\) receive the licence$'; r = '{0} پوشه لایسنس را می‌گیرد' }
+  @{ p = '^agent      : standalone build (.*)$'; r = 'Agent          : نسخه مستقل {0}' }
+  @{ p = '^agent      : script (.*) - this needs Python 3$'; r = 'Agent          : اسکریپت {0} — به Python 3 نیاز دارد' }
+  # Why the standalone route fell back to the script. The remaining reasons name a
+  # file or a digest and stay English on purpose: a customer sends them to support.
+  @{ p = '^no licence Agent release could be read from GitHub\.$'; r = 'هیچ انتشاری از Agent لایسنس از GitHub خوانده نشد.' }
+  @{ p = '^no Agent build exists for a 32-bit Windows\.$'; r = 'برای ویندوز ۳۲ بیتی ساختی از Agent وجود ندارد.' }
+  @{ p = '^the release has no windows-x64 build\.$'; r = 'در این انتشار ساختی برای windows-x64 نیست.' }
+  @{ p = '^checksum mismatch for (.+)$'; r = 'هاش {0} با manifest مطابق نیست.' }
   @{ p = '^running \(pid (\d+)\)$'; r = 'در حال اجرا (شناسه {0})' }
   @{ p = '^pid (\d+), port (\d+)$'; r = 'شناسه {0}، پورت {1}' }
   @{ p = '^installed \((.+)\)$'; r = 'نصب‌شده ({0})' }
@@ -1036,9 +1079,10 @@ function Get-LicenceNextStep([string]$State, [int]$Folders) {
 # NO_LEASE with no explanation. This menu is the only place that order is
 # enforced: link the terminal, then activate, then refresh.
 #
-# Delivery: the menu is installed alone, so the Agent is fetched from the
-# product repository the first time it is needed and kept next to the menu. A
-# frozen build dropped into agent\dist wins, so a machine without Python works.
+# Delivery: the menu is installed alone, so the Agent is fetched the first time
+# it is needed. It is fetched as a published *binary* - one executable per
+# platform, no interpreter - and only falls back to the script when no binary
+# could be installed. See Install-AgentBinary below.
 
 function Test-AgentPresent {
   return ((Test-Path $AgentExe) -or (Test-Path $AgentPy))
@@ -1055,14 +1099,205 @@ function Get-AgentFileVersion([string]$Path) {
   return ''
 }
 
-# A frozen build in agent\dist always wins and is never touched. Otherwise the
-# published script is fetched even when a copy is already installed: a fix that
-# lands in the Agent (a server address, a new call) must reach a machine that
+# ------------------------------------------------------------- standalone Agent
+# Why this exists: the menu used to download nothing but the Agent *script*, so a
+# machine without Python stopped at "Python 3 was not found, and no frozen Agent
+# is installed" and the only advice it got was to copy an exe into agent\dist by
+# hand - an install that cannot finish on its own. The Agent is now published as
+# one standalone executable per platform (Agent\BUILD.md, the agent-build and
+# agent-release jobs), and this is the route that fetches it.
+#
+# Nothing is trusted from a file name. The release manifest
+# (mapsim-agent-<version>-manifest.json, written by the agent-release job after it
+# re-hashed every artifact it was about to publish) carries this platform's
+# archive, its SHA256 and the name of the executable inside it. The archive is
+# hashed again here, the executable is hashed against the build record, and the
+# file is then started once: an archive that unpacks to a stub, a 32-bit build or
+# a version other than the tag never reaches agent\dist.
+
+function Get-AgentAssetLabel {
+  if (-not [Environment]::Is64BitOperatingSystem) { return '' }
+  return 'windows-x64'
+}
+
+# Newest published Agent release, chosen by version and not by the order the API
+# happened to return it in; drafts and prereleases are never offered, exactly as
+# for the dashboard. $null means "nothing could be read" - offline, rate limited,
+# or nothing published yet - and that is what sends Install-Agent to the script.
+function Get-AgentRelease {
+  if ($null -ne $script:AgentRelease) { return $script:AgentRelease }
+  try {
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=50" -TimeoutSec 12
+    $best = $null
+    foreach ($r in @($rel)) {
+      if ($r.draft -or $r.prerelease) { continue }
+      if ([string]$r.tag_name -notmatch '^agent-v(\d+\.\d+\.\d+)$') { continue }
+      $v = [version]$Matches[1]
+      if (-not $best -or $v -gt $best.ver) { $best = [pscustomobject]@{ tag = [string]$r.tag_name; ver = $v } }
+    }
+    $script:AgentRelease = $best
+  } catch { $script:AgentRelease = $null }
+  return $script:AgentRelease
+}
+
+# The version the installed binary reports. Written by Install-AgentBinary after it
+# started the file; a build someone copied in by hand is asked once and the answer
+# is kept, so an upgrade check never has to guess. '' when there is no exe.
+function Get-AgentBinaryVersion {
+  if (-not (Test-Path $AgentExe)) { return '' }
+  $side = Join-Path $AgentDir 'dist\agent.version'
+  if (Test-Path $side) {
+    $v = ([string](Get-Content -Path $side -First 1 -ErrorAction SilentlyContinue)).Trim()
+    if ($v) { return $v }
+  }
+  $answer = Invoke-AgentQuiet $AgentExe @('--version')
+  if ($answer.Text -match '(?m)(\d+\.\d+\.\d+)') {
+    try { Set-Content -Path $side -Value $Matches[1] -Encoding ASCII } catch { }
+    return $Matches[1]
+  }
+  return ''
+}
+
+# The menu runs with $ErrorActionPreference = 'Stop', and a native command that
+# writes to stderr under that setting raises. Every probe of the Agent is a
+# question, not a step that may abort the screen, so both streams are gathered at
+# 'Continue' and the exit code is handed back beside the text.
+function Invoke-AgentQuiet {
+  param([string]$File, [string[]]$Arguments)
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $text = [string](& $File @($Arguments) 2>&1 | Out-String)
+    $code = $LASTEXITCODE
+    return @{ Text = $text; Code = $code }
+  } finally { $ErrorActionPreference = $previous }
+}
+
+# Expand-Archive does not carry the download mark from an archive into its
+# contents, so an extracted exe would look like a file this machine built itself.
+# The stream is copied when the archive has one; nothing is ever unblocked here,
+# and a volume without alternate data streams just carries on.
+function Copy-DownloadMark([string]$From, [string]$To) {
+  try {
+    $mark = @(Get-Content -Path $From -Stream Zone.Identifier -ErrorAction SilentlyContinue)
+    if ($mark.Count -eq 0) { return }
+    Set-Content -Path $To -Stream Zone.Identifier -Value $mark -Encoding ASCII
+  } catch { }
+}
+
+# $true when agent\dist holds an Agent at the newest published version, $false
+# when there is nothing to install and the caller must fall back. The reason is
+# kept in $script:AgentBinaryError so the fallback can name it, instead of telling
+# a customer their machine is missing software they never agreed to install. One
+# window asks for the Agent many times, so the answer is looked up once.
+function Install-AgentBinary {
+  if ($script:AgentBinaryDone) { return [bool]$script:AgentBinaryOk }
+  $script:AgentBinaryDone = $true
+  if (-not (Get-AgentAssetLabel)) {
+    $script:AgentBinaryError = 'no Agent build exists for a 32-bit Windows.'
+    return $false
+  }
+  $rel = Get-AgentRelease
+  if (-not $rel) {
+    $script:AgentBinaryError = 'no licence Agent release could be read from GitHub.'
+    return $false
+  }
+  $version = [string]$rel.ver
+  $have = Get-AgentBinaryVersion
+  # Up to date, or newer than the published release (a beta build, a source
+  # checkout): leave the installed file alone rather than downgrading it.
+  if ((Test-Path $AgentExe) -and $have -and -not (Test-NewerDashboardVersion $version $have)) {
+    $script:AgentBinaryOk = $true
+    return $true
+  }
+  $base = "https://github.com/$Repo/releases/download/$($rel.tag)"
+  $manifestName = "mapsim-agent-$version-manifest.json"
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+  New-Item -ItemType Directory -Force $tmp | Out-Null
+  try {
+    Invoke-WebRequest -Uri "$base/$manifestName" -OutFile (Join-Path $tmp $manifestName) -TimeoutSec 60 -UseBasicParsing
+    $manifest = $null
+    try {
+      $manifest = [IO.File]::ReadAllText((Join-Path $tmp $manifestName), [Text.Encoding]::UTF8) | ConvertFrom-Json
+    } catch { $manifest = $null }
+    if (-not $manifest -or [string]$manifest.version -ne $version) {
+      throw "the published manifest does not report version $version."
+    }
+    $row = @($manifest.artifacts | Where-Object { [string]$_.label -eq 'windows-x64' }) | Select-Object -First 1
+    if (-not $row) { throw 'the release has no windows-x64 build.' }
+    $asset = [string]$row.name
+    $want = ([string]$row.sha256).ToLower()
+    if ($want.Length -ne 64) { throw "the manifest carries no usable digest for $asset." }
+    Write-Host "downloading the licence Agent $version ($asset) ..."
+    Invoke-WebRequest -Uri "$base/$asset" -OutFile (Join-Path $tmp $asset) -TimeoutSec 600 -UseBasicParsing
+    $actual = (Get-FileHash -Path (Join-Path $tmp $asset) -Algorithm SHA256).Hash.ToLower()
+    if ($actual -ne $want) { throw "checksum mismatch for $asset" }
+    # Second channel: the per-target digest published beside the archive. Both
+    # come from the same release, so agreeing is a claim about integrity and not
+    # about origin - but a pair that disagrees means the release itself is broken,
+    # which is a reason to refuse the file rather than pick a number.
+    $sidecar = ''
+    try {
+      Invoke-WebRequest -Uri "$base/$asset.sha256" -OutFile (Join-Path $tmp "$asset.sha256") -TimeoutSec 60 -UseBasicParsing
+      $sidecar = ([string](Get-Content -Path (Join-Path $tmp "$asset.sha256") -First 1)).Split()[0].ToLower()
+    } catch { $sidecar = '' }
+    if ($sidecar -and $sidecar -ne $actual) {
+      throw "the published digest for $asset disagrees with the manifest."
+    }
+    Expand-Archive -Path (Join-Path $tmp $asset) -DestinationPath (Join-Path $tmp 'x') -Force
+    $wantName = [string]$row.binary
+    if (-not $wantName) { $wantName = 'mapsim-license-agent.exe' }
+    $found = @(Get-ChildItem -Path (Join-Path $tmp 'x') -Recurse -Filter $wantName -ErrorAction SilentlyContinue)
+    if ($found.Count -eq 0) { throw "$asset does not contain $wantName." }
+    $new = $found[0]
+    $binWant = ([string]$row.binary_sha256).ToLower()
+    $binActual = (Get-FileHash -Path $new.FullName -Algorithm SHA256).Hash.ToLower()
+    if ($binWant -and $binActual -ne $binWant) {
+      throw "the $wantName inside $asset is not the file the build recorded."
+    }
+    $answer = Invoke-AgentQuiet $new.FullName @('--version')
+    if ($answer.Code -ne 0 -or $answer.Text -notmatch [regex]::Escape($version)) {
+      throw "the downloaded Agent reports '$($answer.Text.Trim())' instead of $version."
+    }
+    $distDir = Split-Path $AgentExe -Parent
+    New-Item -ItemType Directory -Force $distDir | Out-Null
+    $staged = "$AgentExe.new"
+    Remove-Item -Force $staged -ErrorAction SilentlyContinue
+    Copy-Item -Force $new.FullName $staged
+    Copy-DownloadMark (Join-Path $tmp $asset) $staged
+    if (Test-Path $AgentExe) {
+      # The hourly refresh task can be mid-run. Losing a working Agent to a
+      # sharing violation is worse than staying one version behind, so the old
+      # file is kept and the reason is said out loud.
+      Remove-Item -Force $AgentExe -ErrorAction SilentlyContinue
+      if (Test-Path $AgentExe) {
+        Remove-Item -Force $staged -ErrorAction SilentlyContinue
+        Write-MapsimError "warning: the licence Agent is in use - version $have keeps running." 'WARN'
+        $script:AgentBinaryOk = $true
+        return $true
+      }
+    }
+    Move-Item -Force $staged $AgentExe
+    Set-Content -Path (Join-Path $distDir 'agent.version') -Value $version -Encoding ASCII
+    $script:AgentBinaryOk = $true
+    Write-Host "the licence Agent $version is installed."
+    if ($have -and $have -ne $version) { Write-Host "  (replaced $have)" }
+    return $true
+  } catch {
+    $script:AgentBinaryError = $_.Exception.Message
+    $script:AgentBinaryOk = $false
+    return $false
+  } finally {
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+  }
+}
+
+# The published script is fetched even when a copy is already installed: a fix
+# that lands in the Agent (a server address, a new call) must reach a machine that
 # still holds the older file, which the previous early return made impossible.
 # Nothing is overwritten unless the published AGENT_VERSION is strictly greater,
 # and a failed download leaves the installed copy working.
-function Install-Agent {
-  if (Test-Path $AgentExe) { return $true }
+function Install-AgentScript {
   $local = Get-AgentFileVersion $AgentPy
   try {
     New-Item -ItemType Directory -Force $AgentDir | Out-Null
@@ -1088,7 +1323,7 @@ function Install-Agent {
       return $true
     }
     Move-Item -Force $tmp $AgentPy
-    Write-Host 'the licence Agent was downloaded.'
+    Write-Host 'the licence Agent script was downloaded.'
     if ($local) { Write-Host "  (replaced $local with $remote)" }
     return $true
   } catch {
@@ -1101,6 +1336,19 @@ function Install-Agent {
     Write-Host 'hint: check the internet, then try again; the dashboard is not affected.' -ForegroundColor Yellow
     return $false
   }
+}
+
+# The standalone binary first, the script only when there is no binary to install.
+# An install that ends on the script route says so and says why, because that
+# route needs Python 3 - the dependency the standalone build exists to remove.
+function Install-Agent {
+  if (Install-AgentBinary) { return $true }
+  if (Test-Path $AgentExe) { return $true }
+  $why = $script:AgentBinaryError
+  if (-not $why) { $why = 'the standalone Agent could not be installed.' }
+  Write-MapsimError "warning: $why" 'WARN'
+  Write-Host 'the Agent script is used instead - it needs Python 3 on this machine.'
+  return Install-AgentScript
 }
 
 # A real Python 3, never the Microsoft Store alias. `Get-Command python` answers
@@ -1141,11 +1389,26 @@ function Get-PythonExe {
   return $null
 }
 
+# What runs the Agent. A standalone binary in agent\dist is the answer whenever
+# one exists, so an interpreter is never in the chain. A machine that only has the
+# script and no Python is the broken case this function used to report as the
+# customer's problem - it now tries to install the published binary first, once per
+# window, and only then says what is missing.
 function Get-AgentLauncher([switch]$Quiet) {
-  if ($script:AgentLauncher) { return $script:AgentLauncher }
+  # The cache is only trusted while the file it names still exists: an upgrade that
+  # replaces agent\dist mid-window must not leave the rest of the screen calling a
+  # path that has been deleted.
+  if ($script:AgentLauncher -and (Test-Path $script:AgentLauncher.File)) { return $script:AgentLauncher }
+  $script:AgentLauncher = $null
   if (Test-Path $AgentExe) {
     $script:AgentLauncher = @{ File = $AgentExe; Args = @() }
     return $script:AgentLauncher
+  }
+  if ((Test-Path $AgentPy) -and -not (Get-PythonExe)) {
+    if (Install-AgentBinary -and (Test-Path $AgentExe)) {
+      $script:AgentLauncher = @{ File = $AgentExe; Args = @() }
+      return $script:AgentLauncher
+    }
   }
   if (-not (Test-Path $AgentPy)) {
     if (-not $Quiet) {
@@ -1157,8 +1420,11 @@ function Get-AgentLauncher([switch]$Quiet) {
   $python = Get-PythonExe
   if (-not $python) {
     if (-not $Quiet) {
-      Write-MapsimError 'error: Python 3 was not found, and no frozen Agent is installed.'
-      Write-Host 'hint: install Python 3, or drop the frozen mapsim-license-agent.exe into the agent\dist folder.' -ForegroundColor Yellow
+      Write-MapsimError 'error: only the Agent script is installed and this Windows has no Python 3.'
+      if ($script:AgentBinaryError) {
+        Write-Host ((Find-FaText 'reason:') + ' ' + (Find-FaText $script:AgentBinaryError)) -ForegroundColor Yellow
+      }
+      Write-Host 'the standalone Agent needs no Python - run the licence install again once GitHub is reachable.' -ForegroundColor Yellow
     }
     return $null
   }
@@ -1170,12 +1436,22 @@ function Get-AgentLauncher([switch]$Quiet) {
 # child process writes to a console nobody can see, so the same lines must go
 # through Write-Host to reach the page. The Agent prints key=value and this menu
 # never reformats it - that contract is older than this window.
-function Invoke-Agent([string[]]$Arguments, [switch]$Capture) {
+function Invoke-Agent([string[]]$Arguments, [switch]$Capture, [string]$Stdin) {
   $script:AgentOutput = ''
   $launcher = Get-AgentLauncher
   if (-not $launcher) { return 1 }
   $all = @($launcher.Args) + $Arguments
-  $text = (& $launcher.File @all 2>&1 | Out-String)
+  # A secret enters the child through its standard input, never through its
+  # command line: argv is readable by every other process on the machine (WMI,
+  # task manager, any log that records process starts) and a serial that travels
+  # there is copied wherever the OS keeps command lines. Piped text stays in this
+  # process and the pipe buffer, and nothing writes it to disk.
+  if ($PSBoundParameters.ContainsKey('Stdin')) {
+    $text = ($Stdin | & $launcher.File @all 2>&1 | Out-String)
+  }
+  else {
+    $text = (& $launcher.File @all 2>&1 | Out-String)
+  }
   $code = $LASTEXITCODE
   foreach ($line in ($text -split "`r?`n")) {
     if ($line -ne '') { Write-Host $line }
@@ -1436,9 +1712,16 @@ function Activate-Agent {
   if (-not $serial) { Write-Tag 'WARN' 'no serial was entered - nothing was changed.'; return }
   # No --product: the serial decides which product was bought (D-68), so this
   # one menu activates the assistant and the full licence alike.
-  $code = Invoke-Agent @('activate', '--serial', $serial)
+  #
+  # The serial is piped to the Agent, not passed to it: `activate` reads standard
+  # input when --serial is omitted (cmd_activate in the Agent). An argument would
+  # put the licence into the process command line, which every other program on
+  # this machine can read and which Windows copies into its process-creation
+  # logging; a clipboard step would put it somewhere the user cannot see either.
+  $code = Invoke-Agent @('activate') -Stdin $serial
+  $serial = $null
   switch ($code) {
-    0  { Write-Tag 'OK' 'the serial was accepted - the Expert is active on this machine.' }
+    0  { Write-Tag 'OK' 'the serial was accepted by the licence server.' }
     10 { Write-Tag 'FAIL' 'that serial is not valid - check for a typo in what you pasted.' }
     11 { Write-Tag 'FAIL' 'this serial was already used - ask support to move it to this machine.' }
     12 { Write-Tag 'FAIL' 'this machine could not be identified - send the device identity (item 6) to support.' }
@@ -1449,6 +1732,31 @@ function Activate-Agent {
     default { Write-Tag 'FAIL' "activation failed (code $code)." }
   }
   if ($code -eq 0) {
+    # Zero only says the Agent finished. Whether this machine now holds a licence,
+    # and whether the Expert can see it, is read back from the Agent's own answer -
+    # the same `status` the licence screen shows - instead of being assumed from an
+    # exit code. This is the difference between "the serial worked" and a claim
+    # about the state of the installation, and only the second one is worth
+    # printing after a purchase.
+    $fields = Get-AgentFields
+    $state = [string]$fields['status']
+    $folders = 0
+    [void][int]::TryParse([string]$fields['terminals'], [ref]$folders)
+    if (($state -eq 'ACTIVE' -or $state -eq 'GRACE') -and $folders -gt 0) {
+      Write-Tag 'OK' "the licence is verified on this machine and $folders MetaTrader folder(s) receive it."
+    }
+    elseif ($state -eq 'ACTIVE' -or $state -eq 'GRACE') {
+      Write-Tag 'WARN' 'the licence is active but no MetaTrader folder receives it yet - register the folder (item 3).'
+    }
+    elseif ($state) {
+      Write-Tag 'WARN' "the serial was accepted but the licence reads $state - refresh it (item 4)."
+    }
+    else {
+      Write-Tag 'WARN' 'the licence could not be read back - open the licence detail (item 2).'
+    }
+    # The renewal only happens if something runs it. Installed here, once the state
+    # is known to be good, and pointed at whatever actually runs the Agent.
+    $null = Sync-AgentTask
     Write-Host ''
     Write-Hint 'next, in MetaTrader 5:'
     Write-Hint '  1  open the chart you trade on'
@@ -1495,28 +1803,81 @@ function Show-AgentDevice {
   Write-Host ''
 }
 
+# What the hourly refresh must run. The standalone binary is the first choice: a
+# scheduled task starts in a non-interactive session whose PATH is not what this
+# window saw, where the Microsoft Store alias can be a reparse stub that stops
+# existing, and where a failure has no console to show it in. A task pointed at
+# python.exe is how a licence quietly stops being renewed.
+function Get-AgentAction {
+  if (Test-Path $AgentExe) { return @{ File = $AgentExe; Args = 'refresh' } }
+  $launcher = Get-AgentLauncher -Quiet
+  if (-not $launcher) { return $null }
+  $lead = ($launcher.Args | ForEach-Object { '"{0}" ' -f $_ }) -join ''
+  return @{ File = $launcher.File; Args = ($lead + 'refresh') }
+}
+
+# The command the installed task really runs, read back from its own definition.
+# `schtasks /Query /FO LIST` shows no action at all; the XML does. The two elements
+# are matched as text because the task scheduler's XML namespace makes property
+# access unreliable, and schtasks writes the executable path back quoted.
+function Get-AgentTaskPaths {
+  $answer = Invoke-AgentQuiet 'schtasks.exe' @('/Query', '/TN', $AgentTaskName, '/XML')
+  if ($answer.Code -ne 0) { return $null }
+  $command = ''
+  $arguments = ''
+  if ($answer.Text -match '(?is)<Command>(.*?)</Command>') { $command = ([string]$Matches[1]).Trim().Trim('"') }
+  if ($answer.Text -match '(?is)<Arguments>(.*?)</Arguments>') { $arguments = ([string]$Matches[1]).Trim() }
+  if (-not $command) { return $null }
+  return @{ File = $command; Args = $arguments }
+}
+
+function New-AgentTask {
+  $action = Get-AgentAction
+  if (-not $action) {
+    Write-MapsimError 'the licence Agent is not available - automatic refresh was not installed.' 'WARN'
+    return $false
+  }
+  $target = '"{0}" {1}' -f $action.File, $action.Args
+  $answer = Invoke-AgentQuiet 'schtasks.exe' @('/Create', '/SC', 'HOURLY', '/TN', $AgentTaskName, '/TR', $target, '/F')
+  if ($answer.Code -ne 0) {
+    Write-MapsimError 'the scheduled refresh could not be created.' 'WARN'
+    return $false
+  }
+  $null = Clear-AgentTaskBatteryFlags $AgentTaskName
+  return $true
+}
+
+# Create the refresh task, repair it, or leave it alone when it already starts the
+# right file. Idempotent, because both the installer and the switch call it: an
+# upgrade that moves the Agent from a script to a binary has to move the task with
+# it, or the machine looks installed while nothing renews the licence.
+function Sync-AgentTask([switch]$Quiet) {
+  $action = Get-AgentAction
+  if (-not $action) { return $false }
+  $have = Get-AgentTaskPaths
+  if ($have -and ($have.File -ieq [string]$action.File)) {
+    if (-not $Quiet) { Write-Host 'automatic licence refresh is installed (every hour).' }
+    return $true
+  }
+  if ($have -and -not $Quiet) {
+    Write-Host "the refresh task starts a file that is no longer the Agent ($($have.File)) - fixing it."
+  }
+  if (-not (New-AgentTask)) { return $false }
+  if (-not $Quiet) { Write-Host 'automatic licence refresh enabled (every hour).' }
+  return $true
+}
+
 function Toggle-AgentSchedule {
   # The same reason as Test-AgentSchedule: on a machine without the task,
   # schtasks answers with "ERROR: The system cannot find the file specified" on
   # stderr, and 2>&1 put that banner in the middle of the screen. Both streams
   # are dropped; the exit code alone decides which way the toggle goes.
-  $previous = $ErrorActionPreference
-  $ErrorActionPreference = 'Continue'
-  try { & schtasks.exe /Query /TN $AgentTaskName *> $null } finally { $ErrorActionPreference = $previous }
-  if ($LASTEXITCODE -eq 0) {
+  if (Test-AgentSchedule) {
     & schtasks.exe /Delete /TN $AgentTaskName /F | Out-Null
     Write-Host 'automatic licence refresh removed.'
     return
   }
-  $launcher = Get-AgentLauncher
-  if (-not $launcher) { return }
-  $target = '"{0}" {1}refresh' -f $launcher.File, (($launcher.Args | ForEach-Object { '"{0}" ' -f $_ }) -join '')
-  $null = & schtasks.exe /Create /SC HOURLY /TN $AgentTaskName /TR $target /F 2>&1
-  if ($LASTEXITCODE -eq 0) {
-    $null = Clear-AgentTaskBatteryFlags $AgentTaskName
-    Write-Host 'automatic licence refresh enabled (every hour).'
-  }
-  else { Write-MapsimError 'the scheduled refresh could not be created.' 'WARN' }
+  $null = Sync-AgentTask
 }
 
 # `schtasks /Create` writes DisallowStartIfOnBatteries and StopIfGoingOnBatteries
@@ -4042,6 +4403,104 @@ if ($UpdateNow) {
   return
 }
 
+# --------------------------------------------------------- install the licence half
+# The shop's launcher runs this bootstrap, and a customer who bought the Expert
+# should not have to discover that only the dashboard arrived. The licence Agent is
+# installed, the terminal is registered, an existing lease is never asked for
+# again, the refresh task is pointed at whatever actually runs the Agent, and the
+# Expert is deployed. Every step is idempotent, so the same command repairs a
+# machine that already has parts of the product.
+function Invoke-AgentBootstrap {
+  Write-Host ''
+  Ui-Head 'licence Agent'
+  if (-not (Install-Agent)) {
+    Write-MapsimError 'the licence Agent could not be installed - the Expert cannot be activated yet.'
+    return
+  }
+  if (Test-Path $AgentExe) {
+    Write-Host "  agent      : standalone build $((Get-AgentBinaryVersion))"
+  }
+  else {
+    Write-Host "  agent      : script $((Get-AgentFileVersion $AgentPy)) - this needs Python 3"
+  }
+  if (-not (Test-Path $AgentLeaseFile)) {
+    # No lease at all: the serial is the one thing nobody else can supply, so the
+    # menu asks for it once and pipes it to the Agent. It is never stored in the
+    # launcher, an environment variable or the clipboard.
+    Write-Host ''
+    Write-Hint 'this machine has no licence yet - paste the serial the shop sent you.'
+    Activate-Agent
+  }
+  else {
+    Write-Host ''
+    Write-Host 'a licence is already stored on this machine - nothing is asked for it again.'
+    $null = Get-AgentFields
+    if ((Get-AgentTerminalCount) -eq 0) { $null = Register-AgentTerminal '' }
+    $null = Sync-AgentTask -Quiet
+    $code = Invoke-Agent @('refresh')
+    if ($code -ne 0) { Write-Tag 'WARN' "the licence could not be refreshed (code $code) - the current lease keeps working." }
+  }
+  if (-not (Get-EaInstalledVersion)) {
+    Write-Host ''
+    Install-Ea ''
+  }
+  Show-InstallationState
+}
+
+# What is on this machine, one line per part, read back from the state instead of
+# from what the installer intended. "Installation complete" used to be printed when
+# only the dashboard had arrived: the Expert had no licence to read and nothing was
+# renewing it. Each line below answers a question that can be checked.
+function Show-InstallationState {
+  Write-Host ''
+  Ui-Head 'installation state'
+  $missing = @()
+  if (Test-Installed) {
+    $v = Get-InstalledVersion
+    if (-not $v) { $v = 'installed' }
+    Ui-Status 'Dashboard' 'OK' $v
+  }
+  else { Ui-Status 'Dashboard' 'FAIL' 'not installed'; $missing += 'Dashboard' }
+  if (Test-Path $AgentExe) {
+    Ui-Status 'Agent' 'OK' "standalone $((Get-AgentBinaryVersion))"
+  }
+  elseif (Test-Path $AgentPy) {
+    Ui-Status 'Agent' 'WARN' "script $((Get-AgentFileVersion $AgentPy)) - needs Python 3"
+    $missing += 'standalone Agent'
+  }
+  else { Ui-Status 'Agent' 'FAIL' 'not installed'; $missing += 'Agent' }
+  $state = ''
+  $folders = 0
+  if (Test-Path $AgentLeaseFile) {
+    $fields = Get-AgentFields
+    $state = [string]$fields['status']
+    [void][int]::TryParse([string]$fields['terminals'], [ref]$folders)
+  }
+  if ($state -eq 'ACTIVE') { Ui-Status 'Licence' 'OK' 'active' }
+  elseif ($state -eq 'GRACE') { Ui-Status 'Licence' 'WARN' 'in grace - refresh it (item 4)' }
+  elseif ($state) { Ui-Status 'Licence' 'FAIL' $state; $missing += 'Licence' }
+  else { Ui-Status 'Licence' 'FAIL' 'no licence on this machine'; $missing += 'Licence' }
+  if ($folders -gt 0) { Ui-Status 'Terminals' 'OK' "$folders folder(s) receive the licence" }
+  else { Ui-Status 'Terminals' 'FAIL' 'no MetaTrader folder registered'; $missing += 'terminal folder' }
+  if (Test-AgentSchedule) {
+    $kind = 'OK'
+    $note = 'every hour'
+    if (-not (Test-Path $AgentExe)) { $kind = 'WARN'; $note = 'every hour - runs through Python' }
+    Ui-Status 'Auto refresh' $kind $note
+  }
+  else { Ui-Status 'Auto refresh' 'FAIL' 'not installed'; $missing += 'refresh task' }
+  $ea = Get-EaInstalledVersion
+  if ($ea) { Ui-Status 'Expert' 'OK' $ea }
+  else { Ui-Status 'Expert' 'FAIL' 'not installed'; $missing += 'Expert' }
+  Write-Host ''
+  if ($missing.Count -eq 0) {
+    Write-Tag 'OK' 'the dashboard, the licence and the Expert are installed on this machine.'
+  }
+  else {
+    Write-Tag 'WARN' ("not complete yet: " + ($missing -join ', ') + ' - open Mapsim_BOT and follow the lines above.')
+  }
+}
+
 if ($Bootstrap) {
   if (-not (Test-Installed)) { Install-Dashboard }
   else { Install-Self; Write-Shim }
@@ -4079,6 +4538,7 @@ if ($Bootstrap) {
       Write-Host "the dashboard is already running (pid $(Get-DashboardPid))."
     }
   }
+  Invoke-AgentBootstrap
   Write-Host ''
   Write-Host "done. From now on manage everything with:  $ShimPath"
   return
