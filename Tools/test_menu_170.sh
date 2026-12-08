@@ -1,0 +1,236 @@
+#!/bin/sh
+# Offline harness for mapsim-menu.sh 1.7.0: the Expert build catalogue.
+#
+# The functions are lifted out of the menu file by name, so nothing here installs,
+# downloads or touches an installed product. Each one is then asked the questions a
+# customer's machine would ask: which builds exist, which one belongs here, what
+# happens when the digest disagrees, and whether a refusal written by MetaTrader is
+# told apart from the same refusal a day older.
+#
+# Run it from a checkout with no arguments: it finds Dashboard_Release/mapsim-menu.sh
+# beside the Tools/ folder this file lives in. Pass a path to test a working copy.
+set -u
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)
+[ -n "$here" ] || here=.
+def_src="$here/../Dashboard_Release/mapsim-menu.sh"
+[ -f "$def_src" ] || def_src="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.sh"
+SRC=${1:-$def_src}
+def_repo="$here/.."
+[ -f "$def_repo/Tools/ea-builds.ps1" ] || def_repo="d:/MP/GitHub/Mapsim_Assistance_Bot"
+REPO_DIR=${2:-$def_repo}
+fails=0
+skips=0
+
+if [ ! -f "$SRC" ]; then
+  echo "harness cannot find the menu file: $SRC" >&2
+  exit 2
+fi
+
+say_ok() { printf '  ok    %s\n' "$1"; }
+say_fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+say_skip() { printf '  skip  %s\n' "$1"; skips=$((skips + 1)); }
+check() { if [ "${1:-1}" = "0" ]; then say_ok "${2:-unnamed check}"; else say_fail "${2:-unnamed check}"; fi; }
+
+# ea_build_select reports through globals as well as stdout, and a command
+# substitution would run it in a subshell and lose them. So the row goes to a file
+# and the globals stay in this shell - the same way the menu uses them.
+choose() { # choose <policy-argument> <targets file>
+  ea_build_policy "$1"
+  ea_build_select "$2" > "$WORK/select.out"
+  CHOSE=$(cut -d'|' -f1 "$WORK/select.out")
+}
+
+# ---------------------------------------------------------------- 1. the file itself
+printf -- '--- 1. syntax and the promises the file makes\n'
+sh -n "$SRC" 2>/dev/null
+check $? "the file parses as POSIX shell (sh -n)"
+grep -q '^MENU_VERSION=1\.7\.0' "$SRC"
+check $? "menu version is 1.7.0"
+grep -q "MENU_VERSION=1\.7\.0" "/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1" ||
+  grep -q "'1\.7\.0'" "/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
+check $? "the Windows menu carries the same version"
+
+# A name cannot state an instruction set; no live line may claim otherwise.
+left=$(sed 's/#.*//' "$SRC" | grep -c '32-bit Windows build\|no Windows build found')
+check $([ "$left" = "0" ] && echo 0 || echo 1) "the old 32-bit claim is gone from the code ($left left)"
+
+# ---------------------------------------------------------------- 2. the functions
+# Extract one function: from 'name() {' to the first line that is exactly '}'.
+extract() {
+  awk -v fn="$1" '
+    $0 ~ "^"fn"\\(\\) \\{" { inside = 1 }
+    inside { print }
+    inside && $0 == "}" { exit }
+  ' "$SRC"
+}
+
+printf -- '--- 2. the catalogue functions exist and load\n'
+FUNCS="ea_state_value ea_installed_target ea_installed_at ea_cpu_profile ea_has_flags
+ea_targets_rows ea_targets_default ea_build_policy ea_build_select ea_file_sha256
+ea_required_arch ea_load_fault ea_repair_build ea_tag_drift ea_pick_expert"
+for f in $FUNCS; do
+  body=$(extract "$f")
+  check $([ -n "$body" ] && echo 0 || echo 1) "$f is defined"
+done
+
+# The globals the extracted code reads, and the stubs it calls.
+OS=Linux
+ARCH=x86_64
+REPO="MAPSIM-co/Mapsim_Assistance_Bot"
+MENU_CMD=Mapsim_BOT
+EA_SUBFOLDER=Mapsim_Assistance_Bot
+UPDATE_HTTP_TIMEOUT=15
+EA_BUILD_REQUEST=""
+FAKE_MQL5=""
+WORK=$(mktemp -d 2>/dev/null) || { echo "no mktemp" >&2; exit 2; }
+CONFIG_DIR="$WORK/config"
+EA_STATE="$CONFIG_DIR/ea-state.env"
+EA_CACHE_FILE="$CONFIG_DIR/ea-cache"
+mkdir -p "$CONFIG_DIR"
+msg_ok() { printf 'ok: %s\n' "$*"; }
+msg_err() { printf 'err: %s\n' "$*" >&2; }
+msg_warn() { printf 'warn: %s\n' "$*"; }
+ask_default() { printf '%s' "$2"; }
+wants_back() { return 1; }
+ea_find_mql5() { printf '%s\n' "$FAKE_MQL5"; }
+ea_installed_version() { ea_state_value EA_VERSION; }
+
+eval "$(for f in $FUNCS; do extract "$f"; printf '\n'; done)"
+
+# ---------------------------------------------------------------- 3. the real catalogue
+printf -- '--- 3. the manifest the repository writes\n'
+REAL="$REPO_DIR/Expert/Builds/targets.env"
+if [ -f "$REAL" ]; then
+  rows=$(ea_targets_rows "$REAL")
+  check $([ -n "$rows" ] && echo 0 || echo 1) "targets.env parses"
+  check $([ "$(ea_targets_default "$REAL")" = "x64-regular" ] && echo 0 || echo 1) "default is x64-regular"
+  n=$(printf '%s\n' "$rows" | wc -l | tr -d ' ')
+  check $([ "$n" = "1" ] && echo 0 || echo 1) "exactly one build is published so far ($n)"
+  sha=$(printf '%s\n' "$rows" | cut -d'|' -f4)
+  file="$REPO_DIR/$(printf '%s\n' "$rows" | cut -d'|' -f7)"
+  got=$(ea_file_sha256 "$file")
+  check $([ -n "$got" ] && [ "$got" = "$sha" ] && echo 0 || echo 1) "the recorded digest is the file's digest"
+else
+  say_skip "no targets.env in $REPO_DIR yet"
+fi
+
+# ---------------------------------------------------------------- 4. a full catalogue
+ALL="$WORK/all.env"
+{
+  echo "schema|1"
+  echo "default|x64-regular"
+  echo "packaged|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5"
+  echo "x64-regular|1|10||aaa|773130|Mapsim_Assistance_Bot.ex5|Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5"
+  echo "avx|1|20|avx|bbb|773200|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx/Mapsim_Assistance_Bot.ex5"
+  echo "avx2|1|30|avx2+fma|ccc|775870|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx2/Mapsim_Assistance_Bot.ex5"
+  echo "avx512|1|40|avx512f+fma|ddd|776100|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx512/Mapsim_Assistance_Bot.ex5"
+} > "$ALL"
+check $([ "$(ea_targets_rows "$ALL" | wc -l | tr -d ' ')" = "4" ] && echo 0 || echo 1) "four published builds are seen"
+EMPTY="$WORK/none.env"
+printf 'schema|1\ndefault|x64-regular\nx64-regular|0|10|||||\n' > "$EMPTY"
+check $([ -z "$(ea_targets_rows "$EMPTY")" ] && echo 0 || echo 1) "an unpublished row is not a build"
+
+# ---------------------------------------------------------------- 5. what each machine gets
+printf -- '--- 5. the choice, per machine and per policy\n'
+EA_SELECT_KIND=""
+EA_SELECT_WHY=""
+# machine <arch> <flags> <detectable> <request> <targets>  -> CHOSE / EA_SELECT_KIND / EA_SELECT_WHY
+machine() {
+  ARCH=$1
+  ea_cpu_profile
+  EA_CPU_FLAGS=$2
+  EA_CPU_DETECTABLE=$3
+  choose "$4" "$5"
+}
+machine x86_64 "avx avx2 fma" 1 portable "$ALL"
+check $([ "$CHOSE" = "x64-regular" ] && echo 0 || echo 1) "default on an AVX2 Linux box: x64-regular"
+machine x86_64 "avx avx2 fma" 1 best "$ALL"
+check $([ "$CHOSE" = "avx2" ] && [ "$EA_SELECT_KIND" = "best" ] && echo 0 || echo 1) "best with avx2+fma: avx2"
+machine x86_64 "avx avx2 fma avx512f" 1 best "$ALL"
+check $([ "$CHOSE" = "avx512" ] && echo 0 || echo 1) "best with avx512f: avx512"
+machine x86_64 "sse4_2 fpu vme de" 1 best "$ALL"
+check $([ "$CHOSE" = "x64-regular" ] && echo 0 || echo 1) "best on an older CPU: x64-regular"
+machine aarch64 "" 1 best "$ALL"
+check $([ "$CHOSE" = "x64-regular" ] && echo 0 || echo 1) "best on ARM64: x64-regular (no AVX exists there)"
+machine x86_64 "" 0 best "$ALL"
+check $([ "$CHOSE" = "avx512" ] && [ "$EA_SELECT_KIND" = "best-unverified" ] && echo 0 || echo 1) "best with unreadable flags: the deepest build, marked unverified"
+case "$EA_SELECT_WHY" in
+  *"MetaTrader's log decides"*) check 0 "and the reason says the terminal has the last word" ;;
+  *) check 1 "and the reason says the terminal has the last word ($EA_SELECT_WHY)" ;;
+esac
+choose avx2 "$ALL"
+check $([ "$CHOSE" = "avx2" ] && echo 0 || echo 1) "a typed target pins it"
+choose "pin:avx" "$ALL"
+check $([ "$CHOSE" = "avx" ] && echo 0 || echo 1) "pin: syntax works"
+choose not-a-target "$ALL"
+check $([ -z "$CHOSE" ] && echo 0 || echo 1) "an unknown target selects nothing"
+case "$EA_SELECT_WHY" in
+  *"published: x64-regular"*) check 0 "and it names what is published" ;;
+  *) check 1 "and it names what is published ($EA_SELECT_WHY)" ;;
+esac
+choose best "$EMPTY"
+check $([ -z "$CHOSE" ] && [ "$EA_SELECT_WHY" = "the catalogue lists no published build" ] && echo 0 || echo 1) "an empty catalogue says so"
+
+# ---------------------------------------------------------------- 6. the policy knob
+printf -- '--- 6. how the choice is asked for\n'
+ea_build_policy ""
+EA_BUILD_REQUEST=""
+check $([ "$EA_POLICY_MODE" = "portable" ] && echo 0 || echo 1) "no request means portable"
+ea_build_policy "BEST"
+check $([ "$EA_POLICY_MODE" = "best" ] && echo 0 || echo 1) "best is case-insensitive"
+EA_BUILD_REQUEST=avx2
+ea_build_policy ""
+check $([ "$EA_POLICY_MODE" = "pin" ] && [ "$EA_POLICY_PIN" = "avx2" ] && echo 0 || echo 1) "the environment is honoured when nothing was typed"
+ea_build_policy portable
+check $([ "$EA_POLICY_MODE" = "portable" ] && echo 0 || echo 1) "a typed request beats the environment"
+EA_BUILD_REQUEST=""
+
+# ---------------------------------------------------------------- 7. the terminal decides
+printf -- '--- 7. the refusal is read out of MetaTrader log\n'
+check $([ "$(ea_required_arch "19:51:15.001 ; your CPU architecture does not allow to run the file 'x.ex5': AVX2 required, you have X64 only")" = "AVX2" ] && echo 0 || echo 1) "the required instruction set is read from the line"
+check $([ -z "$(ea_required_arch '19:51:15.001 ; nothing interesting here')" ] && echo 0 || echo 1) "an unrelated line names no architecture"
+FAKE_MQL5="$WORK/MQL5"
+mkdir -p "$FAKE_MQL5/Logs"
+TODAY=$(date +%Y%m%d)
+printf '12:00:00.001 ; an unrelated line\n' > "$FAKE_MQL5/Logs/$TODAY.log"
+ea_load_fault
+check $([ -z "$EA_FAULT_LINE" ] && echo 0 || echo 1) "a log without a refusal is no fault"
+printf "%s ; your CPU architecture does not allow to run the file 'x.ex5': AVX2 required, you have X64 only\n" \
+  "$(date +%H:%M:%S)" >> "$FAKE_MQL5/Logs/$TODAY.log"
+printf 'EA_VERSION=v24.0.48\nEA_TARGET=avx2\nEA_INSTALLED_AT=%s\n' "$(($(date +%s) - 3600))" > "$EA_STATE"
+ea_load_fault
+check $([ "$EA_FAULT_FRESH" = "1" ] && echo 0 || echo 1) "a refusal written after the install is fresh"
+printf 'EA_VERSION=v24.0.48\nEA_TARGET=avx2\nEA_INSTALLED_AT=%s\n' "$(($(date +%s) + 3600))" > "$EA_STATE"
+ea_load_fault
+check $([ "$EA_FAULT_FRESH" = "0" ] && [ -n "$EA_FAULT_LINE" ] && echo 0 || echo 1) "a refusal from before the install is history, not a new failure"
+check $([ "$(ea_installed_target)" = "avx2" ] && echo 0 || echo 1) "the installed target is read back from the state"
+if command -v iconv >/dev/null 2>&1; then
+  printf '10:00:00.001 ; your CPU architecture does not allow to run the file: AVX512 required\n' |
+    iconv -f UTF-8 -t UTF-16LE > "$FAKE_MQL5/Logs/$TODAY.log" 2>/dev/null
+  printf 'EA_VERSION=v24.0.48\nEA_TARGET=avx512\nEA_INSTALLED_AT=%s\n' "$(date +%s)" > "$EA_STATE"
+  ea_load_fault
+  check $([ "$EA_FAULT_FRESH" = "1" ] && [ "$(ea_required_arch "$EA_FAULT_LINE")" = "AVX512" ] && echo 0 || echo 1) "a real UTF-16 log is readable"
+else
+  say_skip "no iconv: the UTF-16 log path was not exercised"
+fi
+
+# ---------------------------------------------------------------- 8. the legacy package
+printf -- '--- 8. a tag with no catalogue still installs\n'
+LEG="$WORK/Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot"
+mkdir -p "$LEG"
+printf 'old\n' > "$LEG/Mapsim_Assistance_Bot.ex5"
+printf 'new\n' > "$LEG/Mapsim_Assistance_Bot_AVX2.ex5"
+got=$(ea_pick_expert "$WORK/Expert/Meta_trader_5" 2>/dev/null)
+check $([ "$(basename "${got:-}")" = "Mapsim_Assistance_Bot.ex5" ] && echo 0 || echo 1) "the canonical file is preferred over a name-suffixed one"
+check $([ "$(ea_pick_expert "$WORK/nonexistent" 2>/dev/null)" = "" ] && echo 0 || echo 1) "no .ex5 is reported as nothing, not as a guess"
+
+printf '\n'
+if [ "$fails" -gt 0 ]; then
+  printf 'harness failed: %s problem(s), %s skipped.\n' "$fails" "$skips"
+  rm -rf "$WORK"
+  exit 1
+fi
+printf 'harness ok: the shell menu reads the catalogue, picks per CPU and reads the terminal back (%s skipped).\n' "$skips"
+rm -rf "$WORK"
+exit 0

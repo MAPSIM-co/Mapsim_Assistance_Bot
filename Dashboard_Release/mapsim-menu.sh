@@ -11,6 +11,7 @@
 #   Mapsim_BOT --bootstrap    non-interactive install (used by install.sh)
 #   Mapsim_BOT --auto-update  unattended update pass (what the hourly timer runs)
 #   Mapsim_BOT --update-now   update everything now, whatever the policy says
+#   Mapsim_BOT --expert-build best   install the most capable build this CPU can run
 #
 set -u
 
@@ -26,7 +27,7 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # when the published value is greater. It is the one number the control centre
 # uses: the Windows file carries the same value and both are bumped together, so
 # a customer reads the same version on every platform.
-MENU_VERSION=1.6.0
+MENU_VERSION=1.7.0
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -3028,6 +3029,279 @@ ea_installed_path() {
   [ -f "$EA_STATE" ] && grep -E '^EA_MQL5=' "$EA_STATE" | tail -n 1 | cut -d= -f2- || true
 }
 
+# ------------------------------------------------------------- published builds
+#
+# MetaEditor compiles an Expert for one instruction set at a time. X64 Regular runs
+# on every 64-bit CPU; AVX, AVX2 and AVX512 run only on machines that carry those
+# units, and a machine without them does not run the file more slowly - the terminal
+# refuses it. The repository therefore publishes one build per target and lists them
+# in Expert/Builds/targets.env, written from the real files by Tools/ea-builds.ps1:
+#
+#   schema|1
+#   default|x64-regular
+#   packaged|Expert/Meta_trader_5/Experts/.../Mapsim_Assistance_Bot.ex5
+#   id|present|rank|requires|sha256|bytes|install_as|path
+#
+# Both menus read that one format, because it needs no JSON parser and cannot be
+# misread by an old shell. Unlike Windows, macOS and Linux do publish the CPU's
+# instruction flags, so 'best' is decided here from facts and the chosen file is then
+# checked against the digest the catalogue recorded.
+EA_BUILD_REQUEST="${MAPSIM_EA_BUILD:-}"
+
+# ea_state_value KEY -> the last value written for KEY in the install state.
+ea_state_value() {
+  [ -f "$EA_STATE" ] || return 0
+  grep -E "^$1=" "$EA_STATE" 2>/dev/null | tail -n 1 | cut -d= -f2- || true
+}
+
+ea_installed_target() { ea_state_value EA_TARGET; }
+
+ea_installed_at() { ea_state_value EA_INSTALLED_AT; }
+
+# What this CPU offers, as a space separated flag list. EA_CPU_DETECTABLE=0 means the
+# system told us nothing, which is different from telling us nothing is available.
+ea_cpu_profile() {
+  EA_CPU_FLAGS=""
+  EA_CPU_DETECTABLE=1
+  EA_CPU_WHY=""
+  case "$ARCH" in
+    aarch64|arm64|armv7*|ppc64*|riscv64|sun4*)
+      # Not x86-64 at all: no AVX build can ever run here, and that is known without
+      # reading a flag register.
+      EA_CPU_WHY="this CPU is not x86-64, so no AVX build can ever run on it"
+      return 0
+      ;;
+  esac
+  if [ "$OS" = "Linux" ]; then
+    if [ -r /proc/cpuinfo ]; then
+      EA_CPU_FLAGS=$(sed -n 's/^flags[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n 1)
+    fi
+    if [ -z "$EA_CPU_FLAGS" ] && command -v lscpu >/dev/null 2>&1; then
+      EA_CPU_FLAGS=$(lscpu 2>/dev/null | sed -n 's/^Flags:[[:space:]]*//p' | head -n 1)
+    fi
+  elif [ "$OS" = "Darwin" ] && command -v sysctl >/dev/null 2>&1; then
+    for pair in avx:hw.optional.avx1_0 avx2:hw.optional.avx2_0; do
+      if [ "$(sysctl -n "${pair##*:}" 2>/dev/null || true)" = "1" ]; then
+        EA_CPU_FLAGS="$EA_CPU_FLAGS ${pair%%:*}"
+      fi
+    done
+    case " $EA_CPU_FLAGS " in
+      # Every CPU that has AVX2 also has FMA3 (Intel Haswell 2013, AMD Excavator
+      # 2015 and later), so the second flag the catalogue asks for is implied.
+      *" avx2 "*) EA_CPU_FLAGS="$EA_CPU_FLAGS fma" ;;
+    esac
+    # macOS publishes nothing about AVX-512, so an avx512 build can never be
+    # confirmed here and the selector stops at the deepest flag it can prove.
+  else
+    EA_CPU_DETECTABLE=0
+    EA_CPU_WHY="this system publishes no CPU instruction flags"
+    return 0
+  fi
+  if [ -z "$EA_CPU_FLAGS" ]; then
+    EA_CPU_WHY="this CPU reports no accelerated instruction set"
+  fi
+  return 0
+}
+
+# ea_has_flags "avx2+fma" -> is every one of those flags present?
+ea_has_flags() {
+  for f in $(printf '%s' "${1:-}" | tr '+' ' '); do
+    case " $EA_CPU_FLAGS " in
+      *" $f "*) : ;;
+      *) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# The rows of a published build: id|rank|requires|sha256|bytes|install_as|path
+ea_targets_rows() {
+  [ -f "${1:-}" ] || return 0
+  sed -n 's/^\([a-z0-9][a-z0-9-]*\)|1|\([0-9]\{1,4\}\)|\([^|]*\)|\([^|]*\)|\([^|]*\)|\([^|]*\)|\(.*\)$/\1|\2|\3|\4|\5|\6|\7/p' "$1"
+}
+
+ea_targets_default() {
+  [ -f "${1:-}" ] || return 0
+  sed -n 's/^default|//p' "$1" | head -n 1
+}
+
+# portable | best | pin:<target>. An explicit request wins over the environment, and
+# the environment over the default, so an unattended run can be steered without
+# editing anything and a typed command still beats both.
+ea_build_policy() {
+  r="${1:-$EA_BUILD_REQUEST}"
+  r=$(printf '%s' "$r" | tr 'A-Z' 'a-z' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  EA_POLICY_MODE="portable"
+  EA_POLICY_PIN=""
+  [ -z "$r" ] && return 0
+  case "$r" in
+    portable|default|regular|safe) return 0 ;;
+    best|auto|fastest|maximum) EA_POLICY_MODE="best"; return 0 ;;
+    pin:*) EA_POLICY_MODE="pin"; EA_POLICY_PIN="${r#pin:}"; return 0 ;;
+  esac
+  EA_POLICY_MODE="pin"
+  EA_POLICY_PIN="$r"
+  return 0
+}
+
+# ea_build_select <targets.env> -> prints the chosen row (empty for none) and sets
+# EA_SELECT_KIND / EA_SELECT_WHY, because a customer told 'avx2' without a reason has
+# no way to ask whether the menu was clever or lucky.
+ea_build_select() {
+  file="${1:-}"
+  rows=$(ea_targets_rows "$file")
+  EA_SELECT_KIND="$EA_POLICY_MODE"
+  EA_SELECT_WHY=""
+  if [ -z "$rows" ]; then
+    EA_SELECT_WHY="the catalogue lists no published build"
+    echo ""
+    return 0
+  fi
+  default=$(ea_targets_default "$file")
+  if [ "$EA_POLICY_MODE" = "pin" ]; then
+    row=$(printf '%s\n' "$rows" | grep "^$EA_POLICY_PIN|" | head -n 1 || true)
+    if [ -n "$row" ]; then
+      EA_SELECT_WHY="asked for the $EA_POLICY_PIN build"
+      printf '%s\n' "$row"
+      return 0
+    fi
+    listed=$(printf '%s\n' "$rows" | cut -d'|' -f1 | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+    EA_SELECT_WHY="no published build called '$EA_POLICY_PIN' (published: $listed)"
+    echo ""
+    return 0
+  fi
+  if [ "$EA_POLICY_MODE" = "portable" ]; then
+    row=$(printf '%s\n' "$rows" | grep "^$default|" | head -n 1 || true)
+    if [ -n "$row" ]; then
+      EA_SELECT_WHY="the default build runs on every 64-bit CPU"
+      printf '%s\n' "$row"
+      return 0
+    fi
+    row=$(printf '%s\n' "$rows" | LC_ALL=C sort -t'|' -k2,2n | head -n 1)
+    EA_SELECT_WHY="no $default build is published, so the most portable one available ($(printf '%s' "$row" | cut -d'|' -f1)) was taken"
+    printf '%s\n' "$row"
+    return 0
+  fi
+  if [ "$EA_CPU_DETECTABLE" -eq 1 ]; then
+    best=""
+    bestrank=-1
+    while IFS= read -r row; do
+      [ -n "$row" ] || continue
+      rank=$(printf '%s' "$row" | cut -d'|' -f2)
+      if ea_has_flags "$(printf '%s' "$row" | cut -d'|' -f3)"; then
+        if [ "$rank" -gt "$bestrank" ]; then
+          bestrank="$rank"
+          best="$row"
+        fi
+      fi
+    done <<EOF
+$rows
+EOF
+    if [ -n "$best" ]; then
+      EA_SELECT_WHY="this CPU reports $(printf '%s' "$best" | cut -d'|' -f3), and no published build asks for more"
+      printf '%s\n' "$best"
+      return 0
+    fi
+    row=$(printf '%s\n' "$rows" | grep "^$default|" | head -n 1 || true)
+    if [ -n "$row" ]; then
+      EA_SELECT_WHY="this CPU reports no accelerated instruction set, so the portable build is the only one it can run"
+      printf '%s\n' "$row"
+      return 0
+    fi
+  fi
+  top=$(printf '%s\n' "$rows" | LC_ALL=C sort -t'|' -k2,2nr | head -n 1)
+  EA_SELECT_KIND="best-unverified"
+  EA_SELECT_WHY="${EA_CPU_WHY:-this system reports no usable CPU flags}; the most specific published build ($(printf '%s' "$top" | cut -d'|' -f1)) was tried and MetaTrader's log decides"
+  printf '%s\n' "$top"
+}
+
+ea_file_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" 2>/dev/null | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1
+  else
+    echo ""
+  fi
+}
+
+# The instruction set the terminal asked for, read out of its own words. The log
+# writes 'AVX2 required, you have X64 only': the comma becomes a space, and a space
+# is appended so a line that stops right after 'required' still matches.
+ea_required_arch() {
+  printf '%s ' "${1:-}" | tr ',' ' ' |
+    sed -n 's/.*[[:space:]]\([A-Za-z0-9]*\)[[:space:]]required[[:space:]].*/\1/p' |
+    head -n 1 | tr 'a-z' 'A-Z'
+}
+
+# MetaTrader writes the refusal of an unrunnable build only to its own log, and
+# writes it in UTF-16, so the NUL bytes are stripped before grep looks. Sets
+# EA_FAULT_LINE (empty when the log says nothing) and EA_FAULT_FRESH (1 when the
+# refusal came after this install rather than being history).
+ea_load_fault() {
+  EA_FAULT_LINE=""
+  EA_FAULT_FRESH=0
+  since=$(ea_installed_at)
+  case "${since:-}" in ''|*[!0-9]*) since=0 ;; esac
+  today=$(date +%Y%m%d)
+  yday=$(date -d yesterday +%Y%m%d 2>/dev/null || date -v-1d +%Y%m%d 2>/dev/null || echo "")
+  mql5=$(ea_find_mql5)
+  [ -z "$mql5" ] && return 0
+  stale=""
+  while IFS= read -r base; do
+    [ -n "$base" ] || continue
+    [ -d "$base/Logs" ] || continue
+    for f in "$base"/Logs/*.log; do
+      [ -f "$f" ] || continue
+      case "$(basename "$f" .log)" in
+        "$today"|"$yday") : ;;
+        *) continue ;;
+      esac
+      line=$(tr -d '\000' < "$f" 2>/dev/null | grep -i 'CPU architecture does not allow' | tail -n 1 || true)
+      [ -n "$line" ] || continue
+      fresh=1
+      if [ "$since" -gt 0 ]; then
+        m=$(stat -c %Y "$f" 2>/dev/null || true)
+        [ -z "$m" ] && m=$(stat -f %m "$f" 2>/dev/null || true)
+        case "${m:-}" in
+          ''|*[!0-9]*) : ;;
+          *) [ "$m" -lt "$since" ] && fresh=0 ;;
+        esac
+      fi
+      if [ "$fresh" -eq 1 ]; then
+        EA_FAULT_LINE="$line"
+        EA_FAULT_FRESH=1
+        return 0
+      fi
+      [ -z "$stale" ] && stale="$line"
+    done
+  done <<EOF
+$mql5
+EOF
+  EA_FAULT_LINE="$stale"
+  EA_FAULT_FRESH=0
+  return 0
+}
+
+# The usual order of events: the menu installs an accelerated build, closes, and the
+# customer restarts MetaTrader afterwards - which is when the terminal decides it
+# cannot run the file. Nothing is printed at that moment, so the refusal is read on
+# the next run and answered there by installing the portable build of the same
+# version. It is not done silently: the line above the install says what was refused.
+ea_repair_build() {
+  version=$(ea_installed_version)
+  [ -z "$version" ] && return 1
+  target=$(ea_installed_target)
+  case "$target" in
+    ''|unlabelled|x64-regular) return 1 ;;
+  esac
+  ea_load_fault
+  [ "$EA_FAULT_FRESH" -eq 1 ] || return 1
+  echo "MetaTrader refused the $target Expert on this machine - installing the portable build of $version."
+  ea_install "$version" --auto --build portable
+  return 0
+}
+
 # Print detected MT5 MQL5 folders, one per line.
 ea_find_mql5() {
   mt5_bases | while IFS= read -r base; do
@@ -3036,10 +3310,13 @@ ea_find_mql5() {
   done | awk '!seen[$0]++'
 }
 
-# Pick the right .ex5 for this OS from the extracted package root. A package
-# carries several builds (Win-32bit, Win 64bit, macOS) inside sub folders, so the
-# first one found is not the newest. The version lives in the file name and a
-# 64-bit Windows build always beats a 32-bit one.
+# Pick the .ex5 to install from a package that carries no build catalogue - a tag
+# published before Expert/Builds existed. Names are matched only to narrow the list
+# for this OS; an earlier revision read the missing '64' in
+# Mapsim_Assistance_Bot.ex5 as proof of a 32-bit Windows build, and no file name can
+# state an instruction set. That claim sent customers chasing a problem that did not
+# exist, so this function makes no claim at all: it returns a file and says which one
+# it returned. Whether the machine can run it is answered from MetaTrader's log.
 ea_pick_expert() {
   src="$1"
   case "$OS" in
@@ -3054,37 +3331,50 @@ ea_pick_expert() {
   builds=$(printf '%s\n' "$all" | grep -i "$pref" || true)
   if [ -z "$builds" ]; then
     builds="$all"
-    echo "note: no '$pref' build found - using the newest build available" >&2
-  fi
-  if [ "$OS" != "Darwin" ]; then
-    sixtyfour=$(printf '%s\n' "$builds" | grep -F '64' || true)
-    if [ -n "$sixtyfour" ]; then
-      builds="$sixtyfour"
+    if [ "$(printf '%s\n' "$all" | wc -l | tr -d ' ')" -gt 1 ]; then
+      echo "note: no '$pref' file in this package - every published Expert was considered" >&2
     fi
   fi
-  if [ "$(printf '%s\n' "$builds" | wc -l | tr -d ' ')" -gt 1 ]; then
-    echo "'$pref' builds in this package:" >&2
-    printf '%s\n' "$builds" | while IFS= read -r b; do
-      echo "  $(basename "$b")  ($(wc -c < "$b" | tr -d ' ') bytes)" >&2
-    done
-  fi
-  # Sort by file name, not by path: 'Win -64bit' sorts before 'Win-32bit'.
-  picked=$(printf '%s\n' "$builds" | while IFS= read -r b; do
-    printf '%s\t%s\n' "$(basename "$b")" "$b"
-  done | LC_ALL=C sort | tail -n 1 | cut -f 2-)
-  if [ "$OS" != "Darwin" ]; then
-    case "$picked" in
-      *64*) : ;;
-      *) echo "warning: $(basename "$picked") is a 32-bit Windows build and MetaTrader 5 runs 64-bit Experts." >&2 ;;
-    esac
+  # The canonical name this product publishes; anything else is listed so the user
+  # can see what was chosen from.
+  picked=$(printf '%s\n' "$builds" | grep "/$EA_SUBFOLDER.ex5$" | head -n 1 || true)
+  if [ -z "$picked" ]; then
+    if [ "$(printf '%s\n' "$builds" | wc -l | tr -d ' ')" -gt 1 ]; then
+      echo "Expert files in this package:"
+      printf '%s\n' "$builds" | while IFS= read -r b; do
+        echo "  $(basename "$b")  ($(wc -c < "$b" | tr -d ' ') bytes)"
+      done
+    fi
+    picked=$(printf '%s\n' "$builds" | while IFS= read -r b; do
+      printf '%s\t%s\n' "$(basename "$b")" "$b"
+    done | LC_ALL=C sort | tail -n 1 | cut -f 2-)
   fi
   echo "$picked"
 }
 
-# ea_install <version> [--auto]
+# The tag is what an install downloads, main is what the maintainer pushed. Two
+# different blobs mean the published tag no longer holds the newest build, which is
+# the one thing a customer cannot fix from their side. A rate limit returns nothing,
+# exactly like no drift.
+ea_tag_drift() {
+  version="${1:-}"
+  [ -z "$version" ] && return 0
+  api="https://api.github.com/repos/$REPO/contents/Expert/Meta_trader_5/Experts/$EA_SUBFOLDER/$EA_SUBFOLDER.ex5"
+  tag_sha=$(curl -fsSL --max-time "$UPDATE_HTTP_TIMEOUT" "$api?ref=$version" 2>/dev/null | grep -o '"sha": *"[0-9a-f]\{40\}"' | head -n 1 | sed 's/.*"\([0-9a-f]\{40\}\)"/\1/' || true)
+  head_sha=$(curl -fsSL --max-time "$UPDATE_HTTP_TIMEOUT" "$api?ref=main" 2>/dev/null | grep -o '"sha": *"[0-9a-f]\{40\}"' | head -n 1 | sed 's/.*"\([0-9a-f]\{40\}\)"/\1/' || true)
+  if [ -n "$tag_sha" ] && [ -n "$head_sha" ] && [ "$tag_sha" != "$head_sha" ]; then
+    echo "the tag $version is not the newest Expert build"
+  fi
+  return 0
+}
+
+# ea_install <version> [--auto] [--build portable|best|<target>]
 # --auto is the unattended path used by the update pass: it never asks anything,
 # because no user is there to answer, and it installs into every terminal found
 # on this machine so an open chart can be re-attached to the new build.
+# --build chooses which published CPU target lands here, for this run only;
+# MAPSIM_EA_BUILD is the unattended equivalent and the portable build is what
+# happens when nobody asks for anything.
 ea_install() {
   if ! command -v unzip >/dev/null 2>&1; then
     echo "error: 'unzip' is required but was not found." >&2
@@ -3092,9 +3382,17 @@ ea_install() {
   fi
   ea_auto=0
   version=""
+  want_build=""
+  ea_next_build=0
   for ea_arg in "$@"; do
+    if [ "$ea_next_build" -eq 1 ]; then
+      want_build="$ea_arg"
+      ea_next_build=0
+      continue
+    fi
     case "$ea_arg" in
       --auto) ea_auto=1 ;;
+      --build|--expert-build) ea_next_build=1 ;;
       *) [ -z "$version" ] && version="$ea_arg" ;;
     esac
   done
@@ -3118,6 +3416,13 @@ ea_install() {
   fi
 
   echo "latest Expert version: $version"
+  # Checked before anything is downloaded, because the answer changes what the
+  # customer should expect to land on this machine.
+  drift=$(ea_tag_drift "$version")
+  if [ -n "$drift" ]; then
+    msg_warn "$drift."
+    echo "hint: the Expert is downloaded from the tag, not from the newest commit - ask the seller to publish a new tag." >&2
+  fi
   [ -n "$current" ] && echo "installed version    : $current"
   echo "MQL5 folders found:"
   n=1
@@ -3174,12 +3479,101 @@ ea_install() {
     echo "error: the $version package has no Expert folder." >&2
     return 1
   fi
-  ex5=$(ea_pick_expert "$pkg")
-  if [ -z "$ex5" ]; then
-    rm -rf "$tmp"
-    echo "error: no .ex5 Expert file in the $version package." >&2
-    return 1
+  # Which file belongs on this machine is answered from the published build
+  # catalogue when the tag carries one, and only from a file name when it does not.
+  ea_cpu_profile
+  ea_build_policy "${want_build:-}"
+  targets="$root/Expert/Builds/targets.env"
+  ex5=""
+  build_id=""
+  build_source="package"
+  build_sha=""
+  build_bytes=""
+  install_as=""
+  fallback=""
+  fallback_id=""
+  fallback_as=""
+  if [ -f "$targets" ]; then
+    row=$(ea_build_select "$targets")
+    if [ -z "$row" ]; then
+      rm -rf "$tmp"
+      echo "error: cannot choose an Expert build - $EA_SELECT_WHY." >&2
+      return 1
+    fi
+    build_id=$(printf '%s' "$row" | cut -d'|' -f1)
+    build_rank=$(printf '%s' "$row" | cut -d'|' -f2)
+    want_sha=$(printf '%s' "$row" | cut -d'|' -f4)
+    want_bytes=$(printf '%s' "$row" | cut -d'|' -f5)
+    install_as=$(printf '%s' "$row" | cut -d'|' -f6)
+    rel=$(printf '%s' "$row" | cut -d'|' -f7)
+    candidate="$root/$rel"
+    if [ ! -f "$candidate" ]; then
+      rm -rf "$tmp"
+      echo "error: the catalogue names $rel, which the $version package does not contain." >&2
+      return 1
+    fi
+    # The catalogue is written from the file that was committed, so a digest that
+    # disagrees here means the archive does not hold what the manifest promises.
+    build_sha=$(ea_file_sha256 "$candidate")
+    if [ -n "$want_sha" ] && [ -n "$build_sha" ] && [ "$build_sha" != "$want_sha" ]; then
+      rm -rf "$tmp"
+      echo "error: the $build_id build is not the file that was published - digest $build_sha, recorded $want_sha." >&2
+      return 1
+    fi
+    build_bytes=$(wc -c < "$candidate" | tr -d ' ')
+    if [ -n "$want_bytes" ] && [ "$build_bytes" != "$want_bytes" ]; then
+      rm -rf "$tmp"
+      echo "error: the $build_id build is $build_bytes bytes, the catalogue recorded $want_bytes." >&2
+      return 1
+    fi
+    ex5="$candidate"
+    build_source="catalogue"
+    echo "published builds   : $(ea_targets_rows "$targets" | cut -d'|' -f1 | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+    echo "chosen build       : $build_id ($build_bytes bytes)"
+    echo "why this build     : $EA_SELECT_WHY"
+    if [ "$EA_SELECT_KIND" = "portable" ]; then
+      faster=$(ea_targets_rows "$targets" | awk -F'|' -v r="$build_rank" '$2 + 0 > r + 0 { printf "%s ", $1 }')
+      if [ -n "$faster" ]; then
+        echo "note: an instruction-set build is published too - the portable one was chosen."
+        echo "hint: $MENU_CMD --expert-build best installs the most capable build this CPU can run."
+      fi
+    fi
+    # The portable build stays inside the downloaded archive until the terminal's
+    # own log has been read, so a refusal can be answered in this run instead of
+    # waiting for the next install.
+    build_default=$(ea_targets_default "$targets")
+    if [ -n "$build_default" ] && [ "$build_id" != "$build_default" ]; then
+      frow=$(ea_targets_rows "$targets" | grep "^$build_default|" | head -n 1 || true)
+      if [ -n "$frow" ]; then
+        candidate_f="$root/$(printf '%s' "$frow" | cut -d'|' -f7)"
+        if [ -f "$candidate_f" ]; then
+          fallback="$candidate_f"
+          fallback_id="$build_default"
+          fallback_as=$(printf '%s' "$frow" | cut -d'|' -f6)
+          echo "portable fallback  : available ($(wc -c < "$fallback" | tr -d ' ') bytes)"
+          echo "hint: if MetaTrader still refuses this build, the portable one replaces it on the next run."
+        fi
+      fi
+    fi
   fi
+  if [ -z "$build_id" ]; then
+    # No catalogue: this tag predates the build folders, or the seller has not
+    # generated one yet. One Expert is published at the packaged path, and it is
+    # installed as it is, with no claim about what it was compiled for.
+    ex5=$(ea_pick_expert "$pkg")
+    if [ -z "$ex5" ]; then
+      rm -rf "$tmp"
+      echo "error: no .ex5 Expert file in the $version package." >&2
+      return 1
+    fi
+    build_id="unlabelled"
+    install_as=$(basename "$ex5")
+    build_bytes=$(wc -c < "$ex5" | tr -d ' ')
+    build_sha=$(ea_file_sha256 "$ex5")
+    echo "chosen build       : $install_as  ($build_bytes bytes)"
+    echo "hint: this version carries no build catalogue - the packaged Expert is installed as it is."
+  fi
+  [ -n "$install_as" ] || install_as=$(basename "$ex5")
   include_zip=$(find "$pkg" -path '*/Include/*' -name '*.zip' | head -n 1 || true)
   # Never overwrite an Expert silently: the user may have it on open charts.
   replacing=""
@@ -3193,10 +3587,10 @@ ea_install() {
       continue
     fi
     n=$((n + 1))
-    f="$d/Experts/$EA_SUBFOLDER/$(basename "$ex5")"
-    g="$d/Experts/$(basename "$ex5")"
+    f="$d/Experts/$EA_SUBFOLDER/$install_as"
+    g="$d/Experts/$install_as"
     if [ -f "$f" ] || [ -f "$g" ]; then
-      [ -z "$replacing" ] && echo "this replaces an Expert that is already installed ($(basename "$ex5")):"
+      [ -z "$replacing" ] && echo "this replaces an Expert that is already installed ($install_as):"
       [ -f "$f" ] && echo "  $f"
       [ -f "$g" ] && echo "  $g"
       replacing=1
@@ -3222,6 +3616,7 @@ ea_install() {
   fi
 
   installed_to=""
+  installed_list=""
   n=1
   old_ifs=$IFS
   IFS='
@@ -3233,7 +3628,9 @@ ea_install() {
     fi
     n=$((n + 1))
     mkdir -p "$d/Experts/$EA_SUBFOLDER" "$d/Libraries" "$d/Include" "$d/Files/Mapsim_Assistance_Bot/Sounds"
-    cp -f "$ex5" "$d/Experts/$EA_SUBFOLDER/"
+    # Every CPU target arrives under the one name MetaTrader lists in its
+    # Navigator, so choosing a build never changes what the user has to click.
+    cp -f "$ex5" "$d/Experts/$EA_SUBFOLDER/$install_as"
     [ -f "$pkg/Libraries/sqlite3.dll" ] && cp -f "$pkg/Libraries/sqlite3.dll" "$d/Libraries/"
     if [ -n "$include_zip" ]; then
       unzip -o -q "$include_zip" -d "$d/Include/"
@@ -3252,15 +3649,21 @@ ea_install() {
       fi
     done
     installed_to="$installed_to $d"
+    installed_list="$installed_list$d
+"
   done
   IFS=$old_ifs
-  rm -rf "$tmp"
-  trap - INT TERM
 
   mkdir -p "$CONFIG_DIR"
   {
     echo "EA_VERSION=$version"
-    echo "EA_FILE=$(basename "$ex5")"
+    echo "EA_FILE=$install_as"
+    echo "EA_TARGET=$build_id"
+    echo "EA_BUILD_SOURCE=$build_source"
+    echo "EA_BUILD_POLICY=$EA_POLICY_MODE"
+    echo "EA_SHA256=$build_sha"
+    echo "EA_BYTES=$build_bytes"
+    echo "EA_INSTALLED_AT=$(date +%s)"
     echo "EA_SUBFOLDER=$EA_SUBFOLDER"
     echo "EA_MQL5=$installed_to"
     echo "EA_UPDATED=$(date +%F)"
@@ -3268,7 +3671,10 @@ ea_install() {
   # The published version just changed on this machine's record: drop the cache so
   # the next look reports the truth instead of the tag seen an hour ago.
   rm -f "$EA_CACHE_FILE" 2>/dev/null || true
-  echo "installed: $(basename "$ex5") ($version) ->$installed_to"
+  echo "installed: $install_as ($version, $build_id) ->$installed_to"
+  if [ -n "$build_sha" ]; then
+    echo "build digest     : $(printf '%s' "$build_sha" | cut -c1-12)  ($build_bytes bytes)"
+  fi
   echo "the Expert is now in its own folder: Experts/$EA_SUBFOLDER"
   echo "next steps in MetaTrader 5:"
   echo "  1) restart MetaTrader 5"
@@ -3276,6 +3682,44 @@ ea_install() {
   echo "  3) attach the Mapsim Assistance Bot Expert to your chart (Navigator - Experts - $EA_SUBFOLDER)"
   echo "  4) activate your serial in the License menu (item 4)"
   echo "  5) the same serial opens the dashboard (main menu - 2)"
+  # The one check no installer can skip: a running terminal has already said whether
+  # the file it was given can load. A refusal is answered here by putting the
+  # portable build of the same version in its place, and it is not done silently.
+  ea_load_fault
+  if [ "$EA_FAULT_FRESH" -eq 1 ]; then
+    arch=$(ea_required_arch "$EA_FAULT_LINE")
+    if [ -n "$arch" ]; then
+      msg_err "this CPU cannot run the $build_id build - it needs $arch."
+    else
+      msg_err "MetaTrader refused the installed Expert on this machine."
+    fi
+    if [ -n "$fallback" ] && [ -f "$fallback" ] && [ "$build_id" != "$fallback_id" ]; then
+      echo "falling back to the portable build ($fallback_id) ..."
+      old_ifs=$IFS
+      IFS='
+'
+      for d in $installed_list; do
+        [ -n "$d" ] || continue
+        mkdir -p "$d/Experts/$EA_SUBFOLDER"
+        if cp -f "$fallback" "$d/Experts/$EA_SUBFOLDER/$fallback_as" 2>/dev/null; then
+          echo "  replaced in $d"
+        fi
+      done
+      IFS=$old_ifs
+      build_id="$fallback_id"
+      build_sha=$(ea_file_sha256 "$fallback")
+      sed -e "s|^EA_TARGET=.*|EA_TARGET=$build_id|" -e "s|^EA_SHA256=.*|EA_SHA256=$build_sha|" "$EA_STATE" > "$EA_STATE.new" &&
+        mv -f "$EA_STATE.new" "$EA_STATE"
+      msg_ok "the portable build is installed instead ($build_id)."
+      echo "hint: restart MetaTrader 5 and attach the Expert again."
+    else
+      echo "hint: the published Expert must be compiled as X64 Regular to run on every 64-bit CPU." >&2
+    fi
+  elif [ -n "$EA_FAULT_LINE" ]; then
+    echo "hint: an earlier Expert build was refused by this CPU - the log still shows that attempt."
+  fi
+  rm -rf "$tmp"
+  trap - INT TERM
 }
 
 menu_ea_install() {
@@ -3297,18 +3741,48 @@ menu_ea_install() {
 }
 
 menu_ea_status() {
+  ea_repair_build
   cur=$(ea_installed_version)
   latest=$(ea_latest_version --force)
   if [ -z "$cur" ]; then
     echo "Expert Advisor: not installed through $MENU_CMD"
   else
     echo "installed version : $cur"
+    tgt=$(ea_installed_target)
+    [ -n "$tgt" ] && echo "installed build   : $tgt"
     p=$(ea_installed_path)
     [ -n "$p" ] && echo "installed into    :$p"
     [ -f "$EA_STATE" ] && grep -E '^EA_UPDATED=' "$EA_STATE" | sed 's/^EA_/last /'
   fi
   if [ -n "$latest" ]; then
     echo "latest version    : $latest"
+    # What the seller has published for this version, and which of those files this
+    # machine would be given. Read from the tag itself, so the answer costs a few
+    # hundred bytes and never a repository archive.
+    cat_url="https://raw.githubusercontent.com/$REPO/$latest/Expert/Builds/targets.env"
+    cat_file=$(mktemp 2>/dev/null || echo "")
+    if [ -n "$cat_file" ] && curl -fsSL --max-time "$UPDATE_HTTP_TIMEOUT" -o "$cat_file" "$cat_url" 2>/dev/null; then
+      :
+    else
+      cat_file=""
+    fi
+    if [ -n "$cat_file" ] && [ -s "$cat_file" ]; then
+      echo "published Expert builds:"
+      ea_targets_rows "$cat_file" | while IFS='|' read -r rid rrank rreq rsha rbytes ras rpath; do
+        echo "  $(printf '%-12s %9s B  %s  needs %s' "$rid" "$rbytes" "$(printf '%s' "$rsha" | cut -c1-12)" "$rreq")"
+      done
+      ea_cpu_profile
+      ea_build_policy "${EA_BUILD_REQUEST:-}"
+      row=$(ea_build_select "$cat_file")
+      if [ -n "$row" ]; then
+        echo "this machine gets : $(printf '%s' "$row" | cut -d'|' -f1)"
+        echo "hint: $EA_SELECT_WHY"
+      fi
+      if [ "$EA_CPU_DETECTABLE" -eq 0 ]; then
+        echo "hint: $EA_CPU_WHY - the portable build is the safe choice here."
+      fi
+    fi
+    [ -n "$cat_file" ] && rm -f "$cat_file" 2>/dev/null || true
     if [ -n "$cur" ] && [ "$cur" != "$latest" ]; then
       a=$(ask_default "y" "a newer version is available - install it now? (y/n, 0 = back)")
       if wants_back "$a"; then
@@ -4025,7 +4499,17 @@ menu_main() {
     version_row "$MENU_VERSION" "${MENU_REMOTE_VERSION:-}"
     ui_row "Menu version" "$VR_TEXT" "$(version_color "$VR_KIND")$VR_TEXT${NC}"
     m_kind="$VR_KIND"
-    version_row "$(ea_installed_version)" "$(ea_latest_version)"
+    ea_ver=$(ea_installed_version)
+    # A version number says which tag was installed; the build beside it says which of
+    # the published CPU targets landed here, and the digest proves it is the file the
+    # catalogue recorded rather than a copy of something else.
+    ea_note=""
+    ea_tg=$(ea_installed_target)
+    [ -n "$ea_tg" ] && ea_note=" [$ea_tg]"
+    ea_dg=$(ea_state_value EA_SHA256)
+    [ -n "$ea_dg" ] && ea_note="$ea_note ($(printf '%s' "$ea_dg" | cut -c1-8))"
+    version_row "$ea_ver" "$(ea_latest_version)"
+    [ -n "$ea_ver" ] && VR_TEXT="$VR_TEXT$ea_note"
     ui_row "Expert version" "$VR_TEXT" "$(version_color "$VR_KIND")$VR_TEXT${NC}"
     e_kind="$VR_KIND"
     pol=$(update_policy)
@@ -4186,6 +4670,20 @@ case "${1:-}" in
   --auto-update)
     auto_update_run
     ;;
+  # Which published Expert build this machine should be given: portable (default),
+  # best (the deepest instruction set this CPU proves it has) or a target name. The
+  # value lives for the whole run, so item 9 installs that build and the menu can be
+  # opened straight from the command line with the choice already made.
+  --expert-build|--build)
+    shift
+    EA_BUILD_REQUEST="${1:-}"
+    if [ -z "$EA_BUILD_REQUEST" ]; then
+      echo "error: --expert-build needs portable, best or a published target name." >&2
+      exit 2
+    fi
+    trim_logs
+    menu_main
+    ;;
   # The dashboard's update button lands here. It is the same work the menu's U key
   # does - pressed by a person who asked for it - so it ignores the stored policy:
   # 'notify' must not talk back to someone who just clicked Update.
@@ -4197,7 +4695,7 @@ case "${1:-}" in
     menu_main
     ;;
   *)
-    echo "usage: $MENU_CMD [--bootstrap ...] [--status] [--stop] [--auto-update] [--update-now]" >&2
+    echo "usage: $MENU_CMD [--bootstrap ...] [--status] [--stop] [--auto-update] [--update-now] [--expert-build portable|best|<target>]" >&2
     exit 2
     ;;
 esac

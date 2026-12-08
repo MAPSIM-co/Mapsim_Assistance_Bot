@@ -365,6 +365,17 @@ Windows), downloads the newest `v*` release of this repository, and copies:
 - `sqlite3.dll` → `MQL5/Libraries/`
 - alert sounds → `MQL5/Files/Mapsim_Assistance_Bot/Sounds/`
 
+**Which Expert build (menu 1.7.0).** The repository publishes one compiled Expert per
+CPU target, listed in `Expert/Builds/targets.env`, because MetaEditor compiles for a
+single instruction set and MetaTrader 5 refuses to load a file whose set the CPU does
+not have (`your CPU architecture does not allow to run the file ... AVX2 required, you
+have X64 only`). The portable `x64-regular` build is the default and the only one the
+shop's browser download installs; the accelerated builds are selected on the machine,
+where the CPU can be asked. The menu checks the SHA-256 and the byte count of whatever
+it downloads against that catalogue before it copies anything, reads the terminal's log
+after the install, and puts the portable build back in the same run when this CPU
+refused the file. `1) Status` shows the installed target.
+
 If several MT5 instances are found you can pick one or apply to all. After the
 copy it reminds you to restart MT5, allow DLL imports and enter your license.
 Menu 10 compares the installed version (recorded in
@@ -383,6 +394,7 @@ The installer flags still work when the installer file is run directly
 | `--uninstall` / `-Uninstall` | ✓ | ✓ | remove the dashboard completely |
 | `--no-launch` / `-NoLaunch` | ✓ | ✓ | install only, do not start the app |
 | `--version=…` / `-Version` | ✓ | ✓ | install a specific release |
+| `--expert-build best` / `-ExpertBuild best` | ✓ | ✓ | install the most capable build this CPU can run |
 
 | System | Installed to |
 |---|---|

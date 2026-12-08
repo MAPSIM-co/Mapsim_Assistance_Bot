@@ -277,9 +277,9 @@ what this repository publishes:
 
 | Part | Current line | Where the number is printed |
 |---|---|---|
-| Expert Advisor | `v24.0.46` (tag) | `9) Expert Advisor`, SYSTEM tab, the version banner in the Experts log |
+| Expert Advisor | `v24.0.48` (tag) | `9) Expert Advisor`, SYSTEM tab, the version banner in the Experts log |
 | Live dashboard | `2.4.0` (`dashboard-v2.4.0`) | masthead, footer, SYSTEM tab |
-| Control centre (Windows · macOS · Linux) | `1.6.0` | menu header, `1) Status`, SYSTEM tab |
+| Control centre (Windows · macOS · Linux) | `1.7.0` | menu header, `1) Status`, SYSTEM tab |
 | Licence Agent | `2.3.2` | `mapsim_license_agent.py --version`, `status` |
 
 The control centre is one program kept in two files, `mapsim-menu.ps1` and
@@ -318,6 +318,72 @@ Nothing here needs the customer to remember a version number:
    itself) or **off**. Updates never touch MetaTrader 5 settings, your chart or
    your data.
 
+### Which compiled Expert gets installed
+
+MetaEditor compiles an Expert for **one instruction set at a time**: *X64 Regular*,
+*AVX*, *AVX2 + FMA3*, *AVX512 + FMA3*. That choice is not a speed dial. A machine
+without the unit does not run the file more slowly — MetaTrader 5 refuses to load it
+and writes one line into `MQL5\Logs\YYYYMMDD.log`:
+
+```text
+your CPU architecture does not allow to run the file 'Mapsim_Assistance_Bot.ex5': AVX2 required, you have X64 only
+```
+
+One binary therefore cannot be shipped to every customer, and a file name cannot say
+what a CPU can run. The repository keeps one build per target, beside the folder the
+shop installs from:
+
+```text
+Expert/
+|-- Meta_trader_5/     the package the shop and the menu download
+|-- Builds/
+    |-- index.json     the catalogue, machine-readable
+    |-- targets.env    the same rows, readable by a shell script
+    |-- README.md      where a freshly compiled file goes
+    |-- x64-regular/Mapsim_Assistance_Bot.ex5
+    `-- avx/ avx2/ avx512/     present only once that target has been compiled
+```
+
+`Tools/ea-builds.ps1` writes both listings from the real files, and `-Mode Verify`
+fails on any disagreement, so a row cannot claim a build that is not there. The
+repository's own CI (`ea-builds.yml`) runs it on every push.
+
+**How the control centre picks**, from `1.7.0` on — on a machine, where the CPU can
+actually be asked:
+
+| What you do | What is installed |
+|---|---|
+| nothing (default) | the **portable** `x64-regular` build, which loads on every 64-bit CPU |
+| `Mapsim_BOT -ExpertBuild best` | the highest target this CPU reports. Linux reads `/proc/cpuinfo`, macOS reads `sysctl hw.optional.avx*`. Windows gives a script no trustworthy flag set, so `best` installs the deepest published build and lets MetaTrader's own log decide |
+| `Mapsim_BOT -ExpertBuild avx2` | exactly that target, or a refusal that says why |
+| after any install | the menu reads today's MetaTrader log; if this CPU refused the file, the portable build goes back **in the same run**, and the menu says it did |
+
+Every file is compared against the SHA-256 and the byte count in `targets.env` before
+it is copied, and the target that was installed is recorded, so `1) Status` names the
+build on the machine — `Expert ... [x64-regular] (f6e6cc4b)` — instead of a version
+number that says nothing about whether it can load.
+
+**Is AVX, AVX2 or AVX512 worth compiling?** Honestly:
+
+* **X64 Regular is required.** It is the only build a browser download may serve, and
+  the only one guaranteed to load.
+* **AVX2 + FMA3 is the one optional build worth having**, and only for machines whose
+  CPU reports it.
+* **AVX alone buys nothing.** Any chip with AVX has AVX2 within a generation or two,
+  and this Expert's work is ticks, files and one SQLite query per signal — not a
+  number-crunching kernel. A separate `avx` build would add a file to keep in sync and
+  no customer the other two do not already cover.
+* **AVX512 is out of reach by hardware, not by taste.** Intel dropped it from its
+  current mainstream desktop chips and AMD implements it at reduced width, so the
+  share of trading machines carrying it is far too small to build a default on. The
+  catalogue has the row so a build can be published the day that changes; nothing in
+  the product waits for it.
+
+**A tag is what is served.** Both the shop and the menu read the newest `v*` **tag**,
+never the newest commit: an Expert pushed to `main` without a tag stays invisible to
+every customer. So a published build ends the same way every time —
+`Tools/ea-builds.ps1 -Mode Sync`, commit, `git tag vXX.Y.Z`, push the tag.
+
 ---
 
 ## Where your files are: one product, two doors
@@ -332,7 +398,8 @@ After you buy, you should not have to guess where anything is.
   files, and it is the page the checkout and every licence card point at.
 * **This repository** — the same files in the same folders, for anyone who prefers
   Git: `Expert/Meta_trader_5/` (the compiled `.ex5`, `sqlite3.dll`, the sounds),
-  `Agent/`, `Dashboard_Release/`, and the release archives under
+  `Expert/Builds/` (one compiled Expert per CPU target, and the catalogue the menu
+  reads), `Agent/`, `Dashboard_Release/`, and the release archives under
   [Releases](https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/releases).
 
 The shop reads GitHub on a timer and caches the answer, so the version published
@@ -473,7 +540,10 @@ installed: the dashboard ships as a single self-contained file.
 
 The Expert itself is not a release archive: it is one compiled file plus its
 library and sounds, in `Expert/Meta_trader_5/` in this repository, tagged per
-release and installed by menu `9)`.
+release and installed by menu `9)`. Hand-unpacking that folder stays correct — the
+file in it is the portable build. The accelerated builds under `Expert/Builds/` are
+what menu `9)` picks for a machine that can run them, and are not meant to be chosen
+by hand.
 
 ---
 

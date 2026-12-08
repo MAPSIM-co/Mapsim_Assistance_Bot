@@ -1,0 +1,62 @@
+name: ea-builds
+
+# Which Expert binary lands on a customer's machine is decided on his machine, from
+# Expert/Builds/index.json. That makes the manifest part of the product: if it
+# disagrees with the files in the repository, the menu installs the wrong build or
+# refuses a right one, and the customer sees a MetaTrader that will not load the
+# Expert. This job refuses that before a tag is ever published.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Expert/**"
+      - "Tools/ea-builds.ps1"
+      - ".github/workflows/ea-builds.yml"
+  pull_request:
+    paths:
+      - "Expert/**"
+      - "Tools/ea-builds.ps1"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify the Expert build catalogue
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: every build matches its manifest entry
+        run: pwsh -NoProfile -File Tools/ea-builds.ps1 -Mode Verify
+
+      - name: the manifest is the one this folder produces
+        run: |
+          pwsh -NoProfile -File Tools/ea-builds.ps1 -Mode Update -NoStamp -Quiet
+          if ! git diff --exit-code -- Expert/Builds/index.json Expert/Builds/targets.env; then
+            echo "::error::the catalogue files are stale - run Tools/ea-builds.ps1 -Mode Update (or Sync) and commit the result."
+            git --no-pager diff -- Expert/Builds/index.json Expert/Builds/targets.env
+            exit 1
+          fi
+
+      - name: the portable build is the packaged Expert
+        run: |
+          test -f Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5 || {
+            echo "::error::Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5 is missing; the portable build is mandatory."
+            exit 1
+          }
+          cmp Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5 \
+              Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5 || {
+            echo "::error::the packaged Expert is not the x64-regular build - run Tools/ea-builds.ps1 -Mode Sync."
+            exit 1
+          }
+
+      - name: no build is unreachable
+        run: |
+          left=$(find Expert/Builds -name '*.ex5' | grep -vE '^Expert/Builds/(x64-regular|avx|avx2|avx512)/' | wc -l)
+          if [ "$left" != "0" ]; then
+            echo "::error::an .ex5 sits outside a target folder, so no menu can select it:"
+            find Expert/Builds -name '*.ex5' | grep -vE '^Expert/Builds/(x64-regular|avx|avx2|avx512)/'
+            exit 1
+          fi

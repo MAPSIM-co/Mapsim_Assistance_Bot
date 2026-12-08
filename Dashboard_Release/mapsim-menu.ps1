@@ -9,7 +9,9 @@
 #   Mapsim_BOT -Status          one-line status
 #   Mapsim_BOT -AutoUpdate      unattended update pass (what the hourly task runs)
 #   Mapsim_BOT -UpdateNow       update everything now, whatever the policy says
+#   Mapsim_BOT -ExpertBuild best   install the most capable build this CPU can run
 #   .\mapsim-menu.ps1 -Bootstrap [-Public] [-Service] [-NoLaunch] [-Version X]
+#                              [-ExpertBuild portable|best|<target>]
 param(
   [switch]$Bootstrap,
   [switch]$Public,
@@ -22,7 +24,11 @@ param(
   [switch]$Console,
   [switch]$AutoUpdate,
   [switch]$UpdateNow,
-  [string]$Version
+  [string]$Version,
+  # Which Expert build to install when the repository publishes more than one:
+  # portable (the default, runs on every 64-bit CPU), best (the most capable build
+  # this machine can run) or the name of one target, e.g. avx2.
+  [string]$ExpertBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +39,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # One control centre, one number: the macOS/Linux file (mapsim-menu.sh) carries
 # the same value and the two are bumped together, so the version a customer reads
 # is the version of the product, not the version of one platform's script.
-$MapsimMenuVersion = '1.6.0'
+$MapsimMenuVersion = '1.7.0'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -522,6 +528,28 @@ $script:FaText = @{
   'replace it? (y/n)' = 'جایگزین شود؟ (y/n)'
   'starting the updated dashboard again ...' = 'در حال اجرای دوباره داشبوردِ بروزرسانی‌شده ...'
   'the installed copy keeps working.' = 'نسخه نصب‌شده به کار خود ادامه می‌دهد.'
+  # 1.6.1: the Expert's instruction set. A file name cannot say what a CPU can run,
+  # so these lines report what MetaTrader itself wrote in its log.
+  'an instruction-set build is published too - the portable one was chosen.' = 'یک بیلد مخصوص مجموعه‌دستورات هم منتشر شده — نسخه قابل‌حمل انتخاب شد.'
+  'the Expert is downloaded from the tag, not from the newest commit - ask the seller to publish a new tag.' = 'اکسپرت از تگ دانلود می‌شود، نه از تازه‌ترین کامیت — از فروشنده بخواهید تگ تازه‌ای منتشر کند.'
+  'MetaTrader refused the installed Expert on this machine.' = 'متاتریدر اکسپرت نصب‌شده را روی این ماشین رد کرد.'
+  'the published Expert must be compiled as X64 Regular to run on every 64-bit CPU.' = 'اکسپرت منتشرشده باید با X64 Regular کامپایل شود تا روی همهٔ پردازنده‌های ۶۴بیتی اجرا شود.'
+  'an earlier Expert build was refused by this CPU - the log still shows that attempt.' = 'یک بیلد قبلیِ اکسپرت روی این پردازنده رد شده بود — لاگ هنوز آن تلاش را نشان می‌دهد.'
+  'the terminal refused this Expert' = 'متاتریدر این اکسپرت را رد کرد'
+  # 1.7.0: the build catalogue. One compiled Expert per CPU target, and the menu says
+  # which one it chose and on what grounds, because "it picked avx2" is not an answer
+  # a customer can check.
+  'published Expert builds:' = 'بیلدهای منتشرشدهٔ اکسپرت:'
+  'this version carries no build catalogue - the packaged Expert is installed as it is.' = 'این نسخه فهرست بیلد ندارد — اکسپرت بسته‌بندی‌شده همان‌طور که هست نصب می‌شود.'
+  'the default build runs on every 64-bit CPU' = 'بیلد پیش‌فرض روی همهٔ پردازنده‌های ۶۴بیتی اجرا می‌شود'
+  'this CPU reports no accelerated instruction set, so the portable build is the only one it can run' = 'این پردازنده هیچ مجموعه‌دستور شتاب‌دهنده‌ای را گزارش نمی‌کند، پس بیلد قابل‌حمل تنها بیلدی است که می‌تواند اجرا کند'
+  'Windows reports no CPU instruction flags to a script' = 'ویندوز پرچم‌های دستورات پردازنده را در اختیار اسکریپت نمی‌گذارد'
+  'ARM64 Windows runs x64 code by emulation and has no AVX instructions' = 'ویندوز ARM64 کد x64 را با شبیه‌سازی اجرا می‌کند و دستورات AVX ندارد'
+  'the catalogue lists no published build' = 'فهرست بیلد، بیلد منتشرشده‌ای را نشان نمی‌دهد'
+  'restart MetaTrader 5 and attach the Expert again.' = 'متاتریدر ۵ را دوباره باز کنید و اکسپرت را دوباره به چارت بیندازید.'
+  'if MetaTrader still refuses this build, the portable one replaces it on the next run.' = 'اگر متاتریدر هنوز این بیلد را رد می‌کند، در اجرای بعدی نسخهٔ قابل‌حمل جایش می‌گیرد.'
+  'Windows cannot read the CPU instruction flags, so the portable build is the default here.' = 'ویندوز نمی‌تواند پرچم‌های دستورات پردازنده را بخواند، پس بیلد قابل‌حمل پیش‌فرض است.'
+  'Mapsim_BOT -ExpertBuild best installs the most capable build MetaTrader has published.' = 'با Mapsim_BOT -ExpertBuild best توانمندترین بیلدی که متاتریدر منتشر کرده نصب می‌شود.'
   # The verdict words the dashboard's own licence check prints (lease_gate).
   # message= lines: the same titles the dashboard notice page shows.
   # action= lines: the same next steps, word for word from lease_gate.
@@ -626,7 +654,6 @@ $script:FaRules = @(
   @{ p = '^version (\d[\d.]*) is already installed - reinstall\? \(y/n\)$'; r = 'نسخه {0} از قبل نصب است — دوباره نصب شود؟ (y/N)' }
   @{ p = '^latest Expert version: (.+)$'; r = 'آخرین نسخه اکسپرت: {0}' }
   @{ p = '^downloading Expert (.+) \.\.\.$'; r = 'در حال دانلود اکسپرت {0} ...' }
-  @{ p = '^note: no Windows build found - using (.+)$'; r = 'توجه: نسخه ویندوزی پیدا نشد — از {0} استفاده می‌شود.' }
   @{ p = '^choose 1-(\d+) \(or ''a'' for all\)$'; r = 'یک شماره از ۱ تا {0} (یا ''a'' برای همه)' }
   @{ p = '^done\. From now on manage everything with:\s*(.+)$'; r = 'تمام شد. از این پس همه چیز را با این دستور مدیریت کنید:  {0}' }
   @{ p = '^the dashboard was not (.+)-ed\.$'; r = 'داشبورد {0} نشد.' }
@@ -666,6 +693,33 @@ $script:FaRules = @(
   @{ p = '^remote\s*:\s*(.+)$'; r = 'راه دور: {0}' }
   @{ p = '^sign-in\s*:\s*(.+)$'; r = 'ورود: {0}' }
   @{ p = '^(.+) - expires (.+) UTC$'; r = '{0} — انقضا {1} به وقت جهانی' }
+
+  # --- 1.6.1: which Expert build, and whether this CPU can run it -------------
+  @{ p = '^chosen build\s*:\s*(.+)$'; r = 'فایل انتخابی: {0}' }
+  @{ p = '^build digest\s*:\s*(.+)$'; r = 'شناسه بیلد: {0}' }
+  @{ p = '^the tag (v[\w.]+) is not the newest Expert build\.$'; r = 'تگ {0} تازه‌ترین بیلد اکسپرت نیست.' }
+  @{ p = '^this CPU cannot run it - it needs ([A-Za-z0-9]+)$'; r = 'این پردازنده آن را اجرا نمی‌کند — به {0} نیاز دارد' }
+  # --- the build catalogue (1.7.0): what exists, what was chosen and why ----------
+  @{ p = '^published builds\s*:\s*(.+)$'; r = 'بیلدهای منتشرشده: {0}' }
+  @{ p = '^portable fallback\s*:\s*(.+)$'; r = 'بازگشت به نسخهٔ قابل‌حمل: {0}' }
+  @{ p = '^this machine gets\s*:\s*(.+)$'; r = 'روی این ماشین نصب می‌شود: {0}' }
+  @{ p = '^installed build\s*:\s*(.+)$'; r = 'بیلد نصب‌شده: {0}' }
+  @{ p = '^Expert files in (.+) :$'; r = 'فایل‌های اکسپرت در {0}:' }
+  @{ p = '^asked for the ([\w.-]+) build$'; r = 'بیلد {0} درخواست شده است' }
+  @{ p = '^no ([\w.-]+) build is published, so the most portable one available \(([\w.-]+)\) was taken$'; r = 'بیلد {0} منتشر نشده، پس قابل‌حمل‌ترین بیلد موجود ({1}) انتخاب شد' }
+  @{ p = "^no published build called '([^']+)' \(published: (.+)\)$"; r = 'بیلدی به نام {0} منتشر نشده (منتشرشده: {1})' }
+  @{ p = '^this CPU reports ([^,]+), and no published build asks for more$'; r = 'این پردازنده از {0} پشتیبانی می‌کند و هیچ بیلد منتشرشده‌ای بیشتر لازم ندارد' }
+  @{ p = '^(.+); the most specific published build \(([\w.-]+)\) was tried and MetaTrader''s log decides$'; r = '{0} — خاص‌ترین بیلد منتشرشده ({1}) امتحان شد و لاگِ خودِ متاتریدر تصمیم می‌گیرد' }
+  @{ p = '^this CPU cannot run the ([\w.-]+) build - it needs ([A-Za-z0-9]+)\.$'; r = 'این پردازنده بیلد {0} را اجرا نمی‌کند — به {1} نیاز دارد.' }
+  @{ p = '^falling back to the portable build \(([\w.-]+)\) \.{3}$'; r = 'در حال بازگشت به بیلد قابل‌حمل ({0}) ...' }
+  @{ p = '^the portable build is installed instead \(([\w.-]+)\)\.$'; r = 'بیلد قابل‌حمل به‌جای آن نصب شد ({0}).' }
+  @{ p = '^MetaTrader refused the ([\w.-]+) Expert on this machine - installing the portable build of (\S+)\.$'; r = 'متاتریدر اکسپرت {0} را روی این ماشین رد کرد — بیلد قابل‌حمل {1} نصب می‌شود.' }
+  @{ p = '^the portable build replaces it: (.+)\.$'; r = 'بیلد قابل‌حمل جای آن را می‌گیرد: {0}.' }
+  @{ p = '^cannot choose an Expert build - (.+)\.$'; r = 'انتخاب بیلد اکسپرت ممکن نبود — {0}.' }
+  @{ p = '^the (\S+) build is not the file that was published - digest (\S+), recorded (\S+)\.$'; r = 'بیلد {0} همان فایلی نیست که منتشر شده — اثر انگشت {1}، ثبت‌شده {2}.' }
+  @{ p = '^the (\S+) build is (\d+) bytes, the catalogue recorded (\d+)\.$'; r = 'بیلد {0} اندازه‌اش {1} بایت است، فهرست {2} را ثبت کرده.' }
+  @{ p = '^the catalogue names (.+), which the (\S+) package does not contain\.$'; r = 'فهرست بیلد به {0} اشاره می‌کند که در بستهٔ {1} نیست.' }
+  @{ p = '^(.+) - an earlier build was refused here$'; r = '{0} — یک بیلد قبلی روی این ماشین رد شده بود' }
 )
 
 function Find-FaText([string]$Text) {
@@ -3444,7 +3498,280 @@ function Find-Mql5Folders {
   return $found
 }
 
-function Install-Ea([string]$Version, [switch]$Auto) {
+# Identity of the Expert that is installed here. "v24.0.47" is a tag, and a tag is
+# a pointer, not a promise: when a binary is committed to main without a new tag,
+# every install keeps downloading the older file while the repository looks fixed.
+# The digest is what tells the two cases apart, so it is recorded and shown.
+function Get-EaFileSha256([string]$Path) {
+  if (-not $Path -or -not (Test-Path $Path)) { return '' }
+  try { return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant() } catch { return '' }
+}
+
+function Get-EaInstalledSha {
+  if (Test-Path $EaState) {
+    $line = Get-Content $EaState | Where-Object { $_ -match '^EA_SHA256=' } | Select-Object -Last 1
+    if ($line) { return $line -replace '^EA_SHA256=', '' }
+  }
+  return ''
+}
+
+# When the last Expert was put on this machine, in local time, or $null when the
+# state file predates this field. The refusal line in MetaTrader's log carries a
+# clock time but no date, and without a moment to compare it with, an old refusal
+# would be reported as a new one forever.
+function Get-EaInstalledAt {
+  if (-not (Test-Path $EaState)) { return $null }
+  $line = Get-Content $EaState | Where-Object { $_ -match '^EA_INSTALLED_AT=' } | Select-Object -Last 1
+  if (-not $line) { return $null }
+  $seconds = [int64]0
+  if (-not [int64]::TryParse(($line -replace '^EA_INSTALLED_AT=', ''), [ref]$seconds)) { return $null }
+  try { return [DateTimeOffset]::FromUnixTimeSeconds($seconds).LocalDateTime } catch { return $null }
+}
+
+# MetaTrader does not answer the installer when it refuses to load an Expert - it
+# writes a line in its own log and that is all anyone gets:
+#   your CPU architecture does not allow to run the file 'X.ex5': AVX2 required,
+#   you have X64 only
+# The published .ex5 is compiled for one instruction set (MetaEditor offers X64
+# Regular, AVX, AVX2+FMA3 and AVX512+FMA3; only X64 Regular runs everywhere), so
+# this is the real test of whether the file on this machine can ever be attached.
+# It reads evidence instead of guessing from a file name.
+function Get-EaLoadFault([string[]]$Mql5List) {
+  $since = Get-EaInstalledAt
+  $stale = $null
+  foreach ($offset in @(0, 1)) {
+    $day = (Get-Date).AddDays(-$offset)
+    $name = $day.ToString('yyyyMMdd') + '.log'
+    foreach ($mql5 in @($Mql5List)) {
+      $log = Join-Path (Join-Path $mql5 'Logs') $name
+      if (-not (Test-Path $log)) { continue }
+      try {
+        $hit = @(Select-String -Path $log -Pattern 'CPU architecture does not allow' -ErrorAction SilentlyContinue)
+      } catch { continue }
+      if ($hit.Count -eq 0) { continue }
+      $line = [string]$hit[$hit.Count - 1].Line
+      $fresh = $true
+      if ($since -and $line -match '(\d{1,2}):(\d{2}):(\d{2})') {
+        $hh = [int]$Matches[1]; $mm = [int]$Matches[2]; $ss = [int]$Matches[3]
+        try {
+          $when = Get-Date -Year $day.Year -Month $day.Month -Day $day.Day -Hour $hh -Minute $mm -Second $ss
+          $fresh = $when -ge $since
+        } catch { $fresh = $true }
+      }
+      if ($fresh) { return [pscustomobject]@{ fresh = $true; line = $line } }
+      if (-not $stale) { $stale = [pscustomobject]@{ fresh = $false; line = $line } }
+    }
+  }
+  return $stale
+}
+
+function Get-EaRequiredArch([string]$Line) {
+  if ($Line -match '(?i)(AVX512|AVX2|AVX|SSE4\.?2?|X64)\s+required') { return $Matches[1].ToUpperInvariant() }
+  return ''
+}
+
+# The tag is what an install downloads, main is what the maintainer pushed. Both
+# blobs are asked for by name; the contents API answers with the object id, and two
+# different ids mean the published tag no longer holds the newest build. Nothing
+# here is fatal: a rate limit returns an empty string, exactly like no drift.
+function Get-EaTagDrift([string]$Version) {
+  if (-not $Version) { return '' }
+  $path = "Expert/Meta_trader_5/Experts/$EaSubFolder/Mapsim_Assistance_Bot.ex5"
+  try {
+    $tag = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/contents/$path?ref=$Version" -TimeoutSec 15
+    $head = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/contents/$path?ref=main" -TimeoutSec 15
+    if ($tag.sha -and $head.sha -and [string]$tag.sha -ne [string]$head.sha) {
+      return "the tag $Version is not the newest Expert build"
+    }
+  } catch { }
+  return ''
+}
+
+# ---------------------------------------------------------------- build targets
+#
+# MetaEditor compiles an Expert for one instruction set at a time. A CPU that lacks
+# those instructions does not run the file more slowly: the terminal refuses it. So
+# the repository publishes a build per CPU target and lists them in
+# Expert/Builds/targets.env, written by Tools/ea-builds.ps1 from the real files:
+#
+#   schema|1
+#   default|x64-regular
+#   packaged|Expert/Meta_trader_5/Experts/.../Mapsim_Assistance_Bot.ex5
+#   id|present|rank|requires|sha256|bytes|install_as|path
+#
+# Reading the list instead of a file name is the point. rank orders the targets from
+# most portable to most specific, requires names the CPU flags a build needs,
+# sha256 lets this menu prove the file it downloaded is the file that was measured
+# when it was published, and install_as says what the file must be called once it is
+# on the customer's disk - MetaTrader lists an Expert by its file name, so every
+# build arrives under the same name whatever the repository calls it.
+function Read-EaBuildText([string[]]$Lines) {
+  $rows = @(); $default = 'x64-regular'; $packaged = ''; $schema = 0
+  foreach ($line in @($Lines)) {
+    $t = ([string]$line).Trim()
+    if (-not $t -or $t.StartsWith('#')) { continue }
+    $f = $t.Split('|')
+    if ($f.Count -lt 8) {
+      if ($f.Count -ne 2) { continue }
+      if ($f[0] -eq 'default') { $default = [string]$f[1] }
+      elseif ($f[0] -eq 'packaged') { $packaged = [string]$f[1] }
+      elseif ($f[0] -eq 'schema') { [void][int]::TryParse([string]$f[1], [ref]$schema) }
+      continue
+    }
+    $rank = 0; [void][int]::TryParse([string]$f[2], [ref]$rank)
+    $bytes = [int64]0; [void][int64]::TryParse([string]$f[5], [ref]$bytes)
+    $rows += [pscustomobject]@{
+      id = [string]$f[0]
+      present = ([string]$f[1] -eq '1')
+      rank = $rank
+      requires = @([string]$f[3] -split '\+' | Where-Object { $_ })
+      sha256 = [string]$f[4]
+      bytes = $bytes
+      install_as = [string]$f[6]
+      path = [string]$f[7]
+    }
+  }
+  if ($rows.Count -eq 0) { return $null }
+  return [pscustomobject]@{ default = $default; packaged = $packaged; schema = $schema; rows = $rows }
+}
+
+function Read-EaBuildCatalogue([string]$Dir) {
+  $file = Join-Path $Dir 'targets.env'
+  if (-not (Test-Path $file)) { return $null }
+  try { return Read-EaBuildText @(Get-Content $file -ErrorAction SilentlyContinue) } catch { return $null }
+}
+
+# The same catalogue for a version that is not downloaded, read straight from the
+# tag. A few hundred bytes, so the status screen can show what the product publishes
+# without pulling a repository archive across the internet first. A tag is an
+# immutable address, which is why this needs no commit pinning: only main can be
+# served from a stale cache.
+function Get-EaBuildCatalogue([string]$Version) {
+  if (-not $Version) { return $null }
+  try {
+    $url = "https://raw.githubusercontent.com/$Repo/$Version/Expert/Builds/targets.env"
+    $raw = (Invoke-WebRequest -Uri $url -TimeoutSec 15 -UseBasicParsing).Content
+    if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
+    return Read-EaBuildText ([string]$raw -split "`r?`n")
+  } catch { return $null }
+}
+
+# Which instruction sets this CPU offers.
+#
+# On Windows: not readable. Win32_Processor reports a model name and no SIMD flags,
+# IsProcessorFeaturePresent has no AVX or AVX2 constant, and the registry's
+# FeatureSet value is undocumented - inventing a mapping for it would decide which
+# build a customer runs on a guess. Linux and macOS do publish the flags
+# (/proc/cpuinfo, hw.optional.avx2_0), which is why mapsim-menu.sh can choose an
+# accelerated build on its own and this file cannot. What Windows does offer is the
+# answer that matters: the terminal writes a line to its log the moment a build
+# asks for instructions this CPU lacks. detectable=$false says exactly that - the
+# portable build is installed and the terminal's own words are read back.
+function Get-EaCpuProfile {
+  $arch = [string]$env:PROCESSOR_ARCHITECTURE
+  $name = ''
+  try {
+    $key = 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+    $name = [string](Get-ItemProperty -Path $key -ErrorAction SilentlyContinue).ProcessorNameString
+  } catch { }
+  $flags = @()
+  $detectable = $false
+  $why = 'Windows reports no CPU instruction flags to a script'
+  if ($arch -match 'ARM') {
+    # An ARM64 Windows machine has no AVX at all, and that much is certain without
+    # reading a flag register: MetaTrader runs through x64 emulation here, so only
+    # the portable build can ever load. The answer is known, so it may be used.
+    $detectable = $true
+    $why = 'ARM64 Windows runs x64 code by emulation and has no AVX instructions'
+  }
+  return [pscustomobject]@{ arch = $arch; name = ($name -replace '\s+', ' ').Trim(); flags = $flags; detectable = $detectable; why = $why }
+}
+
+# portable | best | pin:<target>. -ExpertBuild wins over the environment, and the
+# environment over the default, so an unattended run can be steered without editing
+# anything and a typed command still beats both.
+function Get-EaBuildPolicy([string]$Requested) {
+  $r = [string]$Requested
+  if (-not $r) { $r = [string]$env:MAPSIM_EA_BUILD }
+  $r = $r.Trim().ToLowerInvariant()
+  if (-not $r) { return [pscustomobject]@{ mode = 'portable'; pin = '' } }
+  if ($r -in @('portable', 'default', 'regular', 'safe')) { return [pscustomobject]@{ mode = 'portable'; pin = '' } }
+  if ($r -in @('best', 'auto', 'fastest', 'maximum')) { return [pscustomobject]@{ mode = 'best'; pin = '' } }
+  if ($r.StartsWith('pin:')) { $r = $r.Substring(4) }
+  return [pscustomobject]@{ mode = 'pin'; pin = $r }
+}
+
+# The build to put on this machine, and one sentence saying why - because a customer
+# who is told 'avx2' without a reason has no way to ask whether the menu was clever
+# or lucky.
+function Select-EaBuild($catalogue, $profile, $policy) {
+  $present = @($catalogue.rows | Where-Object { $_.present -and $_.sha256 -and $_.path })
+  if ($present.Count -eq 0) {
+    return [pscustomobject]@{ row = $null; kind = $policy.mode; why = 'the catalogue lists no published build' }
+  }
+  $byId = @{}
+  foreach ($r in $present) { $byId[[string]$r.id] = $r }
+  $sorted = @($present | Sort-Object { -[int]$_.rank })
+  if ($policy.mode -eq 'pin') {
+    if ($byId.ContainsKey($policy.pin)) {
+      return [pscustomobject]@{ row = $byId[$policy.pin]; kind = 'pin'; why = "asked for the $($policy.pin) build" }
+    }
+    return [pscustomobject]@{ row = $null; kind = 'pin'; why = "no published build called '$($policy.pin)' (published: $(@($sorted | ForEach-Object { $_.id }) -join ', '))" }
+  }
+  if ($policy.mode -eq 'portable') {
+    if ($byId.ContainsKey([string]$catalogue.default)) {
+      return [pscustomobject]@{ row = $byId[[string]$catalogue.default]; kind = 'portable'; why = "the default build runs on every 64-bit CPU" }
+    }
+    $picked = $sorted[-1]
+    return [pscustomobject]@{ row = $picked; kind = 'portable'; why = "no $($catalogue.default) build is published, so the most portable one available ($($picked.id)) was taken" }
+  }
+  # best: use the CPU flags when the system publishes them.
+  if ($profile.detectable) {
+    $capable = @($present | Where-Object {
+        $row = $_
+        @($row.requires | Where-Object { $profile.flags -notcontains $_ }).Count -eq 0
+      })
+    if ($capable.Count -gt 0) {
+      $picked = @($capable | Sort-Object { -[int]$_.rank })[0]
+      return [pscustomobject]@{ row = $picked; kind = 'best'; why = "this CPU reports $(@($picked.requires) -join '+'), and no published build asks for more" }
+    }
+    $fallback = $byId[[string]$catalogue.default]
+    if ($fallback) {
+      return [pscustomobject]@{ row = $fallback; kind = 'best'; why = 'this CPU reports no accelerated instruction set, so the portable build is the only one it can run' }
+    }
+  }
+  $top = $sorted[0]
+  [pscustomobject]@{ row = $top; kind = 'best-unverified'; why = "$($profile.why); the most specific published build ($($top.id)) was tried and MetaTrader's log decides" }
+}
+
+function Get-EaInstalledTarget {
+  if (Test-Path $EaState) {
+    $line = Get-Content $EaState | Where-Object { $_ -match '^EA_TARGET=' } | Select-Object -Last 1
+    if ($line) { return $line -replace '^EA_TARGET=', '' }
+  }
+  return ''
+}
+
+# The usual order of events is: the menu installs an accelerated build, closes, and
+# only then does the customer restart MetaTrader - which is when the terminal decides
+# it cannot run the file. Nothing is printed at that moment, so the refusal is read
+# on the next run of this menu and answered there, by installing the portable build
+# from the same version. It is not done silently: the line above the install says what
+# was refused and what replaces it.
+function Repair-EaBuild {
+  $version = Get-EaInstalledVersion
+  if (-not $version) { return $false }
+  $target = Get-EaInstalledTarget
+  if (-not $target -or $target -eq 'unlabelled' -or $target -eq 'x64-regular') { return $false }
+  $fault = Get-EaLoadFault @(Find-Mql5Folders)
+  if (-not ($fault -and $fault.fresh)) { return $false }
+  Write-Host "MetaTrader refused the $target Expert on this machine - installing the portable build of $version."
+  Install-Ea $version -Auto -Build portable
+  return $true
+}
+
+function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
+  if (-not $Build) { $Build = $ExpertBuild }
   if (-not $Version) { $Version = Get-EaLatestVersion }
   if (-not $Version) {
     Write-MapsimError 'error: could not determine the latest Expert version - check your internet connection.'
@@ -3457,6 +3784,13 @@ function Install-Ea([string]$Version, [switch]$Auto) {
     return
   }
   Write-Host "latest Expert version: $Version"
+  # Checked before anything is downloaded, because the answer changes what the
+  # customer should expect to land on this machine.
+  $drift = Get-EaTagDrift $Version
+  if ($drift) {
+    Write-Tag 'WARN' "$drift."
+    Write-Hint 'the Expert is downloaded from the tag, not from the newest commit - ask the seller to publish a new tag.'
+  }
   $current = Get-EaInstalledVersion
   if ($current) { Write-Host "installed version    : $current" }
   Write-Host 'MQL5 folders found:'
@@ -3471,6 +3805,13 @@ function Install-Ea([string]$Version, [switch]$Auto) {
 
   Write-Host "downloading Expert $Version ..."
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+  # The portable build is copied out of the package into a folder of its own, so it
+  # is still on disk after the downloaded archive is cleaned up: a refusal reported
+  # by MetaTrader is answered immediately, not on the next install. One fixed name,
+  # emptied on entry, so an interrupted run cannot leave copies accumulating.
+  $stage = Join-Path ([IO.Path]::GetTempPath()) 'mapsim-ea-fallback'
+  if (Test-Path $stage) { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
+  $fallbackPath = ''
   New-Item -ItemType Directory -Force $tmp | Out-Null
   try {
     $zip = Join-Path $tmp 'ea.zip'
@@ -3479,36 +3820,101 @@ function Install-Ea([string]$Version, [switch]$Auto) {
     $root = Get-ChildItem (Join-Path $tmp 'src') -Directory | Select-Object -First 1
     $pkg = Join-Path $root.FullName 'Expert\Meta_trader_5'
     if (-not (Test-Path $pkg)) { throw "the $Version package has no Expert folder." }
-    # The published package carries the Windows builds under the sub folders; the
-    # newest one is the last by name, not the first one found, and a 64-bit build
-    # always beats a 32-bit one.
-    $winBuilds = @(Get-ChildItem $pkg -Recurse -Filter '*.ex5' | Where-Object { $_.Name -match 'win' } | Sort-Object Name)
-    $win64 = @($winBuilds | Where-Object { $_.Name -match '64' })
-    if ($win64.Count -gt 0) { $winBuilds = $win64 }
-    $ex5 = $winBuilds | Select-Object -Last 1
-    if (-not $ex5) {
-      $ex5 = Get-ChildItem $pkg -Recurse -Filter '*.ex5' | Sort-Object Name | Select-Object -Last 1
-      if ($ex5) { Write-Host "note: no Windows build found - using $($ex5.Name)" }
+    # Which file belongs on this machine is answered from the published build
+    # catalogue when the tag carries one, and only from a file name when it does not.
+    # A name states no instruction set - and the two lines this replaced, "no Windows
+    # build found" and "is a 32-bit Windows build", were both guesses, both wrong, and
+    # both hid the real fact that the file was compiled for CPU instructions this
+    # machine does not have.
+    $catalogue = Read-EaBuildCatalogue (Join-Path $root.FullName 'Expert\Builds')
+    $eaTarget = ''
+    $eaSource = 'package'
+    $eaInstallAs = ''
+    $fallbackRow = $null
+    if ($catalogue) {
+      $policy = Get-EaBuildPolicy $Build
+      $profile = Get-EaCpuProfile
+      $pick = Select-EaBuild $catalogue $profile $policy
+      $listed = @($catalogue.rows | Where-Object { $_.present } | ForEach-Object { $_.id }) -join ', '
+      Write-Host "published builds   : $listed"
+      if (-not $pick.row) { throw "cannot choose an Expert build - $($pick.why)." }
+      $row = $pick.row
+      $file = Join-Path $root.FullName ($row.path -replace '/', '\')
+      if (-not (Test-Path $file)) {
+        throw "the catalogue names $($row.path), which the $Version package does not contain."
+      }
+      $ex5 = Get-Item $file
+      $eaSha = Get-EaFileSha256 $ex5.FullName
+      if ($row.sha256 -and $eaSha -ne [string]$row.sha256) {
+        throw "the $($row.id) build is not the file that was published - digest $eaSha, recorded $($row.sha256)."
+      }
+      if ($row.bytes -and [int64]$ex5.Length -ne [int64]$row.bytes) {
+        throw "the $($row.id) build is $($ex5.Length) bytes, the catalogue recorded $($row.bytes)."
+      }
+      $eaBytes = [int64]$ex5.Length
+      $eaTarget = [string]$row.id
+      $eaInstallAs = [string]$row.install_as
+      $eaSource = 'catalogue'
+      Write-Host "chosen build       : $eaTarget ($eaBytes bytes)"
+      Write-Hint $pick.why
+      # A portable install on a machine that could run more is worth one line: the
+      # customer who wants the faster build has to know the word to type.
+      if ($pick.kind -eq 'portable') {
+        $faster = @($catalogue.rows | Where-Object { $_.present -and [int]$_.rank -gt [int]$row.rank })
+        if ($faster.Count -gt 0) {
+          Write-Hint 'an instruction-set build is published too - the portable one was chosen.'
+          Write-Hint 'Mapsim_BOT -ExpertBuild best installs the most capable build MetaTrader has published.'
+        }
+      }
+      $fallbackRow = @($catalogue.rows | Where-Object {
+          $_.id -eq [string]$catalogue.default -and $_.present -and $_.path
+        } | Select-Object -First 1)
+      if ($eaTarget -ne [string]$catalogue.default -and $fallbackRow) {
+        $src = Join-Path $root.FullName ($fallbackRow.path -replace '/', '\')
+        if (Test-Path $src) {
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          $fallbackPath = Join-Path $stage ([string]$fallbackRow.install_as)
+          Copy-Item -Force $src $fallbackPath
+        }
+        Write-Host "portable fallback  : available ($($fallbackRow.bytes) bytes)"
+        if ($profile.detectable) {
+          Write-Hint 'if MetaTrader still refuses this build, the portable one replaces it on the next run.'
+        } else {
+          Write-Hint 'Windows cannot read the CPU flags, so MetaTrader decides: a refusal puts the portable build here by itself.'
+        }
+      }
     }
-    if (-not $ex5) { throw "no .ex5 Expert file in the $Version package." }
-    if ($winBuilds.Count -gt 1) {
-      Write-Host "Windows builds in $Version :"
-      foreach ($b in $winBuilds) { Write-Host "  $($b.Name)  ($([math]::Round($b.Length / 1KB)) KB)" }
+    if (-not $eaTarget) {
+      # No catalogue: this tag predates the build folders, or the seller has not
+      # generated one yet. One Expert is published at the packaged path, and it is
+      # installed as it is, with no claim about what it was compiled for.
+      $all = @(Get-ChildItem $pkg -Recurse -Filter '*.ex5' | Sort-Object Name)
+      if ($all.Count -eq 0) { throw "no .ex5 Expert file in the $Version package." }
+      $ex5 = @($all | Where-Object { $_.Name -eq "$EaSubFolder.ex5" } | Select-Object -First 1)
+      if (-not $ex5) { $ex5 = $all | Select-Object -Last 1 }
+      if ($all.Count -gt 1) {
+        Write-Host "Expert files in $Version :"
+        foreach ($b in $all) { Write-Host "  $($b.Name)  ($($b.Length) bytes)" }
+      }
+      $eaTarget = 'unlabelled'
+      $eaInstallAs = [string]$ex5.Name
+      Write-Host "chosen build       : $($ex5.Name)  ($($ex5.Length) bytes)"
+      Write-Hint 'this version carries no build catalogue - the packaged Expert is installed as it is.'
+      $eaSha = Get-EaFileSha256 $ex5.FullName
+      $eaBytes = [int64]$ex5.Length
     }
-    if ($ex5.Name -notmatch '64') {
-      Write-MapsimError "warning: $($ex5.Name) is a 32-bit Windows build and MetaTrader 5 runs 64-bit Experts." 'WARN'
-    }
+    if (-not $eaInstallAs) { $eaInstallAs = [string]$ex5.Name }
     $existing = @()
     foreach ($mql5 in @($mql5List)) {
-      $f = Join-Path $mql5 "Experts\$EaSubFolder\$($ex5.Name)"
+      $f = Join-Path $mql5 "Experts\$EaSubFolder\$eaInstallAs"
       if (Test-Path $f) { $existing += $f }
       # The flat copy left behind by an older menu: it is the same file in the
       # wrong place, and the user must know it is about to go.
-      $g = Join-Path $mql5 "Experts\$($ex5.Name)"
+      $g = Join-Path $mql5 "Experts\$eaInstallAs"
       if (Test-Path $g) { $existing += $g }
     }
     if ($existing.Count -gt 0 -and -not $Auto) {
-      Write-Host "this replaces an Expert that is already installed ($($ex5.Name)):"
+      Write-Host "this replaces an Expert that is already installed ($eaInstallAs):"
       foreach ($f in $existing) { Write-Host "  $f" }
       $a = Read-Default 'replace it? (y/n)' 'n'
       if ($a -ne 'y') { Write-Host 'nothing was changed.'; return }
@@ -3523,7 +3929,9 @@ function Install-Ea([string]$Version, [switch]$Auto) {
       $mql5 = $mql5List[$i]
       $eaDir = Join-Path $mql5 "Experts\$EaSubFolder"
       New-Item -ItemType Directory -Force $eaDir, "$mql5\Libraries", "$mql5\Include", "$mql5\Files\Mapsim_Assistance_Bot\Sounds" | Out-Null
-      Copy-Item -Force $ex5.FullName "$eaDir\"
+      # Every CPU target arrives under the one name MetaTrader lists in its
+      # Navigator, so choosing a build never changes what the user has to click.
+      Copy-Item -Force $ex5.FullName (Join-Path $eaDir $eaInstallAs)
       if (Test-Path $dll) { Copy-Item -Force $dll "$mql5\Libraries\" }
       if ($includeZip) { Expand-Archive -Path $includeZip.FullName -DestinationPath "$mql5\Include" -Force }
       if (Test-Path $sounds) { Copy-Item -Force "$sounds\*.wav" "$mql5\Files\Mapsim_Assistance_Bot\Sounds\" }
@@ -3531,7 +3939,7 @@ function Install-Ea([string]$Version, [switch]$Auto) {
       # listed by MetaTrader's Navigator, so a customer can attach the replaced
       # version by mistake. It is removed once the new one is in place.
       foreach ($old in @(Get-ChildItem (Join-Path $mql5 'Experts') -Filter "Mapsim_Assistance_Bot*.ex5" -ErrorAction SilentlyContinue)) {
-        if ($old.FullName -eq (Join-Path $eaDir $ex5.Name)) { continue }
+        if ($old.FullName -eq (Join-Path $eaDir $eaInstallAs)) { continue }
         Remove-Item -Force $old.FullName -ErrorAction SilentlyContinue
         if (-not (Test-Path $old.FullName)) { Write-Host "old flat copy removed: $($old.FullName)" }
       }
@@ -3543,13 +3951,20 @@ function Install-Ea([string]$Version, [switch]$Auto) {
   New-Item -ItemType Directory -Force $ConfigDir | Out-Null
   @(
     "EA_VERSION=$Version",
-    "EA_FILE=$($ex5.Name)",
+    "EA_FILE=$eaInstallAs",
+    "EA_TARGET=$eaTarget",
+    "EA_BUILD_SOURCE=$eaSource",
+    "EA_BUILD_POLICY=$($(if ($policy) { $policy.mode } else { 'portable' }))",
+    "EA_SHA256=$eaSha",
+    "EA_BYTES=$eaBytes",
+    "EA_INSTALLED_AT=$([DateTimeOffset]::Now.ToUnixTimeSeconds())",
     "EA_SUBFOLDER=$EaSubFolder",
     "EA_MQL5=$($installedTo -join ';')",
     "EA_UPDATED=$(Get-Date -Format yyyy-MM-dd)"
   ) | Set-Content $EaState -Encoding ASCII
   Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
-  Write-Host "installed: $($ex5.Name) ($Version) -> $($installedTo -join '; ')"
+  Write-Host "installed: $eaInstallAs ($Version, $eaTarget) -> $($installedTo -join '; ')"
+  if ($eaSha) { Write-Host "build digest     : $($eaSha.Substring(0, 12))  ($eaBytes bytes)" }
   Write-Host "the Expert is now in its own folder: Experts\$EaSubFolder"
   Write-Host 'next steps in MetaTrader 5:'
   Write-Host '  1) restart MetaTrader 5'
@@ -3557,14 +3972,49 @@ function Install-Ea([string]$Version, [switch]$Auto) {
   Write-Host "  3) attach the Mapsim Assistance Bot Expert to your chart (Navigator - Experts - $EaSubFolder)"
   Write-Host '  4) activate your serial in the License menu (item 4)'
   Write-Host '  5) the same serial opens the dashboard (main menu - 2)'
+  # The one check that no installer can skip: MetaTrader already told this machine
+  # whether the file it was given can run. A refusal is reported here instead of
+  # leaving the customer to discover it on an empty chart, and a refusal of an
+  # accelerated build is answered by putting the portable build in its place.
+  $fault = Get-EaLoadFault @($mql5List)
+  if ($fault -and $fault.fresh) {
+    $arch = Get-EaRequiredArch $fault.line
+    if ($arch) { Write-Tag 'FAIL' "this CPU cannot run the $eaTarget build - it needs $arch." }
+    else { Write-Tag 'FAIL' 'MetaTrader refused the installed Expert on this machine.' }
+    if ($fallbackRow -and $fallbackPath -and (Test-Path $fallbackPath) -and $eaTarget -ne [string]$fallbackRow.id) {
+      Write-Host "falling back to the portable build ($($fallbackRow.id)) ..."
+      foreach ($mql5 in @($installedTo)) {
+        $eaDir2 = Join-Path $mql5 "Experts\$EaSubFolder"
+        New-Item -ItemType Directory -Force $eaDir2 | Out-Null
+        Copy-Item -Force $fallbackPath (Join-Path $eaDir2 ([string]$fallbackRow.install_as))
+        Write-Host "  replaced in $mql5"
+      }
+      $eaTarget = [string]$fallbackRow.id
+      $eaSha = Get-EaFileSha256 $fallbackPath
+      (Get-Content $EaState) |
+        ForEach-Object { $_ -replace '^EA_TARGET=.*', "EA_TARGET=$eaTarget" -replace '^EA_SHA256=.*', "EA_SHA256=$eaSha" } |
+        Set-Content $EaState -Encoding ASCII
+      Write-Tag 'OK' "the portable build is installed instead ($eaTarget)."
+      Write-Hint 'restart MetaTrader 5 and attach the Expert again.'
+    } else {
+      Write-Hint 'the published Expert must be compiled as X64 Regular to run on every 64-bit CPU.'
+    }
+  }
+  elseif ($fault) {
+    Write-Hint 'an earlier Expert build was refused by this CPU - the log still shows that attempt.'
+  }
+  Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 }
 
 function Show-EaStatus {
+  $null = Repair-EaBuild
   $cur = Get-EaInstalledVersion
   $latest = Get-EaLatestVersion -Force
   if (-not $cur) { Write-Host "Expert Advisor: not installed through Mapsim_BOT" }
   else {
     Write-Host "installed version : $cur"
+    $target = Get-EaInstalledTarget
+    if ($target) { Write-Host "installed build   : $target" }
     if (Test-Path $EaState) {
       $upd = (Get-Content $EaState | Where-Object { $_ -match '^EA_UPDATED=' } | Select-Object -Last 1) -replace '^EA_UPDATED=', ''
       if ($upd) { Write-Host "last updated      : $upd" }
@@ -3572,6 +4022,31 @@ function Show-EaStatus {
   }
   if ($latest) {
     Write-Host "latest version    : $latest"
+    # What the seller has published for this version, and which of those files this
+    # machine would be given. Read from the tag itself, so the answer costs a few
+    # hundred bytes and never a repository archive.
+    $cat = Get-EaBuildCatalogue $latest
+    if ($cat) {
+      $profile = Get-EaCpuProfile
+      Write-Host 'published Expert builds:'
+      foreach ($r in $cat.rows) {
+        if ($r.present) {
+          $short = [string]$r.sha256
+          if ($short.Length -gt 12) { $short = $short.Substring(0, 12) }
+          Write-Host ("  {0,-12} {1,9} B  {2}  needs {3}" -f $r.id, [int64]$r.bytes, $short, (@($r.requires) -join '+'))
+        }
+        else { Write-Host ("  {0,-12} (not published)" -f $r.id) }
+      }
+      $pick = Select-EaBuild $cat $profile (Get-EaBuildPolicy $ExpertBuild)
+      if ($pick.row) {
+        Write-Host "this machine gets : $($pick.row.id)"
+        Write-Hint $pick.why
+      }
+      if (-not $profile.detectable) {
+        Write-Hint 'Windows cannot read the CPU instruction flags, so the portable build is the default here.'
+        Write-Hint 'Mapsim_BOT -ExpertBuild best installs the most capable build MetaTrader has published.'
+      }
+    }
     if ($cur -and $cur -ne $latest) {
       $a = Read-Default 'a newer version is available - install it now? (y/n)' 'y'
       if ($a -eq 'y') { Install-Ea $latest }
@@ -4490,7 +4965,27 @@ function Show-InstallationState {
   }
   else { Ui-Status 'Auto refresh' 'FAIL' 'not installed'; $missing += 'refresh task' }
   $ea = Get-EaInstalledVersion
-  if ($ea) { Ui-Status 'Expert' 'OK' $ea }
+  if ($ea) {
+    $eaNote = $ea
+    $eaTarget = Get-EaInstalledTarget
+    if ($eaTarget) { $eaNote += " [$eaTarget]" }
+    $eaDigest = Get-EaInstalledSha
+    if ($eaDigest -and $eaDigest.Length -ge 8) { $eaNote += " ($($eaDigest.Substring(0, 8)))" }
+    # A version number says which tag was installed; only the terminal knows whether
+    # this CPU can run the bytes that came with it.
+    $fault = Get-EaLoadFault @(Find-Mql5Folders)
+    if ($fault -and $fault.fresh) {
+      $arch = Get-EaRequiredArch $fault.line
+      if ($arch) { Ui-Status 'Expert' 'FAIL' "this CPU cannot run it - it needs $arch" }
+      else { Ui-Status 'Expert' 'FAIL' 'the terminal refused this Expert' }
+      $missing += 'Expert'
+      if ($eaTarget -and $eaTarget -ne 'x64-regular') {
+        Write-Hint 'the portable build replaces it: open item 9 (Expert Advisor) or run Mapsim_BOT -ExpertBuild portable.'
+      }
+    }
+    elseif ($fault) { Ui-Status 'Expert' 'OK' "$eaNote - an earlier build was refused here" }
+    else { Ui-Status 'Expert' 'OK' $eaNote }
+  }
   else { Ui-Status 'Expert' 'FAIL' 'not installed'; $missing += 'Expert' }
   Write-Host ''
   if ($missing.Count -eq 0) {

@@ -1,0 +1,379 @@
+<#
+.SYNOPSIS
+  The Expert build catalogue: one compiled .ex5 per CPU target, one manifest.
+
+.DESCRIPTION
+  MetaEditor compiles an Expert for exactly one instruction set at a time -
+  X64 Regular, AVX, AVX2 + FMA3 or AVX512 + FMA3 - and the terminal refuses to
+  load a file built for instructions the CPU does not have. That refusal is the
+  whole reason this tool exists: a single published binary is a single answer to
+  every customer machine, and the answer is wrong for some of them.
+
+  So the repository carries one build per target under Expert\Builds\<target>\ and
+  this tool turns that folder into Expert\Builds\index.json, the file both menus
+  and the shop read to decide which build belongs on a machine. Nothing is ever
+  guessed from a file name here: the manifest holds the real SHA-256 and the real
+  size of every build, so a customer can be told afterwards exactly what he was
+  given and a wrong file cannot be passed off as the portable one.
+
+  Modes
+    Update  scan Expert\Builds and rewrite index.json.
+    Sync    Update, then copy the x64-regular build over the packaged Expert at
+            Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot\ - that path is
+            what the shipped package and every already-installed menu download,
+            so it always has to be the build that runs everywhere.
+    Verify  check index.json against the files on disk and against the packaged
+            copy. Exits 1 on any failure, which is what CI runs on.
+    List    print the catalogue and what this machine qualifies for.
+
+  The owner drops compiled files in; this tool does the bookkeeping. A build that
+  is not in a recognised target folder is reported, never installed silently.
+
+.EXAMPLE
+  pwsh -File Tools\ea-builds.ps1 -Mode Sync
+  pwsh -File Tools\ea-builds.ps1 -Mode Verify
+#>
+[CmdletBinding()]
+param(
+  [ValidateSet('Update', 'Sync', 'Verify', 'List')] [string]$Mode = 'Verify',
+  # The repository root. Defaults to the folder that holds Tools\, so the tool
+  # works from a checkout, from CI and from a tag archive alike.
+  [string]$Root = '',
+  [switch]$Quiet,
+  # Keep the timestamp the manifest already carries. CI regenerates the catalogue
+  # and then asks git whether anything changed; without this switch the answer is
+  # always yes because of a clock, which teaches everyone to ignore the check.
+  [switch]$NoStamp
+)
+
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$ExpertName = 'Mapsim_Assistance_Bot'
+$Schema = 1
+$IndexRel = 'Expert/Builds/index.json'
+# The same rows in a form a shell script can read without a JSON parser. Both menus
+# - PowerShell and bash - parse exactly this file, so the two cannot disagree about
+# which build a machine gets. index.json is for the shop, for CI and for people.
+$TargetsRel = 'Expert/Builds/targets.env'
+$CanonicalRel = "Expert/Meta_trader_5/Experts/$ExpertName/$ExpertName.ex5"
+
+# The vocabulary of CPU targets. rank orders them from most portable to most
+# specific, requires is the set of CPU flags a machine must report to be allowed
+# to run that build, and mandatory marks the build the product cannot ship
+# without, because it is the only one guaranteed to load on every 64-bit CPU and
+# the one the shop hands out to a browser that cannot inspect a CPU at all.
+# Adding a target here is enough for the menus to start using it: they read the
+# requirement list out of the manifest instead of hard-coding instruction sets.
+$Targets = @(
+  [pscustomobject]@{
+    id = 'x64-regular'; label = 'X64 Regular'; rank = 10; requires = @()
+    runs_on = 'every 64-bit CPU MetaTrader 5 runs on (x86-64 baseline)'
+    mandatory = $true
+    metaeditor = 'X64 Regular'
+  }
+  [pscustomobject]@{
+    id = 'avx'; label = 'AVX'; rank = 20; requires = @('avx')
+    runs_on = 'Intel from 2011 (Sandy Bridge), AMD from 2011 (Bulldozer)'
+    mandatory = $false
+    metaeditor = 'AVX'
+  }
+  [pscustomobject]@{
+    id = 'avx2'; label = 'AVX2 + FMA3'; rank = 30; requires = @('avx2', 'fma')
+    runs_on = 'Intel from 2013 (Haswell), AMD from 2015 (Excavator); hidden by many VMs and by Wine'
+    mandatory = $false
+    metaeditor = 'AVX2 + FMA3'
+  }
+  [pscustomobject]@{
+    id = 'avx512'; label = 'AVX512 + FMA3'; rank = 40; requires = @('avx512f', 'fma')
+    runs_on = 'a minority only: Intel server/HEDT 2017-2020, AMD Zen 4 and later; dropped on Intel Core since 2021'
+    mandatory = $false
+    metaeditor = 'AVX512 + FMA3'
+  }
+)
+
+if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
+# Forward slashes throughout: PowerShell accepts them on Windows, and the same
+# file has to work on the Linux runner that verifies the catalogue in CI.
+$Root = (Resolve-Path $Root).Path
+$BuildsDir = Join-Path $Root 'Expert/Builds'
+$IndexPath = Join-Path $Root $IndexRel
+$TargetsPath = Join-Path $Root $TargetsRel
+$CanonicalPath = Join-Path $Root $CanonicalRel
+
+$script:fails = 0
+$script:warns = 0
+
+function Say([string]$Text) { if (-not $Quiet) { Write-Host $Text } }
+function Pass([string]$Text) { Say "  ok      $Text" }
+function Warn([string]$Text) { $script:warns++; Write-Host "  warn    $Text" -ForegroundColor Yellow }
+function Fail([string]$Text) { $script:fails++; Write-Host "  FAIL    $Text" -ForegroundColor Red }
+
+function Get-Sha256([string]$Path) {
+  try { return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant() } catch { return '' }
+}
+
+# A digest is printed short so a row stays readable on a console; the full value
+# is what the menus compare.
+function Short([string]$Hash) {
+  if (-not $Hash) { return 'no digest' }
+  if ($Hash.Length -le 12) { return $Hash }
+  return $Hash.Substring(0, 12)
+}
+
+# One target folder, as the catalogue will record it. A folder that holds two
+# .ex5 files is a mistake and says so instead of picking one: which build a
+# customer gets must never depend on a directory listing order.
+function Read-TargetFolder([string]$Id) {
+  $dir = Join-Path $BuildsDir $Id
+  $row = [ordered]@{
+    id = $Id; present = $false; path = ''; bytes = 0; sha256 = ''; name = ''
+  }
+  if (-not (Test-Path $dir)) { return [pscustomobject]$row }
+  $files = @(Get-ChildItem $dir -Filter '*.ex5' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+  if ($files.Count -eq 0) { return [pscustomobject]$row }
+  $wanted = @($files | Where-Object { $_.Name -eq "$ExpertName.ex5" })
+  $pick = if ($wanted.Count -gt 0) { $wanted[0] } elseif ($files.Count -eq 1) { $files[0] } else { $null }
+  if (-not $pick) {
+    $row['name'] = ($files | ForEach-Object { $_.Name }) -join ', '
+    $row['path'] = "<ambiguous>"
+    return [pscustomobject]$row
+  }
+  if ($pick.Name -ne "$ExpertName.ex5") {
+    Warn "${Id}: the build is named '$($pick.Name)'; the packaged name is '$ExpertName.ex5' (Sync renames it)."
+  }
+  $row['present'] = $true
+  $row['name'] = $pick.Name
+  $row['path'] = "Expert/Builds/$Id/$($pick.Name)"
+  $row['bytes'] = [int64]$pick.Length
+  $row['sha256'] = Get-Sha256 $pick.FullName
+  return [pscustomobject]$row
+}
+
+function Rename-StrayBuilds {
+  foreach ($t in $Targets) {
+    $dir = Join-Path $BuildsDir $t.id
+    if (-not (Test-Path $dir)) { continue }
+    $files = @(Get-ChildItem $dir -Filter '*.ex5' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    if ($files.Count -ne 1) { continue }
+    if ($files[0].Name -eq "$ExpertName.ex5") { continue }
+    $target = Join-Path $dir "$ExpertName.ex5"
+    Move-Item -Force $files[0].FullName $target
+    Say "  renamed $($t.id) : $($files[0].Name) -> $ExpertName.ex5"
+  }
+}
+
+function New-Index {
+  $entries = @()
+  foreach ($t in $Targets) {
+    $found = Read-TargetFolder $t.id
+    $entry = [ordered]@{
+      id = $t.id
+      label = $t.label
+      rank = $t.rank
+      requires = @($t.requires)
+      runs_on = $t.runs_on
+      metaeditor = $t.metaeditor
+      mandatory = $t.mandatory
+      install_as = "$ExpertName.ex5"
+      present = [bool]$found.present
+      path = $found.path
+      sha256 = $found.sha256
+      bytes = [int64]$found.bytes
+    }
+    $entries += [pscustomobject]$entry
+  }
+  $present = @($entries | Where-Object { $_.present })
+  $stamp = ([DateTime]::UtcNow).ToString('yyyy-MM-ddTHH:mm:ssZ')
+  if ($NoStamp) {
+    $old = Read-IndexFile
+    if ($old -and $old -ne 'broken' -and $old.generated_utc) { $stamp = [string]$old.generated_utc }
+  }
+  $index = [ordered]@{
+    schema = $Schema
+    expert = $ExpertName
+    generated_by = 'Tools/ea-builds.ps1'
+    generated_utc = $stamp
+    # The build a machine gets when nothing else can be decided, and the one the
+    # shop publishes: a browser cannot look at a CPU, so the website's copy of
+    # this product is always the portable build.
+    default_target = 'x64-regular'
+    # Highest rank first: what a menu that wants the most capable supported
+    # build should try before it falls back.
+    preference = @($present | Sort-Object { -[int]$_.rank } | ForEach-Object { $_.id })
+    packaged_copy = $CanonicalRel
+    # Every target, published or not: a menu that knows avx2 exists but is absent
+    # can say so, instead of staying silent about a build the seller can add.
+    targets = @($entries | Sort-Object { [int]$_.rank } | ForEach-Object { [pscustomobject]$_ })
+  }
+  return [pscustomobject]$index
+}
+
+function Write-IndexFile($index) {
+  New-Item -ItemType Directory -Force $BuildsDir | Out-Null
+  $json = ConvertTo-Json -InputObject $index -Depth 6
+  # LF and no BOM: this file is read by a bash menu as well as by PowerShell, and
+  # a byte-order mark on the first line breaks the first key for a plain parser.
+  [IO.File]::WriteAllText($IndexPath, ($json -replace "`r`n", "`n"), (New-Object Text.UTF8Encoding($false)))
+  Say "  wrote $IndexRel"
+}
+
+# id|present|rank|requires|sha256|bytes|install_as|path, one target per line, plus
+# the two scalars a menu needs before it looks at any row. No quoting, no nesting:
+# a field is chosen by splitting on '|', which both shells do in one line.
+function Get-TargetRows($index) {
+  $rows = @(
+    "schema|$Schema",
+    "default|$($index.default_target)",
+    "packaged|$($index.packaged_copy)"
+  )
+  foreach ($t in $index.targets) {
+    $rows += ( @("$($t.id)", $(if ($t.present) { '1' } else { '0' }), $t.rank, (@($t.requires) -join '+'), $t.sha256, $t.bytes, $t.install_as, $t.path) -join '|' )
+  }
+  return $rows
+}
+
+function Write-TargetsFile($index) {
+  New-Item -ItemType Directory -Force $BuildsDir | Out-Null
+  # The rows are spliced with + rather than as an element of @(): an array nested
+  # inside the join list would be written as the word System.Object[].
+  $body = (@(
+    '# Mapsim Expert build catalogue - generated by Tools/ea-builds.ps1, do not edit by hand.',
+    '# One CPU target per line: id|present|rank|requires|sha256|bytes|install_as|path',
+    '# present=0 means the target is known but no build of it has been published.'
+  ) + @(Get-TargetRows $index)) -join "`n"
+  [IO.File]::WriteAllText($TargetsPath, $body + "`n", (New-Object Text.UTF8Encoding($false)))
+  Say "  wrote $TargetsRel"
+}
+
+function Read-IndexFile {
+  if (-not (Test-Path $IndexPath)) { return $null }
+  try { return Get-Content $IndexPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return 'broken' }
+}
+
+# Any .ex5 sitting in Expert\Builds but not inside a target folder: a build that
+# no selector can find. Caught here because it is otherwise invisible.
+function Read-StrayBuilds {
+  if (-not (Test-Path $BuildsDir)) { return @() }
+  $known = @($Targets | ForEach-Object { (Join-Path $BuildsDir $_.id).ToLowerInvariant() })
+  return @(Get-ChildItem $BuildsDir -Recurse -Filter '*.ex5' -File -ErrorAction SilentlyContinue |
+    Where-Object { $known -notcontains $_.Directory.FullName.ToLowerInvariant() })
+}
+
+Say "Expert build catalogue ($Mode) in $Root"
+
+switch ($Mode) {
+  'Update' {
+    $index = New-Index
+    Write-IndexFile $index
+    Write-TargetsFile $index
+    foreach ($t in $index.targets) {
+      if ($t.present) { Pass "$($t.id) : $($t.bytes) B  $(Short $t.sha256)" }
+      else { Say "  --      $($t.id) : not published" }
+    }
+    if (-not (@($index.targets | Where-Object { $_.present -and $_.id -eq 'x64-regular' }))) {
+      Fail "no x64-regular build: the portable build is mandatory (compile MetaEditor's 'X64 Regular')."
+    }
+  }
+  'Sync' {
+    Rename-StrayBuilds
+    $index = New-Index
+    $reg = @($index.targets | Where-Object { $_.id -eq 'x64-regular' })[0]
+    if (-not $reg -or -not $reg.present) {
+      Fail 'no x64-regular build to publish - nothing was copied to the package.'
+    } else {
+      $source = Join-Path $Root $reg.path
+      New-Item -ItemType Directory -Force (Split-Path -Parent $CanonicalPath) | Out-Null
+      Copy-Item -Force $source $CanonicalPath
+      Pass "packaged Expert updated from $($reg.id): $((Get-Item $CanonicalPath).Length) B"
+    }
+    Write-IndexFile $index
+    Write-TargetsFile $index
+  }
+  'Verify' {
+    $index = Read-IndexFile
+    if ($null -eq $index) { Fail "$IndexRel is missing - run Tools/ea-builds.ps1 -Mode Update." }
+    elseif ($index -eq 'broken') { Fail "$IndexRel is not valid JSON." }
+    else {
+      Pass "$IndexRel parses (schema $($index.schema), generated $($index.generated_utc))"
+      if ([int]$index.schema -ne $Schema) { Fail "schema $($index.schema) is not what this tool writes ($Schema)." }
+      $ids = @($index.targets | ForEach-Object { $_.id })
+      foreach ($t in $Targets) {
+        $row = @($index.targets | Where-Object { $_.id -eq $t.id })[0]
+        if (-not $row) {
+          if ($t.mandatory) { Fail "$($t.id) is missing from the manifest." }
+          else { Say "  --      $($t.id) : not listed (optional)" }
+          continue
+        }
+        if (-not $row.present) {
+          if ($t.mandatory) { Fail "$($t.id) is marked absent, and it is the build every machine needs." }
+          else { Say "  --      $($t.id) : not published" }
+          continue
+        }
+        $file = Join-Path $Root $row.path
+        if (-not (Test-Path $file)) { Fail "$($t.id) : $($row.path) is not in the repository."; continue }
+        $bytes = [int64](Get-Item $file).Length
+        $sha = Get-Sha256 $file
+        if ($bytes -ne [int64]$row.bytes) { Fail "$($t.id) : the manifest says $([int64]$row.bytes) bytes, the file is $bytes." }
+        elseif ($sha -ne [string]$row.sha256) { Fail "$($t.id) : the manifest digest is not the file's digest." }
+        else { Pass "$($t.id) : $bytes B  $(Short $sha)" }
+      }
+      if ([string]$index.default_target -notin $ids) { Fail "default_target '$($index.default_target)' is not in the manifest." }
+      else {
+        $dflt = @($index.targets | Where-Object { $_.id -eq [string]$index.default_target })[0]
+        if (-not $dflt.present) { Fail "default_target '$($index.default_target)' has no published build." }
+      }
+      # The packaged copy is what an already-installed menu downloads. If it is
+      # not the portable build, the customers who never update the menu are the
+      # ones who find out.
+      if (-not (Test-Path $CanonicalPath)) { Fail "the packaged Expert ($CanonicalRel) is missing." }
+      else {
+        $canon = Get-Sha256 $CanonicalPath
+        $reg = @($index.targets | Where-Object { $_.id -eq 'x64-regular' })[0]
+        if (-not $reg -or -not $reg.present) { Warn 'the packaged Expert cannot be compared - no x64-regular build.' }
+        elseif ($canon -ne [string]$reg.sha256) {
+          Fail "the packaged Expert is not the x64-regular build - run Tools/ea-builds.ps1 -Mode Sync."
+        } else { Pass "the packaged Expert is the portable build ($(Short $canon))" }
+      }
+      $stray = @(Read-StrayBuilds)
+      foreach ($s in $stray) { Fail "unmanaged build in the catalogue: $($s.FullName.Substring($Root.Length + 1))" }
+      if ($stray.Count -eq 0) { Pass 'no .ex5 outside a target folder' }
+      # The row file is what the menus actually read. It has to say the same thing
+      # as the manifest, and it is regenerated and compared rather than trusted.
+      if (-not (Test-Path $TargetsPath)) { Fail "$TargetsRel is missing - the menus have nothing to read."
+      } else {
+        $want = @(Get-TargetRows $index)
+        $have = @(Get-Content $TargetsPath | Where-Object { $_ -and $_ -notmatch '^#' })
+        $same = ($have.Count -eq $want.Count)
+        if ($same) {
+          for ($i = 0; $i -lt $want.Count; $i++) {
+            if ($have[$i] -cne $want[$i]) { $same = $false; Fail "$TargetsRel line $($i + 1): '$($have[$i])', expected '$($want[$i])'."; break }
+          }
+        }
+        if ($same) { Pass "$TargetsRel matches the manifest ($($have.Count) rows)" }
+        else { Fail "$TargetsRel is stale - run Tools/ea-builds.ps1 -Mode Update." }
+      }
+    }
+  }
+  'List' {
+    $index = Read-IndexFile
+    if (-not $index -or $index -eq 'broken') { Fail "no readable $IndexRel"; break }
+    foreach ($t in $index.targets) {
+      if ($t.present) { Say ("  {0,-12} {1,9} B  {2}  needs: {3}" -f $t.id, [int64]$t.bytes, (Short ([string]$t.sha256)), (@($t.requires) -join '+')) }
+      else { Say ("  {0,-12} {1}" -f $t.id, '(not published)') }
+    }
+    Say "  default    $($index.default_target)"
+  }
+}
+
+if ($Mode -in @('Update', 'Sync')) {
+  $stray = @(Read-StrayBuilds)
+  foreach ($s in $stray) { Warn "not in any target folder, so no menu will use it: $($s.Name)" }
+}
+
+if ($script:fails -gt 0) {
+  Write-Host "catalogue check failed: $($script:fails) problem(s), $($script:warns) warning(s)." -ForegroundColor Red
+  exit 1
+}
+Say "catalogue ok ($($script:warns) warning(s))."
+exit 0

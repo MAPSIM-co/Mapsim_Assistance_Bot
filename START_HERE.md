@@ -83,6 +83,24 @@ Then, in MetaTrader 5:
 
 The Expert now shows *no licence* until step 5. That is expected.
 
+From control centre `1.7.0` the menu also decides **which compiled build** your
+machine gets. MetaEditor compiles an Expert for one CPU instruction set at a time,
+and a machine without that unit does not run the file more slowly - MetaTrader 5
+refuses to load it. The default is therefore the portable **X64 Regular** build,
+which loads on every 64-bit CPU. If your processor has AVX2 you may ask for it:
+
+```powershell
+Mapsim_BOT -ExpertBuild best      # the most capable build this CPU can actually run
+Mapsim_BOT -ExpertBuild avx2      # exactly that build, or a refusal that says why
+```
+
+On Windows a script cannot read the CPU flags reliably, so `best` installs the
+deepest published build and then reads MetaTrader's own log: if the terminal refused
+the file, the portable build is put back in the same run and the menu says it did.
+On macOS and Linux the flags are readable, so `best` picks without guessing. Each
+download is checked against the SHA-256 and the byte size recorded in the
+repository, and `1) Status` names the build that is on the machine.
+
 ---
 
 ## 4. Buy the licence on the site
@@ -336,6 +354,24 @@ SQLite و صداها کپی می‌شوند و نسخه نصب‌شده نمای
 5. OK بزنید و مطمئن شوید دکمه **Algo Trading** در نوار ابزار سبز است.
 
 تا مرحله ۵، اکسپرت پیام «بدون لایسنس» می‌دهد؛ این طبیعی است.
+
+از نسخه ۱.۷.۰، منو **کدام بیلد کامپایل‌شده** روی سیستم شما نصب شود را هم انتخاب
+می‌کند. MetaEditor هر بار فقط برای یک مجموعه دستورات CPU کامپایل می‌کند و ماشینی که
+آن واحد را ندارد، فایل را کند اجرا نمی‌کند؛ متاتریدر اصلاً آن را بارگذاری نمی‌کند. پس
+پیش‌فرض، همان بیلد قابل‌حمل **X64 Regular** است که روی هر CPU شصت‌وچهار بیتی اجرا
+می‌شود. اگر پردازنده شما AVX2 دارد می‌توانید صریحاً آن را بخواهید:
+
+```powershell
+Mapsim_BOT -ExpertBuild best      # توانمندترین بیلدی که این CPU واقعاً می‌تواند اجرا کند
+Mapsim_BOT -ExpertBuild avx2      # همان بیلد، یا ردّی که دلیلش را می‌گوید
+```
+
+در ویندوز اسکریپت نمی‌تواند پرچم‌های CPU را با اطمینان بخواند، بنابراین `best`
+عمیق‌ترین بیلد منتشرشده را نصب می‌کند و بعد لاگ خودِ متاتریدر را می‌خواند: اگر
+ترمینال فایل را رد کرده باشد، همان لحظه بیلد قابل‌حمل جایش گذاشته می‌شود و منو
+می‌گوید این کار را کرده است. در macOS و لینوکس پرچم‌های CPU خواندنی‌اند، پس `best`
+بدون حدس زدن انتخاب می‌کند. هر فایل پیش از کپی با SHA-256 و حجم ثبت‌شده در مخزن
+کنترل می‌شود و در `1) Status` نام بیلد نصب‌شده دیده می‌شود.
 
 ---
 
