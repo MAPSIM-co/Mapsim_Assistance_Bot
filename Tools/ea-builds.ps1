@@ -190,8 +190,14 @@ function New-Index {
   $stamp = ([DateTime]::UtcNow).ToString('yyyy-MM-ddTHH:mm:ssZ',
     [Globalization.CultureInfo]::InvariantCulture)
   if ($NoStamp) {
-    $old = Read-IndexFile
-    if ($old -and $old -ne 'broken' -and $old.generated_utc) { $stamp = [string]$old.generated_utc }
+    # Read as text, not through ConvertFrom-Json. PowerShell 7 recognises an
+    # ISO-8601 string and returns a DateTime, so re-serialising it wrote
+    # '12/09/2026 02:41:29' on the CI runner where PowerShell 5.1 had kept the
+    # original characters - a byte difference in the manifest that has nothing to
+    # do with the builds it describes.
+    $raw = ''
+    if (Test-Path $IndexPath) { $raw = Get-Content $IndexPath -Raw -Encoding UTF8 }
+    if ($raw -match '"generated_utc"\s*:\s*"([^"]+)"') { $stamp = $Matches[1] }
   }
   $index = [ordered]@{
     schema = $Schema
