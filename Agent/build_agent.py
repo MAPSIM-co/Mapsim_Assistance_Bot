@@ -28,7 +28,7 @@ metadata without them:
 Usage::
 
     python build_agent.py                      # build for the machine you are on
-    python build_agent.py --expect-version 2.3.4 --run-tests
+    python build_agent.py --expect-version 2.3.5 --run-tests
 """
 
 from __future__ import annotations

@@ -55,7 +55,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-AGENT_VERSION = "2.3.4"
+AGENT_VERSION = "2.3.5"
 AGENT_NAME = "mapsim-license-agent"
 
 # Architecture 3.3 / 5.5: the EA enforces the span, the Agent writes inside it.
@@ -146,9 +146,19 @@ def state_dir() -> Path:
 _HARDENED_DIRS: set[str] = set()
 
 
+# ``os.name`` is not a switch this program can flip on its own: pathlib reads the
+# same attribute to choose the class of every ``Path`` in the process, so a test
+# that patched it changed how the interpreter builds paths for everybody. The
+# platform answer therefore goes through a function, which is safe to replace for
+# one module.
+def _is_windows() -> bool:
+    """Whether the access-control helpers of this machine are the NT ones."""
+    return os.name == "nt"
+
+
 def _secure_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
-    if os.name != "nt":
+    if not _is_windows():
         try:
             os.chmod(path, 0o700)
         except OSError:
@@ -162,7 +172,7 @@ def _secure_dir(path: Path) -> Path:
 
 
 def _secure_file(path: Path) -> None:
-    if os.name != "nt":
+    if not _is_windows():
         try:
             os.chmod(path, 0o600)
         except OSError:
@@ -330,7 +340,7 @@ def sig_local(key: bytes, payload: dict[str, Any], signature: str) -> str:
 # key storage: the platform store first, DPAPI on Windows, file last
 # =====================================================================
 def _windows_dpapi(data: bytes, protect: bool, entropy: bytes | None = None) -> bytes | None:
-    if os.name != "nt":
+    if not _is_windows():
         return None
     try:
         import ctypes
@@ -446,7 +456,7 @@ def _run_secret(command: list[str], stdin_text: str | None = None) -> tuple[int,
             capture_output=True,
             text=True,
             timeout=12,
-            creationflags=0x08000000 if os.name == "nt" else 0,
+            creationflags=0x08000000 if _is_windows() else 0,
         )
     except (OSError, subprocess.SubprocessError):
         return 127, ""
@@ -465,7 +475,7 @@ def _harden(path: Path) -> None:
     inheritance is dropped, because in the other order a failed grant would leave
     the file unreadable to everybody including its owner.
     """
-    if os.name != "nt":
+    if not _is_windows():
         try:
             os.chmod(path, 0o600)
         except OSError:
@@ -495,7 +505,7 @@ def _harden_folder(path: Path) -> None:
     worse failure by a wide margin, and on a machine whose ACLs are managed by
     policy that is the normal case rather than the rare one.
     """
-    if os.name != "nt":
+    if not _is_windows():
         return
     helper = shutil.which("icacls")
     if not helper:
@@ -795,7 +805,7 @@ class KeyStore:
             return key
         write_atomic(self.file, base64.b64encode(key) + b"\n")
         _harden(self.file)
-        if os.name == "nt":
+        if _is_windows():
             log_line("KEYSTORE_FALLBACK file, ACL limited to the current user (DPAPI refused)")
         else:
             log_line("KEYSTORE_FALLBACK file 0600 (no keyring provider on this machine)")
@@ -839,7 +849,7 @@ def _run(command: list[str]) -> str:
             capture_output=True,
             text=True,
             timeout=12,
-            creationflags=0x08000000 if os.name == "nt" else 0,
+            creationflags=0x08000000 if _is_windows() else 0,
         )
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -1688,7 +1698,7 @@ class LeaseLock:
             pid = int(self.path.read_text(encoding="ascii").strip() or "0")
         except (OSError, ValueError):
             return False
-        if pid <= 0 or os.name == "nt":
+        if pid <= 0 or _is_windows():
             return False
         try:
             os.kill(pid, 0)
@@ -2240,7 +2250,7 @@ def cmd_device_info(args: argparse.Namespace) -> int:
 
 def _dongle_state() -> str:
     """The Arduino dongle is a presence signal, never an identity (8.5)."""
-    if os.name == "nt":
+    if _is_windows():
         return "unknown"
     try:
         for port in Path("/dev").glob("ttyACM*"):

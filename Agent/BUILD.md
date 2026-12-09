@@ -11,7 +11,7 @@ Everything below runs from this folder.
 
 ```powershell
 python -m pip install -r requirements-build.txt
-python build_agent.py --expect-version 2.3.4
+python build_agent.py --expect-version 2.3.5
 ```
 
 ## What the build script refuses to do

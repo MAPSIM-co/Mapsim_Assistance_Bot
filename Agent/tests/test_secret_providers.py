@@ -253,14 +253,23 @@ class HardenTests(AgentTestCase):
     ``AgentTestCase`` keeps ``_harden`` itself out of the way - an ordinary test
     has no business editing real permissions - so this class reaches for the
     original through ``self.real_harden``.
+
+    The Windows branch is selected by patching ``agent._is_windows`` and never
+    ``os.name``, which is what lets these tests run unchanged on the Linux and
+    macOS jobs as well as on Windows.
     """
 
     def install(self, helper):
         ring = FakeKeyring()
         mock.patch.object(agent, "_run_secret", side_effect=ring).start()
         mock.patch.object(agent.shutil, "which", return_value=helper).start()
-        # The only ``os`` read inside the block below is ``_harden``'s own.
-        mock.patch.object(agent.os, "name", "nt").start()
+        # A seam, not ``os.name``: pathlib asks ``os.name`` to pick the class of
+        # every ``Path`` it builds, so patching it rewrites the interpreter for the
+        # whole process. That is invisible on Windows, where it already says "nt",
+        # and on the POSIX jobs it raised
+        # ``NotImplementedError: cannot instantiate 'WindowsPath' on your system``
+        # in whatever test happened to build a path next.
+        mock.patch.object(agent, "_is_windows", return_value=True).start()
         self.addCleanup(mock.patch.stopall)
         return ring
 
@@ -322,6 +331,34 @@ class HardenTests(AgentTestCase):
         probe = self.state / "probe.txt"
         probe.write_text("still writable", encoding="utf-8")
         self.assertEqual("still writable", probe.read_text(encoding="utf-8"))
+
+    def test_faking_windows_leaves_the_path_class_alone(self):
+        """The guard on the seam above, so the mistake cannot come back.
+
+        ``install`` has to be able to say "this is Windows" without the rest of the
+        suite starting to disagree with the interpreter about what a path is.
+        """
+        self.install("C:\\Windows\\System32\\icacls.exe")
+        self.assertEqual(True, agent._is_windows(), "the seam is not what selects the branch")
+        self.assertIs(type(Path(self.state)), type(self.root),
+                      "claiming Windows changed the Path class of the whole process")
+
+    def test_no_test_fakes_the_platform_by_rewriting_os(self):
+        """The rule, rather than the symptom, so it cannot come back quietly.
+
+        On Windows ``mock.patch`` of that attribute changes nothing at all, which is
+        how a broken harness passed the suite for a whole release. A source-level
+        rule holds on every operating system. This file is left out of the scan - it
+        is the file that writes the pattern down - and is covered instead by the
+        path-class canary above.
+        """
+        here = Path(__file__).resolve()
+        offenders = sorted(
+            module.name
+            for module in here.parent.glob("test_*.py")
+            if module != here and 'os, "name"' in module.read_text(encoding="utf-8")
+        )
+        self.assertEqual([], offenders, "a test rewrites the os module the whole process shares")
 
     def test_posix_needs_no_helper_at_all(self):
         if os.name == "nt":

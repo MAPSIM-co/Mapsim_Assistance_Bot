@@ -2,11 +2,14 @@
 
 These tests belong to `Agent/mapsim_license_agent.py` and to that file only.
 They were rewritten for **Agent 2.3.2**, extended for **Agent 2.3.3** (whose
-secret providers are covered by ``test_secret_providers.py``) and hardened for
+secret providers are covered by ``test_secret_providers.py``), hardened for
 **Agent 2.3.4**, which added the file-mode and command-line checks that CI runs on
-Linux and macOS. The older suite that was written for Agent 2.2.5 tested a decision
-order, a key store and a lease format that no longer exist, so it is not reused here
-and must not be brought back.
+Linux and macOS, and corrected for **Agent 2.3.5**, the release where the
+harness turned out to be the thing those jobs were complaining about.
+
+The older suite that was written for Agent 2.2.5 tested a decision order, a key
+store and a lease format that no longer exist, so it is not reused here and must
+not be brought back.
 
 ## Running them
 
@@ -25,8 +28,8 @@ touches a real `~/.mapsim`, writes to a MetaTrader folder or contacts
 3.10 or newer, because one test reads `sys.stdlib_module_names`; the Agent
 itself is written to a lower bar because it is frozen into an executable.
 
-Expected output today, measured on Windows: `Ran 226 tests`, `OK (skipped=6)`,
-about five seconds. Under `pytest tests -q` the same suite reports 220 passed,
+Expected output today, measured on Windows: `Ran 228 tests`, `OK (skipped=6)`,
+about six seconds. Under `pytest tests -q` the same suite reports 222 passed,
 6 skipped, 50 subtests. All six skips are the same kind of thing - a capability the
 operating system running the suite does not have: `os.kill(pid, 0)` for lock
 liveness, and five times the `0600` and `0700` mode bits a POSIX file carries. They
@@ -39,6 +42,20 @@ ones. They were right: the Agent created its files at the process umask (0644 on
 default Linux install), chmodded them afterwards, and left `agent.log` at 0644
 permanently. A skipped test is a question the machine you are sitting on cannot
 answer, which is why the suite runs on four operating systems instead of one.
+
+The same four jobs then caught a second thing, in the harness rather than in the
+Agent. `HardenTests` selected the Windows branch by rewriting `os.name`, which is
+silent here - on Windows it changes nothing at all - and destructive there, because
+`pathlib` reads that very attribute to decide the class of every `Path` in the
+process: the suite started building Windows paths on machines that have none, and
+died in whichever test made a path next. Agent 2.3.5 asks the question through
+`_is_windows()` instead, a function one module owns and one test can replace. Two
+tests keep the rule: the path-class canary in `HardenTests`, and a scan that fails
+if any other test file patches `os.name`.
+
+Reading a failure is the other half of running on four systems. A job log needs a
+signed-in GitHub session, so the `agent-tests` step republishes the failing test
+names and the assertion lines as run-page annotations, which anyone can read.
 
 ## Layout
 
