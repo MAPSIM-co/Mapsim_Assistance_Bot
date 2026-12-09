@@ -7,8 +7,11 @@ platforms, with nothing but the standard library:
   and needs no installed package;
 * ``MAPSIM_STATE_DIR`` points every test at its own temporary directory, so no
   test can read or destroy a real ``~/.mapsim``;
-* the platform hooks the Agent reaches for (DPAPI, the device identifiers,
-  ``urllib``) are replaced per test instead of being called for real;
+* the platform hooks the Agent reaches for (DPAPI, the keyring helpers, the
+  device identifiers, ``urllib``) are replaced per test instead of being called
+  for real, so a suite run never touches a real keychain or a real ACL;
+* the default fixture is a Linux box with no session bus, because "no keyring
+  here" is the case most of the fleet is in and the one that must not hang;
 * an RFC 8032 signer is built from the Agent's own curve arithmetic, which lets
   the suite produce leases that really verify - a fixture full of fake
   signatures would only prove that the code accepts fake signatures.
@@ -146,15 +149,27 @@ def ring_with(directory: Path, *pairs) -> agent.KeyRing:
     return ring
 
 
-def xor_dpapi(data: bytes, protect: bool) -> bytes:
-    """A stand-in for a platform secret store: reversible, and never plaintext.
+def xor_dpapi(data: bytes, protect: bool, entropy: bytes | None = None) -> bytes | None:
+    """A stand-in for Windows DPAPI: reversible, never plaintext, entropy-bound.
 
-    The Agent only asks whether the blob it wrote can be read back, so a
-    keystream is enough - and unlike a "SEALED" prefix it proves the stored
-    bytes do not carry the key in the clear.
+    The one behaviour the Agent now leans on is that a blob sealed with an
+    entropy value only opens for a caller that supplies the same value - that is
+    the whole point of ``DPAPI_ENTROPY``, and a bare keystream would let any
+    caller open anything. So eight bytes of the entropy's digest travel with the
+    blob, and an unprotect whose digest does not match answers ``None`` exactly
+    as ``CryptUnprotectData`` does for a blob it cannot open.
     """
     pad = bytes((index * 31 + 7) & 0xFF for index in range(64))
-    return bytes(byte ^ pad[index % 64] for index, byte in enumerate(data))
+
+    def stream(payload: bytes) -> bytes:
+        return bytes(byte ^ pad[index % 64] for index, byte in enumerate(payload))
+
+    tag = hashlib.sha256(b"xor-dpapi|" + (entropy or b"")).digest()[:8]
+    if protect:
+        return tag + stream(data)
+    if data[:8] != tag:
+        return None
+    return stream(data[8:])
 
 
 class FakeStdin:
@@ -307,12 +322,13 @@ class AgentTestCase(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"MAPSIM_STATE_DIR": str(self.state)})
         patcher.start()
         self.addCleanup(patcher.stop)
-        for name in ("MAPSIM_API_URL", "EA_MQL5", "MAPSIM_SERIAL"):
+        for name in ("MAPSIM_API_URL", "EA_MQL5", "MAPSIM_SERIAL", "DBUS_SESSION_BUS_ADDRESS"):
             os.environ.pop(name, None)
         self.state.mkdir(parents=True, exist_ok=True)
         # DPAPI is a machine service. Off by default so every platform takes the
         # same, inspectable path; the Windows test turns the real one back on.
         self.stub_dpapi(None)
+        self.stub_harden()
         self.use_os("Linux", ["machine-id-fixed", "board-fixed", "uuid-fixed"])
 
     # -- platform seams -------------------------------------------------
@@ -322,6 +338,28 @@ class AgentTestCase(unittest.TestCase):
             patcher = mock.patch.object(agent, "_windows_dpapi", return_value=None)
         else:
             patcher = mock.patch.object(agent, "_windows_dpapi", side_effect=behaviour)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def stub_harden(self) -> None:
+        """Record ``_harden`` instead of running it, and keep the original handy.
+
+        ``_harden`` shells out to ``whoami`` and ``icacls`` on Windows. An
+        ordinary test must not spend three subprocesses on a file it is about to
+        delete, and must not rewrite real access rules on the machine running the
+        suite; ``test_secret_providers.HardenTests`` is the file that does check
+        the ordering, through ``self.real_harden``.
+        """
+        self.real_harden = agent._harden
+        self.real_harden_folder = agent._harden_folder
+        self.hardened: list = []
+        self.folders: list = []
+        patcher = mock.patch.object(agent, "_harden", side_effect=lambda path: self.hardened.append(Path(path)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # ``_secure_dir`` reaches the same helper on Windows, and every test calls
+        # it through ``log_line``. Recording the folder is enough for a test.
+        patcher = mock.patch.object(agent, "_harden_folder", side_effect=lambda path: self.folders.append(Path(path)))
         patcher.start()
         self.addCleanup(patcher.stop)
 

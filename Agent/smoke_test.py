@@ -17,7 +17,7 @@ shop.mapsim.shop and cannot touch a real ``~/.mapsim`` even when it fails.
 
 Usage::
 
-    python smoke_test.py --artifact dist/mapsim-license-agent.exe --expect-version 2.3.2
+    python smoke_test.py --artifact dist/mapsim-license-agent.exe --expect-version 2.3.3
 """
 
 from __future__ import annotations

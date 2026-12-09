@@ -5,7 +5,8 @@ to the network.
 Commands (frozen: the control center ``mapsim-menu.ps1`` / ``mapsim-menu.sh``
 calls these names; the customer has no second menu):
 
-    activate --serial <s>   first activation, writes lease.json
+    activate                first activation; the serial arrives on stdin,
+                          never in a command line (see also --serial)
     refresh [--force]       new lease, redistributes to every terminal
     verify [--json]         local verification only, no network
     status                  key=value block for the menu
@@ -37,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import getpass
 import glob
 import hashlib
 import hmac
@@ -44,6 +46,7 @@ import json
 import os
 import platform
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -52,7 +55,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-AGENT_VERSION = "2.3.2"
+AGENT_VERSION = "2.3.3"
 AGENT_NAME = "mapsim-license-agent"
 
 # Architecture 3.3 / 5.5: the EA enforces the span, the Agent writes inside it.
@@ -138,6 +141,11 @@ def state_dir() -> Path:
     return Path(os.path.expanduser("~")) / STATE_DIR_NAME
 
 
+# A folder is set once per run rather than once per write: icacls costs two
+# subprocesses and the Agent writes state often.
+_HARDENED_DIRS: set[str] = set()
+
+
 def _secure_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     if os.name != "nt":
@@ -145,6 +153,11 @@ def _secure_dir(path: Path) -> Path:
             os.chmod(path, 0o700)
         except OSError:
             pass
+        return path
+    marker = str(path).lower()
+    if marker not in _HARDENED_DIRS:
+        _HARDENED_DIRS.add(marker)
+        _harden_folder(path)
     return path
 
 
@@ -303,9 +316,9 @@ def sig_local(key: bytes, payload: dict[str, Any], signature: str) -> str:
 
 
 # =====================================================================
-# key storage: DPAPI on Windows, 0600 file elsewhere
+# key storage: the platform store first, DPAPI on Windows, file last
 # =====================================================================
-def _windows_dpapi(data: bytes, protect: bool) -> bytes | None:
+def _windows_dpapi(data: bytes, protect: bool, entropy: bytes | None = None) -> bytes | None:
     if os.name != "nt":
         return None
     try:
@@ -335,7 +348,15 @@ def _windows_dpapi(data: bytes, protect: bool) -> bytes | None:
         function.restype = wintypes.BOOL
         kernel32.LocalFree.argtypes = [ctypes.c_void_p]
         kernel32.LocalFree.restype = ctypes.c_void_p
-        ok = function(ctypes.byref(source), None, None, None, None, 0, ctypes.byref(target))
+        # The third parameter is DPAPI's optional entropy. Supplying it binds the
+        # blob to a caller that knows the string, so another program running as
+        # the same user cannot simply ask CryptUnprotectData to open ours.
+        entropy_ref = None
+        if entropy:
+            entropy_buffer = ctypes.create_string_buffer(entropy, len(entropy))
+            entropy_blob = Blob(len(entropy), ctypes.cast(entropy_buffer, ctypes.POINTER(ctypes.c_char)))
+            entropy_ref = ctypes.byref(entropy_blob)
+        ok = function(ctypes.byref(source), None, entropy_ref, None, None, 0, ctypes.byref(target))
         if not ok:
             return None
         try:
@@ -346,18 +367,386 @@ def _windows_dpapi(data: bytes, protect: bool) -> bytes | None:
         return None
 
 
+# =====================================================================
+# platform secret providers
+# =====================================================================
+# Two things here are worth keeping private: the licence serial and the device
+# key. Both used to be handled by one rule - ask DPAPI on Windows, and write a
+# base64 copy of the value into the state folder anywhere else. On macOS and
+# Linux that second half is not protection at all, because base64 is an encoding:
+# anyone who can read device.json holds the licence, and anyone who can read a
+# support attachment, a backup or a home folder copied off disk holds it too.
+#
+# So the Agent now asks the operating system first and falls back deliberately:
+#
+#   keychain:  the macOS login Keychain, through /usr/bin/security
+#   sse:       the freedesktop Secret Service (GNOME Keyring, KWallet, KeePassXC),
+#              through secret-tool, claimed only when a session bus exists
+#   dpapi1:    Windows DPAPI for the current user, bound to this program by the
+#              optional entropy that _windows_dpapi now passes
+#   hmac1:     a keystream seal under the device key, for the headless machine
+#              that has no keyring - which is most of the fleet, because the
+#              product runs on VPS boxes reached over ssh
+#   b64:/dpapi the two shapes written before this section existed. They still
+#              open, so nobody has to reactivate; they are never written again.
+#
+# No provider is ever handed the secret as an argument. /proc/<pid>/cmdline is
+# world-readable on Linux, `ps` shows it to every user on macOS, and Windows
+# copies a process's command line into its security and audit logs; a licence that
+# travels there has been disclosed to the whole machine, for as long as the logs
+# live. It travels on stdin instead, which only the child process can read.
+#
+# hmac1 is stated plainly rather than oversold: it is not a hardware boundary. Its
+# key is the device key that lives in the same folder, so it protects against the
+# common accident - a copy of one configuration file, a log bundle, a home folder
+# archived for a screenshot - and not against an attacker who already reads the
+# whole directory as this user. Losing the device key therefore also loses the
+# serial, which is the same trade the lease already makes (sig_local dies with the
+# key), and the failure is a clean "not activated", never a silent guess.
+
+KEYCHAIN_SERVICE = "sh.mapsim.license.agent"
+SECRET_SERVICE = "mapsim-license-agent"
+DPAPI_ENTROPY = b"mapsim.license.agent.v1"
+SEAL_INFO = b"mapsim.secret.v1"
+SEAL_TAG_BYTES = 16
+SEAL_NONCE_BYTES = 16
+VAULT_PREFIXES = ("keychain:", "sse:")
+
+
+def _account_name() -> str:
+    """Whose keyring this is. Never part of the secret; a label, nothing more."""
+    for value in (os.environ.get("USERNAME"), os.environ.get("USER"), os.environ.get("LOGNAME")):
+        if value:
+            return str(value)
+    try:
+        return getpass.getuser()
+    except Exception:  # noqa: BLE001 - a container without a name still needs one
+        return "mapsim"
+
+
+def _run_secret(command: list[str], stdin_text: str | None = None) -> tuple[int, str]:
+    """Run a keyring helper and return (code, stdout). A missing helper, a locked
+    keyring or a timeout all answer the same way - a non-zero code - so the caller
+    falls back instead of waiting on a prompt nobody is there to type into."""
+    try:
+        completed = subprocess.run(
+            command,
+            input=stdin_text,
+            capture_output=True,
+            text=True,
+            timeout=12,
+            creationflags=0x08000000 if os.name == "nt" else 0,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
+    if completed.returncode != 0:
+        return completed.returncode, ""
+    return 0, (completed.stdout or "").strip()
+
+
+def _harden(path: Path) -> None:
+    """Restrict a state file to the current user.
+
+    POSIX needs nothing: ``write_atomic`` already creates it 0600 and the folder is
+    0700. On Windows a file inherits its folder's permissions, and that folder is
+    not as private as everyone assumes - so the explicit grant is added before
+    inheritance is dropped, because in the other order a failed grant would leave
+    the file unreadable to everybody including its owner.
+    """
+    if os.name != "nt":
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        return
+    helper = shutil.which("icacls")
+    if not helper:
+        return
+    _, who = _run_secret(["whoami"])
+    if not who:
+        return
+    _run_secret([helper, str(path), "/grant:r", who.strip() + ":F"])
+    _run_secret([helper, str(path), "/inheritance:r"])
+
+
+def _harden_folder(path: Path) -> None:
+    """Owner-only access rules on the state folder, applied once per run.
+
+    The order is the same as ``_harden``'s and for the same reason: the explicit
+    grant goes in before the inherited entries are dropped, because in the other
+    order a failed grant leaves the folder locked against the very account that
+    owns it. Everything the Agent writes afterwards inherits the grant, which is
+    why this is done here rather than file by file.
+
+    A folder that refuses the change is left exactly as it was and named in the
+    log. Losing a licence because a permission could not be written would be the
+    worse failure by a wide margin, and on a machine whose ACLs are managed by
+    policy that is the normal case rather than the rare one.
+    """
+    if os.name != "nt":
+        return
+    helper = shutil.which("icacls")
+    if not helper:
+        return
+    _, who = _run_secret(["whoami"])
+    if not who:
+        return
+    who = who.strip()
+    code, _ = _run_secret([helper, str(path), "/grant:r", who + ":(OI)(CI)F"])
+    if code != 0:
+        log_line("STATE_ACL=granted=no (folder left as the machine has it)")
+        return
+    _run_secret([helper, str(path), "/inheritance:r"])
+    log_line("STATE_ACL=owner only")
+
+
+class KeychainProvider:
+    """The macOS login Keychain.
+
+    ``security add-generic-password -w`` with no value reads the secret from
+    stdin, which is why the argument list below never contains it. A write is
+    believed only after it has been read back: a locked keychain, a denied prompt
+    or a sandboxed session all fail quietly, and a secret that was not really
+    stored must not be reported as stored.
+    """
+
+    name = "keychain"
+
+    def available(self) -> bool:
+        return platform.system().lower() == "darwin" and (
+            Path("/usr/bin/security").is_file() or shutil.which("security") is not None
+        )
+
+    def _args(self, verb: str, name: str) -> list[str]:
+        return ["/usr/bin/security", verb, "-s", KEYCHAIN_SERVICE, "-a", _account_name() + "/" + name]
+
+    def put(self, name: str, value: str) -> bool:
+        self.drop(name)
+        code, _ = _run_secret(
+            self._args("add-generic-password", name) + ["-l", "Mapsim licence " + name, "-w"], value + "\n"
+        )
+        return code == 0 and self.get(name) == value
+
+    def get(self, name: str) -> str:
+        code, out = _run_secret(self._args("find-generic-password", name) + ["-w"])
+        return out if code == 0 else ""
+
+    def drop(self, name: str) -> None:
+        _run_secret(self._args("delete-generic-password", name))
+
+
+class SecretService:
+    """The freedesktop Secret Service.
+
+    A session bus is required, because secret-tool against a locked or absent
+    daemon is exactly the case where a helper blocks waiting for a passphrase.
+    Headless Linux therefore reports "no provider" and the hmac1 seal is used.
+    """
+
+    name = "sse"
+
+    def available(self) -> bool:
+        if platform.system().lower() != "linux":
+            return False
+        if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+            return False
+        return shutil.which("secret-tool") is not None
+
+    def _attrs(self, name: str) -> list[str]:
+        return ["service", SECRET_SERVICE, "account", _account_name() + "/" + name]
+
+    def put(self, name: str, value: str) -> bool:
+        code, _ = _run_secret(["secret-tool", "store", "--label=Mapsim licence " + name] + self._attrs(name), value)
+        return code == 0 and self.get(name) == value
+
+    def get(self, name: str) -> str:
+        code, out = _run_secret(["secret-tool", "lookup"] + self._attrs(name))
+        return out if code == 0 else ""
+
+    def drop(self, name: str) -> None:
+        _run_secret(["secret-tool", "clear"] + self._attrs(name))
+
+
+def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+    """HMAC-SHA256 in counter mode. stdlib only, and the Agent already carries no
+    cipher: the public build ships one file with no wheels and no compiler."""
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        out += hmac.new(key, nonce + counter.to_bytes(8, "big"), hashlib.sha256).digest()
+        counter += 1
+    return bytes(out[:length])
+
+
+def _seal_subkeys(key: bytes) -> tuple[bytes, bytes]:
+    return (
+        hmac.new(key, SEAL_INFO + b":enc", hashlib.sha256).digest(),
+        hmac.new(key, SEAL_INFO + b":mac", hashlib.sha256).digest(),
+    )
+
+
+def hmac_seal(key: bytes, text: str) -> str:
+    enc, mac = _seal_subkeys(key)
+    nonce = secrets.token_bytes(SEAL_NONCE_BYTES)
+    raw = text.encode("utf-8")
+    body = bytes(a ^ b for a, b in zip(raw, _keystream(enc, nonce, len(raw))))
+    tag = hmac.new(mac, nonce + body, hashlib.sha256).digest()[:SEAL_TAG_BYTES]
+    return "hmac1:" + base64.b64encode(nonce + body + tag).decode("ascii")
+
+
+def hmac_open(key: bytes, token: str) -> str:
+    """The sealed text, or "" for anything that is not a seal this key opens."""
+    try:
+        blob = base64.b64decode(token.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return ""
+    if len(blob) < SEAL_NONCE_BYTES + SEAL_TAG_BYTES + 1:
+        return ""
+    nonce, body, tag = blob[:SEAL_NONCE_BYTES], blob[SEAL_NONCE_BYTES:-SEAL_TAG_BYTES], blob[-SEAL_TAG_BYTES:]
+    _, mac = _seal_subkeys(key)
+    if not hmac.compare_digest(hmac.new(mac, nonce + body, hashlib.sha256).digest()[:SEAL_TAG_BYTES], tag):
+        return ""
+    enc, _ = _seal_subkeys(key)
+    return bytes(a ^ b for a, b in zip(body, _keystream(enc, nonce, len(body)))).decode("utf-8", "replace")
+
+
+def _b64_body(body: str) -> bytes:
+    try:
+        return base64.b64decode(body.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return b""
+
+
+class SecretStore:
+    """Seal and open a named secret for one state directory."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+
+    def vaults(self) -> list:
+        return [provider for provider in (KeychainProvider(), SecretService()) if provider.available()]
+
+    def has_vault(self) -> bool:
+        return bool(self.vaults())
+
+    def seal(self, name: str, value: str, *, use_device_key: bool = True) -> str:
+        """``use_device_key`` is off for exactly one caller: the sealing of the
+        device key itself, which would otherwise ask for the key it is being
+        called to store and spin until the interpreter gives up."""
+        if not value:
+            return ""
+        for provider in self.vaults():
+            if provider.put(name, value):
+                return provider.name + ":" + name
+        # The platform gate is the first line of _windows_dpapi, not a check
+        # repeated here: a test stands in for that function, and gating twice would
+        # hide this branch from every run that is not on Windows - which is most of
+        # CI, and the only place the shape of a dpapi1 token gets checked.
+        sealed = _windows_dpapi(value.encode("utf-8"), protect=True, entropy=DPAPI_ENTROPY)
+        if sealed is not None:
+            return "dpapi1:" + base64.b64encode(sealed).decode("ascii")
+        key = KeyStore(self.directory).get() if use_device_key else None
+        if key:
+            return hmac_seal(key, value)
+        if not use_device_key:
+            # The caller is KeyStore.create, which will write the key itself and
+            # only believes the answer if a real vault produced it.
+            return ""
+        # No key, no vault, no DPAPI: the shape the Agent has always written last.
+        log_line("SECRET_SEAL=none (no provider and no device key); stored encoded, file 0600")
+        return "b64:" + base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+    def open(self, token: str) -> str:
+        kind, _, body = str(token).partition(":")
+        if not body:
+            return ""
+        if kind == "keychain":
+            return KeychainProvider().get(body)
+        if kind == "sse":
+            return SecretService().get(body)
+        if kind == "dpapi1":
+            plain = _windows_dpapi(_b64_body(body), protect=False, entropy=DPAPI_ENTROPY)
+            return plain.decode("utf-8", "replace") if plain else ""
+        if kind == "dpapi":
+            plain = _windows_dpapi(_b64_body(body), protect=False)
+            return plain.decode("utf-8", "replace") if plain else ""
+        if kind == "hmac1":
+            key = KeyStore(self.directory).load()
+            return hmac_open(key, body) if key else ""
+        if kind == "b64":
+            raw = _b64_body(body)
+            return raw.decode("utf-8", "replace") if raw else ""
+        return ""
+
+    def forget(self, token: str) -> None:
+        kind, _, body = str(token).partition(":")
+        if kind == "keychain":
+            KeychainProvider().drop(body)
+        elif kind == "sse":
+            SecretService().drop(body)
+
+    def needs_migration(self, token: str) -> bool:
+        """True for the two shapes that predate this section."""
+        return str(token).partition(":")[0] in ("b64", "dpapi")
+
+    def migrated(self, name: str, token: str, value: str) -> str:
+        """Move a legacy token to whatever protects it here today. The old token is
+        returned unless the new one is readable, so a migration can never lose a
+        licence that was working a moment earlier."""
+        if not value:
+            return token
+        try:
+            target = self.seal(name, value)
+        except Exception:  # noqa: BLE001 - a provider that fails is not worth a crash
+            return token
+        if not target or target == token:
+            return token
+        try:
+            if self.open(target) != value:
+                return token
+        except Exception:  # noqa: BLE001
+            return token
+        self.forget(token)
+        log_line("SECRET_MIGRATED %s -> %s" % (token.partition(":")[0], target.partition(":")[0]))
+        return target
+
+
 class KeyStore:
-    """``K_local``/``K_dev``: DPAPI blob first, owner-only file second (9.6)."""
+    """``K_local``/``K_dev``: the operating system's own store first, a DPAPI blob
+    on Windows, an owner-only file last (9.6).
+
+    A key that lives in the Keychain or the Secret Service is recorded in
+    ``device.key.provider`` as a token, because the bytes themselves are not on
+    disk any more. The 0600 file remains supported for both reading and writing,
+    so an installation that loses its keyring still works and one that gains it
+    moves on its next write.
+    """
 
     def __init__(self, directory: Path) -> None:
         self.directory = directory
         self.file = directory / KEY_NAME
         self.dpapi_file = directory / (KEY_NAME + ".dpapi")
+        self.provider_file = directory / (KEY_NAME + ".provider")
+
+    def _from_provider(self) -> bytes | None:
+        if not self.provider_file.is_file():
+            return None
+        token = self.provider_file.read_text(encoding="ascii", errors="replace").strip()
+        if not token:
+            return None
+        text = SecretStore(self.directory).open(token)
+        raw = _b64_body(text) if text else b""
+        return raw if len(raw) == 32 else None
 
     def load(self) -> bytes | None:
+        stored = self._from_provider()
+        if stored is not None:
+            return stored
         if self.dpapi_file.is_file():
             sealed = self.dpapi_file.read_bytes()
-            plain = _windows_dpapi(sealed, protect=False)
+            # A 2.3.2 blob was sealed without entropy; try that first, then the
+            # entropy-bound form this class now writes.
+            plain = _windows_dpapi(sealed, protect=False) or _windows_dpapi(sealed, protect=False, entropy=DPAPI_ENTROPY)
             if plain and len(plain) == 32:
                 return plain
         if self.file.is_file():
@@ -371,45 +760,61 @@ class KeyStore:
     def create(self) -> bytes:
         key = secrets.token_bytes(32)
         _secure_dir(self.directory)
-        sealed = _windows_dpapi(key, protect=True)
+        encoded = base64.b64encode(key).decode("ascii")
+        store = SecretStore(self.directory)
+        if store.has_vault():
+            token = store.seal("device-key", encoded, use_device_key=False)
+            if token.startswith(VAULT_PREFIXES) and store.open(token) == encoded:
+                write_atomic(self.provider_file, (token + "\n").encode("ascii"))
+                _harden(self.provider_file)
+                log_line("KEYSTORE provider=%s (the key itself is not on disk)" % token.partition(":")[0])
+                return key
+            if self.provider_file.is_file():
+                # A marker for a keyring that no longer answers is worse than no
+                # marker: load() prefers it, and if the keyring ever returns it
+                # would supply the key this folder no longer uses. The new key
+                # goes to the 0600 file, so the pointer has to go with the old one.
+                self.provider_file.unlink()
+                log_line("KEYSTORE provider unusable; the 0600 key file is the record now")
+        sealed = _windows_dpapi(key, protect=True, entropy=DPAPI_ENTROPY)
         if sealed is not None:
             write_atomic(self.dpapi_file, sealed)
+            _harden(self.dpapi_file)
             return key
         write_atomic(self.file, base64.b64encode(key) + b"\n")
+        _harden(self.file)
         if os.name == "nt":
-            log_line("KEYSTORE_FALLBACK file (DPAPI refused); ACL limited to the user")
+            log_line("KEYSTORE_FALLBACK file, ACL limited to the current user (DPAPI refused)")
         else:
-            log_line("KEYSTORE_FALLBACK file 0600")
+            log_line("KEYSTORE_FALLBACK file 0600 (no keyring provider on this machine)")
         return key
 
     def get(self) -> bytes:
         return self.load() or self.create()
 
     def clear(self) -> None:
-        for path in (self.file, self.dpapi_file):
+        if self.provider_file.is_file():
+            token = self.provider_file.read_text(encoding="ascii", errors="replace").strip()
+            if token:
+                SecretStore(self.directory).forget(token)
+        for path in (self.file, self.dpapi_file, self.provider_file):
             if path.exists():
                 path.unlink()
 
 
 def seal_text(store: KeyStore, text: str) -> str:
-    """Store a secret (the serial) beside the key, sealed the same way."""
-    raw = text.encode("utf-8")
-    sealed = _windows_dpapi(raw, protect=True)
-    if sealed is not None:
-        return "dpapi:" + base64.b64encode(sealed).decode("ascii")
-    return "b64:" + base64.b64encode(raw).decode("ascii")
+    """Seal the serial with whatever this machine offers. The store is passed for
+    its directory, which is where a fallback seal finds its key."""
+    return SecretStore(store.directory).seal("serial", text)
 
 
-def unseal_text(text: str) -> str:
-    try:
-        kind, _, body = text.partition(":")
-        raw = base64.b64decode(body.encode("ascii"))
-    except ValueError:
-        return ""
-    if kind == "dpapi":
-        plain = _windows_dpapi(raw, protect=False)
-        return plain.decode("utf-8") if plain else ""
-    return raw.decode("utf-8")
+def unseal_text(text: str, directory: Path | None = None) -> str:
+    """Open any token shape, including the two that predate the providers.
+
+    The directory only matters for hmac1, whose key is the device key; the default
+    is the live state folder, so the older single-argument call still works.
+    """
+    return SecretStore(directory or state_dir()).open(text)
 
 
 # =====================================================================
@@ -1297,12 +1702,29 @@ def remember(directory: Path, *, serial: str = "", last_seen: int = 0) -> None:
     if last_seen:
         record["last_seen_srv_time"] = max(int(record.get("last_seen_srv_time") or 0), int(last_seen))
     write_atomic(path, json.dumps(record, sort_keys=True, indent=2).encode("utf-8"))
+    # device.json is the file a support bundle ends up carrying, so it gets the
+    # explicit rule as well as the folder default: a record written by an older
+    # Agent inherited the folder's permissions and nothing else.
+    _harden(path)
 
 
 def stored_serial(directory: Path) -> str:
-    record = read_json(directory / DEVICE_NAME) or {}
+    """The serial, and on the way past the one chance an old installation gets to
+    move itself onto a real provider. Nothing about the value is logged."""
+    path = directory / DEVICE_NAME
+    record = read_json(path) or {}
     token = str(record.get("serial") or "")
-    return unseal_text(token) if token else ""
+    if not token:
+        return ""
+    store = SecretStore(directory)
+    value = store.open(token)
+    if value and store.needs_migration(token):
+        moved = store.migrated("serial", token, value)
+        if moved != token:
+            record["serial"] = moved
+            write_atomic(path, json.dumps(record, sort_keys=True, indent=2).encode("utf-8"))
+            _harden(path)
+    return value
 
 
 def last_seen(directory: Path) -> int:
@@ -1487,7 +1909,7 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     serial = args.serial or stored_serial(directory)
     if not serial:
         print("error=not_activated")
-        print("hint=run: " + AGENT_NAME + " activate --serial <serial>")
+        print("hint=run: " + AGENT_NAME + " activate  (the serial is read from standard input)")
         return EXIT_SERIAL_INVALID
     record = device_record(directory)
     lease = load_lease(directory)
@@ -1755,6 +2177,14 @@ def cmd_terminals(args: argparse.Namespace) -> int:
 def cmd_uninstall(args: argparse.Namespace) -> int:
     directory = state_dir()
     remove_terminal_copies(directory)
+    record = read_json(directory / DEVICE_NAME) or {}
+    token = str(record.get("serial") or "")
+    if token:
+        # Deleting the record is not enough any more: the serial itself may live in
+        # the Keychain or the Secret Service, where it would stay named, stay
+        # readable by this user and stay in the machine after every trace of the
+        # installation had gone. Forget it while the record can still say where.
+        SecretStore(directory).forget(token)
     for name in (LEASE_NAME, DEVICE_NAME, KEYRING_NAME, KEYRING_STAMP, LOG_NAME, LOCK_NAME):
         path = directory / name
         try:

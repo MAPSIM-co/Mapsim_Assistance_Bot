@@ -280,7 +280,7 @@ what this repository publishes:
 | Expert Advisor | `v24.0.48` (tag) | `9) Expert Advisor`, SYSTEM tab, the version banner in the Experts log |
 | Live dashboard | `2.4.0` (`dashboard-v2.4.0`) | masthead, footer, SYSTEM tab |
 | Control centre (Windows · macOS · Linux) | `1.7.0` | menu header, `1) Status`, SYSTEM tab |
-| Licence Agent | `2.3.2` | `mapsim_license_agent.py --version`, `status` |
+| Licence Agent | `2.3.3` | `mapsim_license_agent.py --version`, `status` |
 
 The control centre is one program kept in two files, `mapsim-menu.ps1` and
 `mapsim-menu.sh`, and both files carry the same number: what the SYSTEM tab calls

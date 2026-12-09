@@ -1,9 +1,10 @@
 # Licence Agent tests
 
 These tests belong to `Agent/mapsim_license_agent.py` and to that file only.
-They were rewritten for **Agent 2.3.2**; the older suite that was written for
-Agent 2.2.5 tested a decision order, a key store and a lease format that no
-longer exist, so it is not reused here and must not be brought back.
+They were rewritten for **Agent 2.3.2** and extended for **Agent 2.3.3**, whose
+secret providers are covered by ``test_secret_providers.py``. The older suite that
+was written for Agent 2.2.5 tested a decision order, a key store and a lease format
+that no longer exist, so it is not reused here and must not be brought back.
 
 ## Running them
 
@@ -22,11 +23,12 @@ touches a real `~/.mapsim`, writes to a MetaTrader folder or contacts
 3.10 or newer, because one test reads `sys.stdlib_module_names`; the Agent
 itself is written to a lower bar because it is frozen into an executable.
 
-Expected output today: **195 tests, OK, 1 skipped**. The skip is
-`LeaseLockTests.test_a_fresh_lock_held_by_a_dead_process_is_reclaimed`, which
-proves lock recovery by asking the operating system whether a pid is alive - a
-POSIX capability that has no Windows equivalent, so it is skipped rather than
-faked.
+Expected output today: `Ran 220 tests`, `OK (skipped=3)`, about five seconds. All
+three skips are the same kind of thing - a capability the operating system running
+the suite does not have: `os.kill(pid, 0)` for lock liveness, and twice the `0600`
+and `0700` mode bits a POSIX file carries. They are skipped on Windows rather than
+faked, and the Linux and macOS CI jobs are where they actually run. Under
+`pytest tests -q` the same suite reports 217 passed, 3 skipped, 50 subtests.
 
 ## Layout
 
@@ -34,6 +36,7 @@ faked.
 |---|---|
 | `support.py` | How the Agent is imported by path, an RFC 8032 signer, lease fixtures, a scripted licence server, the per-test isolated state directory |
 | `test_agent.py` | Unit layer: serial form, Ed25519 verification, canonical JSON and the HMAC stamp, atomic writes and log rotation, the key store, device identity, the key ring, the lease store, the full 5.7 decision order, verdict semantics, the refusal table, locking, terminal folder resolution, terminal discovery, EA distribution, the shape of every outbound API request |
+| `test_secret_providers.py` | Where a secret lives on each platform: the macOS Keychain, the freedesktop Secret Service, entropy-bound DPAPI, the headless seal, the ACL ordering, and the migration of anything an older Agent wrote |
 | `test_agent_commands.py` | Command layer: `main()` driven end to end for `activate`, `refresh`, `verify`, `status`, `terminals`, `link-terminal`, `device-info`, `dashboard-login`, `uninstall`, plus the CLI plumbing |
 
 ## Two design decisions worth knowing before you edit anything
@@ -56,11 +59,18 @@ sealed at rest, so an artefact must never carry it in the clear.
 ## What these tests do not do
 
 They do not build a standalone executable, they do not install a background
-task, and they do not deploy to a real MT5 terminal. They do not exercise
-Windows DPAPI, the macOS Keychain or the Linux Secret Service for real - each
-platform hook is stubbed, and the one Windows test that calls the real DPAPI is
-skipped on other operating systems. Those gaps are covered by the platform jobs
-in CI and by the installer tests in `Mapsim_License_Platform`, not here.
+task, and they do not deploy to a real MT5 terminal.
+
+They also do not call a real keyring. What they do check is the Agent's side of
+every one of those conversations: `test_secret_providers.py` stands in for
+`/usr/bin/security`, `secret-tool` and `icacls`, and fails a call that puts the
+secret in the argument vector instead of on stdin - which is the part that can
+break a licence silently, and the part no log would ever show. Whether the real
+Keychain accepts the item, whether DPAPI binds the blob, and whether the ACL
+takes effect are checked against the operating system itself, on Windows by
+`KeyStoreTests.test_the_real_dpapi_round_trip_on_windows` (the one test that is
+skipped elsewhere) and otherwise by the platform jobs in CI and the installer
+tests in `Mapsim_License_Platform`.
 
 ## Findings the suite records on purpose
 

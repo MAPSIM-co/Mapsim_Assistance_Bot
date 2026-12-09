@@ -240,7 +240,7 @@ class KeyStoreTests(AgentTestCase):
         store = agent.KeyStore(self.state)
         key = store.create()
         self.assertEqual(key, store.load())
-        self.stub_dpapi(lambda data, protect: None)
+        self.stub_dpapi(lambda data, protect, entropy=None: None)
         self.assertIsNone(store.load())
         self.assertNotEqual(key, store.get())
         envelope = with_stamp(envelope_for(lease_payload()), key)
@@ -270,15 +270,26 @@ class KeyStoreTests(AgentTestCase):
 
 class SealTextTests(AgentTestCase):
     def test_a_sealed_serial_round_trips(self):
-        self.stub_dpapi(lambda data, protect: b"SEALED" + data if protect else data[6:])
+        self.stub_dpapi(lambda data, protect, entropy=None: b"SEALED" + data if protect else data[6:])
         token = agent.seal_text(agent.KeyStore(self.state), CODE)
-        self.assertTrue(token.startswith("dpapi:"))
+        # dpapi1, not the 2.3.2 dpapi: the serial is now bound to this program by
+        # the entropy, which is what stops another process running as the same
+        # user simply asking CryptUnprotectData to open it.
+        self.assertTrue(token.startswith("dpapi1:"))
         self.assertEqual(CODE, agent.unseal_text(token))
 
-    def test_the_plain_fallback_is_marked_and_still_readable(self):
+    def test_a_machine_with_no_store_at_all_still_gets_a_real_seal(self):
+        """base64 was the old answer and is no longer this one.
+
+        With no keyring and no DPAPI the serial is sealed under the device key
+        rather than merely encoded, so a copied ``device.json`` is no longer a
+        licence. The ``b64:`` shape is still read - see MigrationTests - it is
+        just never written again.
+        """
         token = agent.seal_text(agent.KeyStore(self.state), CODE)
-        self.assertTrue(token.startswith("b64:"))
+        self.assertTrue(token.startswith("hmac1:"))
         self.assertEqual(CODE, agent.unseal_text(token))
+        self.assertNotIn(base64.b64encode(CODE.encode("utf-8")).decode("ascii"), token)
 
     def test_rubbish_unseals_to_empty_instead_of_raising(self):
         self.assertEqual("", agent.unseal_text(""))
@@ -918,7 +929,7 @@ class StateHelperTests(AgentTestCase):
     def test_the_serial_is_stored_sealed_and_reads_back(self):
         agent.remember(self.state, serial=CODE)
         self.assertNotIn(CODE, self.read(agent.DEVICE_NAME))
-        self.assertTrue(self.json(agent.DEVICE_NAME)["serial"].startswith("b64:"))
+        self.assertTrue(self.json(agent.DEVICE_NAME)["serial"].startswith("hmac1:"))
         self.assertEqual(CODE, agent.stored_serial(self.state))
 
     def test_remembering_a_last_seen_time_never_moves_it_backwards(self):
