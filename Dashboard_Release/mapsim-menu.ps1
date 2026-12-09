@@ -74,7 +74,11 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # identity across any licence removal, and a tampered or stale local licence file is
 # explained as a local fix (item 4 refresh) instead of a server lock - the admin panel
 # really does still show the licence active, because only this machine was blocked.
-$MapsimMenuVersion = '1.7.8'
+# 1.7.9: and the dashboard's own answer is printed with the reason, not only the
+# verdict. Gate 2.2.0 sends one sentence per block code plus a technical line (code,
+# Agent reason, who decided it, which versions), so "This licence is locked" can no
+# longer stand in for eight different problems and a screenshot is enough to help.
+$MapsimMenuVersion = '1.7.9'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -413,6 +417,8 @@ $script:FaText = @{
   'activate it again (item 1) with the serial you bought; the device is already registered, so it reuses it.' = 'با همان سریالی که خریده‌اید دوباره فعالش کنید (گزینه ۱)؛ دستگاه از پیش ثبت شده، پس همان را به کار می‌گیرد.'
   'this serial has already been consumed - use the licence you own, or contact support.' = 'این سریال پیش‌تر مصرف شده — از لایسنس خود استفاده کنید یا با پشتیبانی تماس بگیرید.'
   'this machine was refused by the licence server - send the device identity (item 6) to support.' = 'سرور لایسنس این دستگاه را رد کرد — شناسه دستگاه (گزینه ۶) را برای پشتیبانی بفرستید.'
+  'this computer''s clock is behind the last licence check - turn on set-time-automatically in Windows, sync the clock, then refresh (item 4). Nothing on the server is locked' = 'ساعت این رایانه از آخرین بررسی لایسنس عقب‌تر است — تنظیم ساعت خودکار ویندوز را روشن کنید، ساعت را هم‌گام کنید و سپس به‌روزرسانی (گزینه ۴) را بزنید. هیچ‌چیز روی سرور قفل نشده است'
+  'the licence server closed this serial (revoked, suspended or banned) - only support can open it again; send the device identity from item 6' = 'سرور لایسنس این سریال را بسته (باطل، معلق یا بن) — تنها پشتیبانی می‌تواند بازش کند؛ شناسهٔ دستگاه را از گزینه ۶ بفرستید'
   'no licence on this machine'          = 'لایسنسی روی این سیستم نیست'
   'no MetaTrader folder registered'     = 'هیچ پوشه‌ی متاتریدر ثبت نشده'
   'every hour - runs through Python'    = 'هر ساعت — با Python اجرا می‌شود'
@@ -1075,6 +1081,12 @@ function Show-LicenseResult([string]$Text) {
   if ($account) { Write-Host "  account : $account" }
   if ($expiry) { Write-Host "  expires : $expiry ($days day(s) left)" }
   if ($message) { Write-Host "  status  : $status - $message" }
+  # 1.7.9: gate 2.2.0 writes these two. "detail" is the cause in a sentence and
+  # "technical" is the line to quote in a ticket - never a credential, never a path.
+  $detail = Get-LicenseField $Text 'detail'
+  $technical = Get-LicenseField $Text 'technical'
+  if ($detail) { Write-Host "  why     : $detail" }
+  if ($technical) { Write-Host "  code    : $technical" }
   if ($action) { Write-Host "  next    : $action" }
 }
 
@@ -1119,6 +1131,8 @@ function Show-LicenseStatus {
   $days = Get-LicenseField $text 'days_left'
   $message = Get-LicenseField $text 'message'
   $action = Get-LicenseField $text 'action'
+  $detail = Get-LicenseField $text 'detail'
+  $technical = Get-LicenseField $text 'technical'
   $kind = 'FAIL'
   if ($ok -eq 'yes') { $kind = 'OK' }
   elseif ($state -eq 'GRACE') { $kind = 'WARN' }
@@ -1135,6 +1149,10 @@ function Show-LicenseStatus {
   }
   Ui-Bottom
   if ($message) { Write-Tag $kind $message }
+  # The dashboard build answers with the same words the web page shows, so one
+  # screen tells the verdict, the reason and the code that support asks for.
+  if ($detail) { Write-Host "  why     : $detail" }
+  if ($technical) { Write-Host "  code    : $technical" }
   if ($action) { Write-Hint $action }
   Write-Host ''
 }
@@ -1243,6 +1261,15 @@ function Get-LicenceNextStep([string]$State, [int]$Folders) {
   }
   if ($State -eq 'DEVICE_MISMATCH') {
     return @{ Kind = 'FAIL'; Text = 'this computer names a different device than the licence holds - refresh (item 4) or reactivate (item 1) first, it is usually only the local file. If it keeps saying another machine, the seat was left on an old identity by an earlier build: rebind this computer on your account page (the licence is yours), entering the device id shown by item 6' }
+  }
+  # 1.7.9: the two families that were both reading as a generic failure. A rolled
+  # back clock is a Windows setting, and a revoked / suspended / banned serial is
+  # genuinely ours to lift. Saying which one it is is the whole point.
+  if ($State -eq 'CLOCK_SKEW') {
+    return @{ Kind = 'FAIL'; Text = 'this computer''s clock is behind the last licence check - turn on set-time-automatically in Windows, sync the clock, then refresh (item 4). Nothing on the server is locked' }
+  }
+  if ($State -in @('REVOKED', 'SUSPENDED', 'BANNED_SECURITY', 'BANNED_ADMIN')) {
+    return @{ Kind = 'FAIL'; Text = 'the licence server closed this serial (revoked, suspended or banned) - only support can open it again; send the device identity from item 6' }
   }
   # The integrity-family verdicts are produced entirely on this machine (spec 5.6:
   # the local stamp is "not a security boundary"). The server never sees them, so

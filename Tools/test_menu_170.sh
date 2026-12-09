@@ -46,12 +46,12 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.7\.8' "$SRC"
-check $? "menu version is 1.7.8"
+grep -q '^MENU_VERSION=1\.7\.9' "$SRC"
+check $? "menu version is 1.7.9"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.7\.8'" "$PS1_SRC"
+grep -q "'1\.7\.9'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
 # Menu box graphics regression (1.7.4): the group heading pads to the full frame
 # (it used to be 79 - 3, one column short) and ui_row clamps over-wide values.
@@ -96,6 +96,18 @@ grep -qF 'LEASE_TAMPERED' "$SRC"
 check $? "a tampered lease is explained as a local file, not a server lock"
 grep -qF 'this computer keeps its identity' "$SRC"
 check $? "the licence removal promises the identity is kept"
+
+# Error reporting (1.7.9): gate 2.2.0 answers a block with one sentence per code plus
+# a technical line. The menu has to pass both through instead of printing only the
+# verdict, and the clock / closed-serial cases get their own next step here too.
+grep -qF 'why     : $detail' "$SRC"
+check $? "the reason the dashboard gave is printed"
+grep -qF 'code    : $technical' "$SRC"
+check $? "the error code is printed so a screenshot is enough"
+grep -qF '"$lstate" = CLOCK_SKEW' "$SRC"
+check $? "a rolled back clock is given as a system setting, not a lock"
+grep -qF 'BANNED_SECURITY' "$SRC"
+check $? "a serial closed by the server is told apart from a local file fault"
 
 # ---------------------------------------------------------------- 1b. handoff
 # A serial that reaches the Agent as an argument is readable by every other

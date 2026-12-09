@@ -4,6 +4,18 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.56] - 2026-12-09
+
+### Fixed
+- **A locked product now says why it is locked** (dashboard **2.4.1**, licence gate **2.2.0**, menu **1.7.9**). The owner's laptop reported `This licence is locked` and nothing more, so eight different faults - `REVOKED`, `SUSPENDED`, `BANNED_SECURITY`, `BANNED_ADMIN`, `LEASE_TAMPERED`, `DEVICE_MISMATCH`, `CLOCK_SKEW`, `LEASE_SPAN_VIOLATION` - were indistinguishable and the real cause could not be found. Root cause: `wording_for()` in `lease_gate.py` returned one shared `Wording` for every `kind="support"` code, and `web/app.js` then overwrote the code with the literal word `LOCKED` in four places. The gate now has one bilingual message per code, plus a technical line (error code, the Agent's own note, which side decided it, checked-at, Agent and gate versions); the refusal is read out of `device.json` (`last_refusal`) and narrowed to `{code, at}`, so the server's free-text message is never rendered on a customer page. **The block itself is unchanged**: every support code still yields `kind="support"` and stays locked - only the explanation moved.
+- **Menu → 1.7.9** (`mapsim-menu.ps1` + `mapsim-menu.sh`): item 9 (`Show-LicenseStatus`) and `license_show_result` now print the `why` and `code` lines the gate added instead of dropping them, so one screenshot identifies the fault. `Get-LicenceNextStep` / the shell next-step gained the two families that were both reading as a generic failure: `CLOCK_SKEW` is explained as a Windows/system clock setting with a refresh (no server lock), and `REVOKED` / `SUSPENDED` / `BANNED_SECURITY` / `BANNED_ADMIN` as a serial the server closed, which only support can lift. Persian entries added for both.
+
+### Verified locally
+- Dashboard suite (each file run from the repo root, `PYTHONPATH=.`): `test_analyzer_dashboard` 5, `test_analyzer_engine` 19, **`test_lease_gate_errors` 19 (new)**, `test_system_blockers` 11, `test_versions_updates` 21, `test_web_data_integrity` 43 - **all OK**. The new file pins the properties that matter: distinct titles for all eight codes, no known code on the generic wording, the lock still holding for every code, the local/server split reported through `block_source`, and a hostile refusal message absent from `lines()` and `public_json()`.
+- `mapsim-menu.ps1` parses clean (AST, 0 errors); `mapsim-menu.sh` passes `sh -n`. `Tools/test_menu_170.ps1`, `Tools/test_menu_170.sh` and `Tools/test_menu_agent.ps1` all pass after being moved to 1.7.9 with the new licence-error-reporting assertions.
+- Read-only check of the owner's live licence (`MAPSIM-80XM-JA7S-DDCW-5EM2`): ACTIVE, seat `dev-30e2e38988a759c3`, lease valid to 2026-12-12, no ban / suspend / revoke - and the laptop's own device id matches that seat, which rules `DEVICE_MISMATCH` out. With this build the laptop will name the code it actually hit (`LEASE_TAMPERED`, `CLOCK_SKEW` or a stale recorded refusal), which is the point of the release.
+- No MT5, trading setting, license-activation credential or owner scheduled task was modified.
+
 ## [v24.0.55] - 2026-12-09
 
 ### Verified (end-to-end, as user + admin + observer)

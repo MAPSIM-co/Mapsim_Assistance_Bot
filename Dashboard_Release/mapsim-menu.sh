@@ -53,7 +53,12 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # Agent fix keeps device_id; the menu here also preserves it across any licence
 # removal, and a damaged/stale local licence file is now explained as a local refresh
 # (item 7) rather than a server lock. This number moves with the Windows file.
-MENU_VERSION=1.7.8
+# 1.7.9: the dashboard's answer is read with its reason, not only its verdict. Gate
+# 2.2.0 returns one sentence per block code plus a technical line, so eight different
+# problems stop sharing the words "This licence is locked". The same distinction is
+# carried here: a rolled back clock is an operating-system setting, a revoked or
+# suspended serial is support's to lift, and the next-step rows say which is which.
+MENU_VERSION=1.7.9
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -885,10 +890,16 @@ license_show_result() {
   expiry=$(license_field "$1" expiry)
   days=$(license_field "$1" days_left)
   warning=$(license_field "$1" warning)
+  detail=$(license_field "$1" detail)
+  technical=$(license_field "$1" technical)
   [ -n "$user" ] && echo "  user    : $user"
   [ -n "$account" ] && echo "  account : $account"
   [ -n "$expiry" ] && echo "  expires : $expiry ($days day(s) left)"
   [ -n "$msg" ] && echo "  status  : $status - $msg"
+  # The reason and the code are what support asks for; before gate 2.2.0 the
+  # build only had one sentence for every block, so printing them was pointless.
+  [ -n "$detail" ] && echo "  why     : $detail"
+  [ -n "$technical" ] && echo "  code    : $technical"
   [ -n "$warning" ] && echo "  warning : $warning"
   return 0
 }
@@ -1882,6 +1893,10 @@ license_rows() {
     ui_status "Next step" WARN "the licence has expired - it still works for a few days, renew it now"
   elif [ "$lstate" = DEVICE_MISMATCH ]; then
     ui_status "Next step" FAIL "this computer names a different device than the licence holds - refresh it (item 7) or reactivate (item 4) first, it is usually only the local file. If it keeps saying another machine, the seat was left on an old identity by an earlier build: rebind this computer on your account page (the licence is yours), entering the device id shown under device information"
+  elif [ "$lstate" = CLOCK_SKEW ]; then
+    ui_status "Next step" FAIL "this computer's clock went backwards since the last licence check - turn on automatic date and time in the operating system, sync the clock, then refresh it (item 7). Nothing on the server is locked"
+  elif [ "$lstate" = REVOKED ] || [ "$lstate" = SUSPENDED ] || [ "$lstate" = BANNED_SECURITY ] || [ "$lstate" = BANNED_ADMIN ]; then
+    ui_status "Next step" FAIL "the licence server closed this serial (revoked, suspended or banned) - only support can open it again; send the device identity shown under device information"
   elif [ "$lstate" = LEASE_TAMPERED ] || [ "$lstate" = LEASE_MALFORMED ] || [ "$lstate" = UNSUPPORTED_LEASE ] || [ "$lstate" = LEASE_SPAN_VIOLATION ]; then
     ui_status "Next step" FAIL "the licence FILE on this machine is damaged or stale - the licence itself is still active on the website. Refresh it (item 7) to rebuild the local file; this is not a server lock and needs no support"
   elif [ "$lstate" != ACTIVE ]; then

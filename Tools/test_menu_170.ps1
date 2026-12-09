@@ -61,7 +61,7 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.7\.8'") "menu version is 1.7.8 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.7\.9'") "menu version is 1.7.9 ($($versionLine.Trim()))"
 # Menu box graphics regression (1.7.4): the group heading must pad to the full
 # 79-column frame (it used to use "79 - 3", leaving the bar one column short),
 # the Agent renewal row must format its timestamps locale-independently (a raw
@@ -121,6 +121,31 @@ $nextBody = (@($funcs | Where-Object { $_.Name -eq 'Get-LicenceNextStep' }))[0].
 Assert ($nextBody -match 'DEVICE_MISMATCH') 'Get-LicenceNextStep explains a device mismatch as a local refresh'
 Assert ($nextBody -match 'rebind this computer') 'a device mismatch offers a rebind fallback so a diverged machine is never stranded'
 Assert ($nextBody -match 'LEASE_TAMPERED') 'Get-LicenceNextStep explains a tampered lease as a local file, not a server lock'
+
+# Error reporting (1.7.9): the dashboard used to answer every block with the one
+# sentence "This licence is locked", so eight different faults looked identical and
+# a remote diagnosis was guesswork. Gate 2.2.0 adds a reason and a technical line,
+# and the menu has to print both instead of dropping them.
+$licStatusBody = (@($funcs | Where-Object { $_.Name -eq 'Show-LicenseStatus' }))[0].Extent.Text
+foreach ($field in @('detail', 'technical')) {
+  Assert ($licStatusBody -match "Get-LicenseField \`$text '$field'") "Show-LicenseStatus reads the $field from the dashboard"
+}
+Assert ($licStatusBody -match 'why\s+: \$detail') 'the reason is printed, not only the verdict'
+Assert ($licStatusBody -match 'code\s+: \$technical') 'the error code is printed so a screenshot is enough'
+foreach ($state in @('CLOCK_SKEW', 'REVOKED', 'SUSPENDED', 'BANNED_SECURITY', 'BANNED_ADMIN')) {
+  Assert ($nextBody -match $state) "Get-LicenceNextStep knows $state"
+}
+Assert ($nextBody -match 'clock is behind') 'a rolled back clock is given as a Windows setting, not a lock'
+Assert ($nextBody -match 'only support can open it again') 'a closed serial is told apart from a local file fault'
+# The two new sentences must also carry a Persian value. The lookup falls back to
+# the key when nothing matches, so a missing entry hides as one English line inside
+# an otherwise Persian screen.
+foreach ($key in @('clock is behind the last licence check', 'the licence server closed this serial')) {
+  $line = @(Get-Content $Menu | Where-Object { $_ -match ([regex]::Escape($key)) })
+  Assert ($line.Count -ge 2) "$key is both advice and dictionary entry ($($line.Count) found)"
+  $translated = @($line | Where-Object { $_ -match "= '[^']*[\u0600-\u06FF]" })
+  Assert ($translated.Count -ge 1) "$key has a Persian translation"
+}
 
 # Snapshot / data source parity (1.7.5): the option the Linux menu has had as 12.
 # Windows now stores MAPSIM_SNAPSHOT, auto-detects the newest snapshot.json, and
