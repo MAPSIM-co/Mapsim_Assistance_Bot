@@ -620,10 +620,29 @@ class UninstallTests(CommandTestCase):
         self.assertEqual(agent.EXIT_OK, code)
         self.assertIn("status=UNINSTALLED", out)
         self.assertEqual([], server.calls, "uninstall is a local act")
-        for name in (agent.LEASE_NAME, agent.DEVICE_NAME, agent.KEY_NAME, agent.KEYRING_NAME, agent.LOG_NAME):
+        for name in (agent.LEASE_NAME, agent.KEY_NAME, agent.KEYRING_NAME, agent.LOG_NAME):
             self.assertFalse((self.state / name).exists(), name)
         self.assertFalse((folder / "Files" / "MapsimLive" / agent.LEASE_COPY_NAME).exists())
         self.assertFalse((folder / "Files" / "MapsimLive" / agent.GUARD_COPY_NAME).exists())
+
+    def test_uninstall_keeps_the_device_id_so_reactivation_works_here(self):
+        """Removing the licence must not turn this machine into a stranger.
+
+        The server binds the licence to device_id, not to the hardware fingerprint
+        (issuance._bind_device). If uninstall dropped device.json, re-activating the
+        same serial on the same computer minted a fresh random id and the server
+        answered DEVICE_MISMATCH - "belongs to another machine". The id is the stable
+        installation identity, not a credential, so uninstall keeps it and clears
+        only the licence material.
+        """
+        self.activated()
+        bound = agent.device_id(self.state)
+        self.run_cli(["uninstall"], server=LicenseServer())
+        self.assertTrue((self.state / agent.DEVICE_NAME).exists(), "the machine keeps its identity")
+        record = json.loads((self.state / agent.DEVICE_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(bound, record["device_id"], "same device_id, so a rebind is not spent")
+        self.assertNotIn("serial", record, "the licence material is gone from the record")
+        self.assertFalse((self.state / agent.LEASE_NAME).exists())
 
     def test_uninstall_on_a_clean_machine_is_not_an_error(self):
         code, out = self.run_cli(["uninstall"], server=LicenseServer())

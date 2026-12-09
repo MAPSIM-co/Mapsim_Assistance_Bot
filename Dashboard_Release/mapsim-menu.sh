@@ -47,7 +47,13 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # with the Windows file. The fix is Windows-side - a clean uninstall now stops the
 # Agent process and removes the folder that holds the running script, which POSIX
 # has always been able to do inline. Nothing here changes behaviour.
-MENU_VERSION=1.7.6
+# 1.7.7: the licence cycle no longer strands a machine (this platform too). Agent
+# 2.3.5 deleted ~/.mapsim/device.json on uninstall, so re-activating the same serial
+# on the same computer looked like a different device and the server refused it. The
+# Agent fix keeps device_id; the menu here also preserves it across any licence
+# removal, and a damaged/stale local licence file is now explained as a local refresh
+# (item 7) rather than a server lock. This number moves with the Windows file.
+MENU_VERSION=1.7.7
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -1673,6 +1679,43 @@ agent_schedule() {
   fi
 }
 
+# 1.7.7: the licence seat is bound on the server to device_id, kept in
+# ~/.mapsim/device.json. Agent 2.3.5 deleted that file on `uninstall`, so removing
+# the licence and activating the same serial again on the SAME machine minted a fresh
+# random id and the server answered DEVICE_MISMATCH ("belongs to another machine").
+# Agent 2.3.6 keeps the id, but a machine may still run an older published binary,
+# so the menu preserves the identity around every licence removal. device_id is a
+# stable installation id, not a credential. The file is rebuilt WITHOUT a BOM so the
+# Agent's own read_json (strict utf-8) still parses it.
+protect_device_identity() {
+  local file="$LICENSE_DIR/device.json"
+  local keep="" did="" created="" seat="" fp="" fp_at=""
+  if [ -f "$file" ]; then
+    did=$(sed -n 's/.*"device_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$file" | head -n1)
+    if [ -n "$did" ]; then
+      created=$(sed -n 's/.*"created_at"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$file" | head -n1)
+      seat=$(sed -n 's/.*"seat"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$file" | head -n1)
+      fp=$(sed -n 's/.*"fingerprint"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$file" | head -n1)
+      fp_at=$(sed -n 's/.*"fingerprint_at"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$file" | head -n1)
+      [ -z "$created" ] && created=0
+      [ -z "$seat" ] && seat=1
+      keep=1
+    fi
+  fi
+  "$@"
+  # Only restore when the Agent actually removed the file. A 2.3.6 Agent keeps it
+  # (rewritten without the licence material), so nothing is overwritten there.
+  if [ -n "$keep" ] && [ ! -f "$file" ]; then
+    mkdir -p "$LICENSE_DIR" 2>/dev/null || true
+    if [ -n "$fp" ]; then
+      printf '{"device_id":"%s","created_at":%s,"seat":%s,"fingerprint":"%s","fingerprint_at":%s}\n' "$did" "$created" "$seat" "$fp" "${fp_at:-0}" > "$file"
+    else
+      printf '{"device_id":"%s","created_at":%s,"seat":%s}\n' "$did" "$created" "$seat" > "$file"
+    fi
+    chmod 600 "$file" 2>/dev/null || true
+  fi
+}
+
 agent_remove() {
   if [ ! -f "$AGENT_LEASE" ]; then
     echo "this machine has no licence to remove."
@@ -1687,9 +1730,10 @@ agent_remove() {
     echo "cancelled."
     return
   fi
-  agent_invoke uninstall || true
+  protect_device_identity agent_invoke uninstall || true
   AGENT_SUMMARY=""
   echo "the licence was removed from this machine."
+  echo "this computer keeps its identity, so no rebind is spent - item 4 activates it again here."
 }
 
 # uninstall_everything calls this: a removed dashboard must not leave a licence
@@ -1836,6 +1880,10 @@ license_rows() {
     ui_status "Next step" WARN "activate the Expert first - item 4 asks for the serial"
   elif [ "$lstate" = GRACE ]; then
     ui_status "Next step" WARN "the licence has expired - it still works for a few days, renew it now"
+  elif [ "$lstate" = DEVICE_MISMATCH ]; then
+    ui_status "Next step" FAIL "the lease on this machine names another device - the licence is active on the website, so refresh it (item 7) or reactivate (item 4); it is not a server block"
+  elif [ "$lstate" = LEASE_TAMPERED ] || [ "$lstate" = LEASE_MALFORMED ] || [ "$lstate" = UNSUPPORTED_LEASE ] || [ "$lstate" = LEASE_SPAN_VIOLATION ]; then
+    ui_status "Next step" FAIL "the licence FILE on this machine is damaged or stale - the licence itself is still active on the website. Refresh it (item 7) to rebuild the local file; this is not a server lock and needs no support"
   elif [ "$lstate" != ACTIVE ]; then
     ui_status "Next step" FAIL "the licence is not active - refresh it (item 7), then contact support if it stays red"
   elif [ "$lterms" -le 0 ]; then
@@ -4220,7 +4268,7 @@ uninstall_agent() {
   fi
   revoke=$(ask_default "n" "revoke this device licence (lease) too? type n to keep it so a quick reinstall reactivates for free (y/n)")
   if wants_back "$revoke"; then echo "back to the main menu."; return; fi
-  if [ "$revoke" = "y" ] || [ "$revoke" = "Y" ]; then agent_invoke uninstall || true; fi
+  if [ "$revoke" = "y" ] || [ "$revoke" = "Y" ]; then protect_device_identity agent_invoke uninstall || true; fi
   agent_remove_install
   msg_ok "Agent and its renewal task removed."
   if [ "$revoke" = "y" ] || [ "$revoke" = "Y" ]; then

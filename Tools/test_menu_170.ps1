@@ -61,7 +61,7 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.7\.6'") "menu version is 1.7.6 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.7\.7'") "menu version is 1.7.7 ($($versionLine.Trim()))"
 # Menu box graphics regression (1.7.4): the group heading must pad to the full
 # 79-column frame (it used to use "79 - 3", leaving the bar one column short),
 # the Agent renewal row must format its timestamps locale-independently (a raw
@@ -104,6 +104,22 @@ Assert ($deskBody -match 'CreateShortcut') 'a renamed shortcut is matched by its
 Assert ($cleanBody -match 'Stop-MapsimProcesses') 'the clean uninstall stops every Mapsim process, not just the dashboard'
 Assert ($cleanBody -match 'Schedule-DeferredCleanup') 'the clean uninstall finishes the locked folder after exit'
 Assert ($keepBody -match 'Schedule-DeferredCleanup') 'the keep-data path finishes the menu folder after exit'
+
+# Licence cycle regression (1.7.7): removing the licence and activating the same
+# serial again on the SAME machine reported "belongs to another machine", because the
+# Agent deleted ~/.mapsim\device.json and the server re-bound the seat to a new
+# device_id. The menu now preserves that identity around every licence removal (this
+# protects machines still on an older published Agent binary), and the local-only
+# integrity verdicts are explained as a refresh, not a server lock.
+Assert (@($funcs | Where-Object { $_.Name -eq 'Protect-DeviceIdentity' }).Count -eq 1) 'Protect-DeviceIdentity is defined once'
+$removeLeaseBody = (@($funcs | Where-Object { $_.Name -eq 'Remove-AgentLease' }))[0].Extent.Text
+Assert ($removeLeaseBody -match 'Protect-DeviceIdentity') 'item 8 keeps the device identity across the licence removal'
+$uninstallAgentBody = (@($funcs | Where-Object { $_.Name -eq 'Uninstall-Agent' }))[0].Extent.Text
+Assert ($uninstallAgentBody -match 'Protect-DeviceIdentity') 'revoking via the Agent uninstall keeps the device identity'
+Assert ($menuRaw -match '\[IO\.File\]::WriteAllText') 'the preserved device.json is written BOM-free'
+$nextBody = (@($funcs | Where-Object { $_.Name -eq 'Get-LicenceNextStep' }))[0].Extent.Text
+Assert ($nextBody -match 'DEVICE_MISMATCH') 'Get-LicenceNextStep explains a device mismatch as a local refresh'
+Assert ($nextBody -match 'LEASE_TAMPERED') 'Get-LicenceNextStep explains a tampered lease as a local file, not a server lock'
 
 # Snapshot / data source parity (1.7.5): the option the Linux menu has had as 12.
 # Windows now stores MAPSIM_SNAPSHOT, auto-detects the newest snapshot.json, and

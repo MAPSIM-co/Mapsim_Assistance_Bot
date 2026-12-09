@@ -67,7 +67,14 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # first, the folder that holds the running script is removed by a detached helper
 # once this window exits, and the desktop shortcut is cleared from the real,
 # OneDrive-redirected and public desktops (a renamed icon included).
-$MapsimMenuVersion = '1.7.6'
+# 1.7.7: the licence cycle no longer strands a machine. Removing the licence and
+# activating the same serial again on the SAME computer reported "this licence
+# belongs to another machine", because the Agent deleted ~/.mapsim\device.json and
+# the server re-bound the seat to a brand new device id. The menu now preserves that
+# identity across any licence removal, and a tampered or stale local licence file is
+# explained as a local fix (item 4 refresh) instead of a server lock - the admin panel
+# really does still show the licence active, because only this machine was blocked.
+$MapsimMenuVersion = '1.7.7'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -400,6 +407,12 @@ $script:FaText = @{
   'installation state'                 = 'وضعیت نصب'
   'licence Agent'                      = 'Agent لایسنس'
   'in grace - refresh it (item 4)'      = 'در دوره مهلت — به‌روزرسانی کنید (گزینه ۴)'
+  'the licence FILE on this machine is damaged or stale - the licence itself is still active on the website. Refresh it (item 4) to rebuild the local file; this is not a server lock and needs no support' = 'فایل لایسنس روی این دستگاه آسیب‌دیده یا کهنه است — خودِ لایسنس همچنان در سایت فعال است. با گزینه ۴ (به‌روزرسانی) فایل محلی بازسازی می‌شود؛ این قفلِ سرور نیست و به پشتیبانی نیازی ندارد'
+  'the lease on this machine names another device - the licence is active on the website, so refresh it (item 4) or reactivate (item 1); it is not a server block' = 'اجاره‌نامه روی این دستگاه دستگاه دیگری را نام برده — لایسنس در سایت فعال است، پس با گزینه ۴ (به‌روزرسانی) یا گزینه ۱ (فعال‌سازی دوباره) درستش کنید؛ این مسدودسازیِ سرور نیست'
+  'no serial is stored here - the licence was removed on this machine.' = 'سریالی اینجا ذخیره نشده — لایسنس از روی این دستگاه حذف شده است.'
+  'activate it again (item 1) with the serial you bought; the device is already registered, so it reuses it.' = 'با همان سریالی که خریده‌اید دوباره فعالش کنید (گزینه ۱)؛ دستگاه از پیش ثبت شده، پس همان را به کار می‌گیرد.'
+  'this serial has already been consumed - use the licence you own, or contact support.' = 'این سریال پیش‌تر مصرف شده — از لایسنس خود استفاده کنید یا با پشتیبانی تماس بگیرید.'
+  'this machine was refused by the licence server - send the device identity (item 6) to support.' = 'سرور لایسنس این دستگاه را رد کرد — شناسه دستگاه (گزینه ۶) را برای پشتیبانی بفرستید.'
   'no licence on this machine'          = 'لایسنسی روی این سیستم نیست'
   'no MetaTrader folder registered'     = 'هیچ پوشه‌ی متاتریدر ثبت نشده'
   'every hour - runs through Python'    = 'هر ساعت — با Python اجرا می‌شود'
@@ -1228,6 +1241,18 @@ function Get-LicenceNextStep([string]$State, [int]$Folders) {
   if ($State -eq 'GRACE') {
     return @{ Kind = 'WARN'; Text = 'the licence has expired - it still works for a few days, renew it now' }
   }
+  if ($State -eq 'DEVICE_MISMATCH') {
+    return @{ Kind = 'FAIL'; Text = 'the lease on this machine names another device - the licence is active on the website, so refresh it (item 4) or reactivate (item 1); it is not a server block' }
+  }
+  # The integrity-family verdicts are produced entirely on this machine (spec 5.6:
+  # the local stamp is "not a security boundary"). The server never sees them, so
+  # the admin panel keeps reporting the licence as active while only this laptop is
+  # blocked - the owner's exact confusion. A partial uninstall can strand the local
+  # key and lease out of step; refresh (item 4) recreates the key and rewrites the
+  # lease with a matching stamp, so the fix is local and needs no support.
+  if ($State -in @('LEASE_TAMPERED', 'LEASE_MALFORMED', 'UNSUPPORTED_LEASE', 'LEASE_SPAN_VIOLATION')) {
+    return @{ Kind = 'FAIL'; Text = 'the licence FILE on this machine is damaged or stale - the licence itself is still active on the website. Refresh it (item 4) to rebuild the local file; this is not a server lock and needs no support' }
+  }
   if ($State -ne 'ACTIVE') {
     return @{ Kind = 'FAIL'; Text = 'the licence is not active - refresh it (item 4), then contact support if it stays red' }
   }
@@ -2023,6 +2048,10 @@ function Update-AgentLease {
          Write-Hint 'the Expert keeps working while the current lease lasts.' }
     15 { Write-Tag 'FAIL' 'this licence is revoked or suspended - contact support.' }
     16 { Write-Tag 'FAIL' 'this licence belongs to another machine - ask support to move it.' }
+    10 { Write-Tag 'FAIL' 'no serial is stored here - the licence was removed on this machine.'
+         Write-Hint 'activate it again (item 1) with the serial you bought; the device is already registered, so it reuses it.' }
+    11 { Write-Tag 'FAIL' 'this serial has already been consumed - use the licence you own, or contact support.' }
+    12 { Write-Tag 'FAIL' 'this machine was refused by the licence server - send the device identity (item 6) to support.' }
     default { Write-Tag 'FAIL' "refresh failed (code $code)." }
   }
 }
@@ -2169,11 +2198,48 @@ function Clear-AgentTaskBatteryFlags([string]$Name) {
   }
 }
 
+# 1.7.7: the licence seat is bound on the server to device_id, which lives in
+# ~/.mapsim\device.json. Agent 2.3.5 deleted that file on `uninstall`, so removing
+# the licence and activating again on the SAME machine minted a fresh random id, the
+# server read a different device and answered DEVICE_MISMATCH ("belongs to another
+# machine"). Agent 2.3.6 keeps the id, but an installed machine may still run an
+# older published binary, so the menu preserves the identity around every uninstall
+# call. device_id is a stable installation id, not a credential - keeping it is what
+# the licence screen already promises. The write is BOM-free so the Agent's own
+# read_json (strict utf-8) still parses the file.
+function Protect-DeviceIdentity([scriptblock]$Action) {
+  $file = Join-Path $LicenseDir 'device.json'
+  $kept = $null
+  if (Test-Path -LiteralPath $file) {
+    try {
+      $json = Get-Content -LiteralPath $file -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+      if ($json.device_id) {
+        $o = [ordered]@{}
+        $o.device_id = [string]$json.device_id
+        $o.created_at = if ($null -ne $json.created_at) { $json.created_at } else { 0 }
+        $o.seat = if ($null -ne $json.seat) { $json.seat } else { 1 }
+        if ($json.fingerprint) {
+          $o.fingerprint = [string]$json.fingerprint
+          if ($null -ne $json.fingerprint_at) { $o.fingerprint_at = $json.fingerprint_at }
+        }
+        $kept = $o
+      }
+    } catch { $kept = $null }
+  }
+  & $Action
+  # Only restore when the Agent actually removed the file. A 2.3.6 Agent keeps it
+  # (rewritten without the licence material), so nothing is overwritten there.
+  if ($kept -and -not (Test-Path -LiteralPath $file)) {
+    New-Item -ItemType Directory -Force -Path $LicenseDir | Out-Null
+    [IO.File]::WriteAllText($file, ($kept | ConvertTo-Json -Compress))
+  }
+}
+
 function Remove-AgentLease {
   if (-not (Test-Path $AgentLeaseFile)) { Write-Tag 'WARN' 'this machine has no licence to remove.'; return }
   $a = Read-Default 'remove the licence from this machine? the Expert stops trading and the dashboard closes with it (y/n)' 'n'
   if ($a -ne 'y') { Write-Tag 'WARN' 'cancelled - the licence was not touched.'; return }
-  $null = Invoke-Agent @('uninstall')
+  Protect-DeviceIdentity { $null = Invoke-Agent @('uninstall') }
   Write-Tag 'OK' 'the licence was removed from this machine.'
   # One licence, one product: the dashboard verifies this same lease on every
   # request, so it stops opening by itself - there is no second door to close.
@@ -4764,7 +4830,7 @@ function Uninstall-Agent {
   $hasTask = ($LASTEXITCODE -eq 0)
   if (-not $hasTask -and -not (Test-Path $AgentDir)) { Write-Tag 'INFO' 'the Agent is not installed.'; return }
   $revoke = Read-Default 'revoke this device licence (lease) too? type n to keep it so a quick reinstall reactivates for free (y/n)' 'n'
-  if ($revoke -eq 'y') { $null = Invoke-Agent @('uninstall') }
+  if ($revoke -eq 'y') { Protect-DeviceIdentity { $null = Invoke-Agent @('uninstall') } }
   Remove-AgentInstall
   Write-Tag 'OK' 'Agent and its renewal task removed.'
   if ($revoke -eq 'y') { Write-Host 'the licence lease was revoked on this machine.' }

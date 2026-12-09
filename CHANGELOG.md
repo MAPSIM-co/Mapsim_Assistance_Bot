@@ -4,6 +4,22 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.54] - 2026-12-09
+
+### Fixed
+- Close the broken licence cycle: **remove the licence, then activate the same serial again on the same computer no longer fails with "this licence belongs to another machine"**. Root cause: the server binds a licence to the local `device_id` stored in `~/.mapsim/device.json` (`issuance._bind_device` matches `device_id`, never the hardware fingerprint). License **Agent 2.3.5 `cmd_uninstall` deleted `device.json`**, so the next `device_record()` minted a fresh random `dev-…`; the server read a different machine and answered `409 DEVICE_MISMATCH` (menu exit 16), burning a seat the customer never meant to move.
+  - **Agent → 2.3.6**: `cmd_uninstall` now forgets the licence material (sealed serial via `SecretStore`, lease, keyring, log, lock, `K_local`) but **keeps `device_id`** (and `created_at`/`seat`/`fingerprint`) by rewriting `device.json`. A machine that was never activated still writes nothing, so the old clean-machine behaviour stands. `device_id` is a stable installation identifier, not a credential, so preserving it weakens no security - the serial still gates activation and the server still owns the seat.
+  - **Menu → 1.7.7** (`mapsim-menu.ps1` + `mapsim-menu.sh`): a licence removal now runs through `Protect-DeviceIdentity` / `protect_device_identity`, which snapshots the `device_id` before the Agent `uninstall` call and restores it (BOM-free, so the Agent's strict-utf-8 `read_json` still parses it) only if the Agent removed it. This protects machines still running an **older published Agent binary** immediately, because the menu self-updates while the binary needs a rebuild. Wired into License-menu item 8 (`Remove-AgentLease`) and the Agent-uninstall revoke path; the explicit **clean uninstall** still wipes everything as documented.
+- The local-only integrity verdicts are no longer reported as a server lock. `Get-LicenceNextStep` / the shell next-step now branch on `DEVICE_MISMATCH` and the `LEASE_TAMPERED` / `LEASE_MALFORMED` / `UNSUPPORTED_LEASE` / `LEASE_SPAN_VIOLATION` family and explain them as a **local file to rebuild (refresh, item 4 / 7)** - the admin panel really does keep the licence active, because only this machine's file was out of step.
+- `mapsim-menu.ps1` / `mapsim-menu.sh` bumped to **1.7.7** together; `AGENT_VERSION` to **2.3.6**.
+
+### Verified locally
+- Full Agent suite `python -m unittest discover` in `Agent/tests`: **229 passed, 6 skipped**, including the updated `UninstallTests` (device.json now survives, the serial field is dropped) and a new `test_uninstall_keeps_the_device_id_so_reactivation_works_here`.
+- `mapsim-menu.ps1` parses clean (AST, 0 errors); `mapsim-menu.sh` passes `sh -n`.
+- Behavioural test of the Windows `Protect-DeviceIdentity`: after an Agent that deletes `device.json`, the file is restored with the same `device_id`, **no** `serial`, first byte `0x7b` (no BOM), parsed by Python. Behavioural test of the shell `protect_device_identity`: same result via Git Bash.
+- `test_menu_170.ps1` / `test_menu_170.sh` updated to 1.7.7 with new licence-cycle assertions.
+- No MT5, trading setting, license-activation credential or owner scheduled task was modified. **Release note:** the Agent fix reaches customers on the binary path only after the `agent-build` / `agent-release` pipeline publishes 2.3.6; the `.py` fallback and the menu carry it immediately.
+
 ## [v24.0.53] - 2026-12-09
 
 ### Fixed

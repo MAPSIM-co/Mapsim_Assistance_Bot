@@ -55,7 +55,12 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-AGENT_VERSION = "2.3.5"
+# 2.3.6: uninstall now KEEPS device_id. The old code deleted device.json, so
+# removing the licence and activating again on the SAME machine minted a fresh
+# random id, the server read a different device and answered DEVICE_MISMATCH
+# ("belongs to another machine"). device_id is the stable installation identity,
+# not a credential, so it survives a licence removal and the cycle closes.
+AGENT_VERSION = "2.3.6"
 AGENT_NAME = "mapsim-license-agent"
 
 # Architecture 3.3 / 5.5: the EA enforces the span, the Agent writes inside it.
@@ -2216,7 +2221,8 @@ def cmd_terminals(args: argparse.Namespace) -> int:
 def cmd_uninstall(args: argparse.Namespace) -> int:
     directory = state_dir()
     remove_terminal_copies(directory)
-    record = read_json(directory / DEVICE_NAME) or {}
+    device_file = directory / DEVICE_NAME
+    record = read_json(device_file) or {}
     token = str(record.get("serial") or "")
     if token:
         # Deleting the record is not enough any more: the serial itself may live in
@@ -2224,7 +2230,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         # readable by this user and stay in the machine after every trace of the
         # installation had gone. Forget it while the record can still say where.
         SecretStore(directory).forget(token)
-    for name in (LEASE_NAME, DEVICE_NAME, KEYRING_NAME, KEYRING_STAMP, LOG_NAME, LOCK_NAME):
+    for name in (LEASE_NAME, KEYRING_NAME, KEYRING_STAMP, LOG_NAME, LOCK_NAME):
         path = directory / name
         try:
             if path.exists():
@@ -2232,6 +2238,31 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         except OSError:
             pass
     KeyStore(directory).clear()
+    # device_id is the machine's stable installation identity, not a credential: the
+    # server bound this licence to it (issuance._bind_device matches device_id, never
+    # the fingerprint) and it is designed never to change with hardware (8.2). Wiping
+    # it here was the defect that made "remove the licence, then activate again on the
+    # SAME computer" fail: the menu minted a fresh random id, the server read a new
+    # machine and answered DEVICE_MISMATCH - "belongs to another machine". Keeping the
+    # id and clearing only the licence material above makes that cycle reversible,
+    # exactly as the menu promises. A machine that was never activated has no id to
+    # keep, so nothing is written and the old clean-machine behaviour still holds.
+    if record.get("device_id"):
+        kept = {
+            "device_id": record["device_id"],
+            "created_at": record.get("created_at", now_ts()),
+            "seat": record.get("seat", 1),
+        }
+        if record.get("fingerprint"):
+            kept["fingerprint"] = record["fingerprint"]
+            kept["fingerprint_at"] = record.get("fingerprint_at", now_ts())
+        write_atomic(device_file, json.dumps(kept, sort_keys=True, indent=2).encode("utf-8"))
+        _harden(device_file)
+    elif device_file.exists():
+        try:
+            device_file.unlink()
+        except OSError:
+            pass
     print("status=UNINSTALLED")
     return EXIT_OK
 

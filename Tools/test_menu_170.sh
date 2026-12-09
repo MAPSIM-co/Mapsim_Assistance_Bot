@@ -46,12 +46,12 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.7\.6' "$SRC"
-check $? "menu version is 1.7.6"
+grep -q '^MENU_VERSION=1\.7\.7' "$SRC"
+check $? "menu version is 1.7.7"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.7\.6'" "$PS1_SRC"
+grep -q "'1\.7\.7'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
 # Menu box graphics regression (1.7.4): the group heading pads to the full frame
 # (it used to be 79 - 3, one column short) and ui_row clamps over-wide values.
@@ -78,6 +78,22 @@ grep -qF 'if [ "${MENU_REMOVED:-0}" = "1" ]' "$SRC"
 check $? "removing the control center exits the menu loop"
 grep -qF 'mapsim-uninstall-' "$SRC"
 check $? "the clean uninstall writes a timestamped backup archive"
+
+# Licence cycle regression (1.7.7): Agent 2.3.5 deleted ~/.mapsim/device.json on
+# uninstall, so re-activating the same serial on the SAME machine looked like a new
+# device and the server refused it ("belongs to another machine"). The menu keeps the
+# identity around a licence removal, and the local-only integrity verdicts are now
+# explained as a refresh rather than a server lock.
+grep -qE '^protect_device_identity\(\) \{' "$SRC"
+check $? "protect_device_identity is defined"
+grep -qF 'protect_device_identity agent_invoke uninstall' "$SRC"
+check $? "a licence removal runs inside protect_device_identity"
+grep -qF 'DEVICE_MISMATCH' "$SRC"
+check $? "a device mismatch is explained as a local refresh, not a block"
+grep -qF 'LEASE_TAMPERED' "$SRC"
+check $? "a tampered lease is explained as a local file, not a server lock"
+grep -qF 'this computer keeps its identity' "$SRC"
+check $? "the licence removal promises the identity is kept"
 
 # ---------------------------------------------------------------- 1b. handoff
 # A serial that reaches the Agent as an argument is readable by every other
