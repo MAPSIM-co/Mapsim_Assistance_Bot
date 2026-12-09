@@ -278,9 +278,10 @@ what this repository publishes:
 
 | Part | Current line | Where the number is printed |
 |---|---|---|
-| Expert package | `v24.0.49` (product tag) | `9) Expert Advisor`, SYSTEM tab; the embedded EA version is separate compiler metadata |
+| Product delivery change set | `v24.0.50` | Git tag/changelog; not the EA code version |
+| Expert code | `24.0.47` | owner-confirmed source identity recorded in the build catalogue; hash proves bytes, not compiler metadata |
 | Live dashboard | `2.4.0` (`dashboard-v2.4.0`) | masthead, footer, SYSTEM tab |
-| Control centre (Windows · macOS · Linux) | `1.7.2` | menu header, `1) Status`, SYSTEM tab |
+| Control centre (Windows · macOS · Linux) | `1.7.3` | menu header, `1) Status`, SYSTEM tab |
 | Licence Agent | `2.3.5` | `mapsim_license_agent.py --version`, `status` |
 
 The control centre is one program kept in two files, `mapsim-menu.ps1` and
@@ -311,7 +312,7 @@ Nothing here needs the customer to remember a version number:
    thing left to do is re-attach it to the chart. Unattended EA updates revisit
    previously selected terminals only. Older POSIX installs without a saved terminal
    list need one interactive selection in the Expert menu before automatic updates.
-   Windows menu 1.7.2 also updates the installed Agent, migrates existing renewal
+   Windows menu 1.7.3 also updates the installed Agent, migrates existing renewal
    actions to the standalone EXE, and reports a retained old version as an incomplete
    upgrade. Removed schedules stay removed; task settings and identity are preserved.
 3. **One press updates everything.** Press **U** in the menu, or the green
@@ -335,20 +336,23 @@ and writes one line into `MQL5\Logs\YYYYMMDD.log`:
 your CPU architecture does not allow to run the file 'Mapsim_Assistance_Bot.ex5': AVX2 required, you have X64 only
 ```
 
-One binary therefore cannot be shipped to every customer, and a file name cannot say
-what a CPU can run. The repository keeps one build per target, beside the folder the
-shop installs from:
+An accelerated binary cannot serve every customer, and a filename cannot prove CPU
+compatibility. The portable build is the browser default. The authoritative catalogue
+and all four targets now share this directory:
 
 ```text
-Expert/
-|-- Meta_trader_5/     the package the shop and the menu download
-|-- Builds/
-    |-- index.json     the catalogue, machine-readable
-    |-- targets.env    the same rows, readable by a shell script
-    |-- README.md      where a freshly compiled file goes
+Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/
+    |-- index.json     catalogue with actual EA version, target hashes and sizes
+    |-- targets.env    the same rows for the shell menu
+    |-- README.md      owner drop-in and verification instructions
     |-- x64-regular/Mapsim_Assistance_Bot.ex5
-    `-- avx/ avx2/ avx512/     all four owner-supplied builds are included
+    |-- avx/Mapsim_Assistance_Bot.ex5
+    |-- avx2/Mapsim_Assistance_Bot.ex5
+    `-- avx512/Mapsim_Assistance_Bot.ex5
 ```
+
+There is no flat duplicate in the repository. The installer selects one target and
+places it at `MQL5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5`.
 
 `Tools/ea-builds.ps1` writes both listings from the real files, and `-Mode Verify`
 fails on any disagreement, so a row cannot claim a build that is not there. The
@@ -385,10 +389,14 @@ independently establish which source revision or compiler target produced them.
 اکسپرت پشتیبان‌گیری می‌شوند و فقط یک فایل با نام ثابت باقی می‌ماند. «اجرای خودکار
 داشبورد» با «زمان‌بند تمدید Agent» متفاوت است؛ وضعیت Ready اثبات تمدید موفق نیست.
 
-**A tag is what is served.** Both the shop and the menu read the newest `v*` **tag**,
-never the newest commit: an Expert pushed to `main` without a tag stays invisible to
-every customer. So a published build ends the same way every time —
-`Tools/ea-builds.ps1 -Mode Sync`, commit, `git tag vXX.Y.Z`, push the tag.
+**Publication channels are separate.** Menu 1.7.3 resolves `main` to an immutable
+commit, reads the actual EA version from that catalogue and downloads the matching
+commit archive. A changed catalogue can update bytes even when the EA code version
+is unchanged; explicit legacy tag installs remain a separate path. The website pins
+its configured repository/ref and binds cached downloads to that content. Menu
+self-update reads `main`; Agent and dashboard use their own release channels.
+Product tags record delivery snapshots, not compiled EA versions. A tag or commit
+is not proof of site deployment.
 
 ---
 
@@ -404,8 +412,8 @@ After you buy, you should not have to guess where anything is.
   files, and it is the page the checkout and every licence card point at.
 * **This repository** — the same files in the same folders, for anyone who prefers
   Git: `Expert/Meta_trader_5/` (the compiled `.ex5`, `sqlite3.dll`, the sounds),
-  `Expert/Builds/` (one compiled Expert per CPU target, and the catalogue the menu
-  reads), `Agent/`, `Dashboard_Release/`, and the release archives under
+  `Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/` (the four CPU targets and
+  catalogue), `Agent/`, `Dashboard_Release/`, and the release archives under
   [Releases](https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/releases).
 
 The shop reads GitHub on a timer and caches the answer, so the version published
@@ -505,16 +513,23 @@ It writes the lease and guard files the Expert verifies and binds the license to
 this machine and its registered terminals. Serial activation uses stdin, not argv
 or a saved environment variable.
 
-Windows menu 1.7.2 verifies standalone downloads and updates the installed Agent.
+Windows menu 1.7.3 verifies standalone downloads and updates the installed Agent.
 A failed post-install digest/version check restores the previous EXE; a failed
 first install does not leave the rejected binary active. Update outcomes distinguish
 a current/updated version from a retained old copy or Python fallback.
 
 The current POSIX menu uses a standalone binary if already installed; otherwise
 it downloads the Python script, which requires Python 3. POSIX standalone delivery,
-native scheduling acceptance, unified installation state and the site's standalone
-Agent delivery remain separate unfinished work. Isolated menu tests do not prove
-live renewal or a successful owner-machine upgrade.
+native scheduling acceptance and unified installation state remain unfinished.
+The companion website 1.16.1 implements verified standalone Windows delivery; this
+requires that version to be deployed. Isolated tests do not prove live renewal or a
+successful owner-machine upgrade.
+
+Windows forced dashboard version checks report unknown when the release cannot be
+confirmed, rather than calling a stale cached version current. Dashboard installation
+still lacks staged/runtime rollback and may read its version sidecar; do not treat
+that number as independent runtime proof. EA handled-error rollback is not a durable
+crash journal. Owner acceptance and native macOS/Linux tests remain separate checks.
 
 ---
 
@@ -556,12 +571,12 @@ Every release carries a `.sha256` file next to each archive so you can verify th
 download, and the installer checks it before running anything. No Python needs to be
 installed: the dashboard ships as a single self-contained file.
 
-The Expert itself is not a release archive: it is one compiled file plus its
-library and sounds, in `Expert/Meta_trader_5/` in this repository, tagged per
-release and installed by menu `9)`. Hand-unpacking that folder stays correct — the
-file in it is the portable build. The accelerated builds under `Expert/Builds/` are
-what menu `9)` picks for a machine that can run them, and are not meant to be chosen
-by hand.
+The Expert is delivered from a commit-pinned archive and installed by menu `9)`.
+Do not copy the entire repository's `Experts` tree into MT5: it contains four
+alternatives. For manual installation, copy only the verified `x64-regular` file to
+`MQL5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5`, then place the library
+and sounds in their documented destinations. The website's prepared MQL5 ZIP already
+uses this portable canonical layout. The native menu can select an accelerated target.
 
 ---
 

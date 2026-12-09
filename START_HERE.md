@@ -87,7 +87,7 @@ Then, in MetaTrader 5:
 
 The Expert now shows *no licence* until step 5. That is expected.
 
-Control center `1.7.2` selects the highest published build whose CPU requirements
+Control center `1.7.3` selects the highest published build whose CPU requirements
 are verified. Unknown capabilities use portable **X64 Regular**; AVX2 does not imply
 FMA support. Windows uses OS-enabled feature flags and an independent FMA probe;
 Linux/macOS read the available flags. Unsupported or unverified accelerated pins
@@ -112,6 +112,25 @@ Legacy macOS/Linux installs need one interactive selection to save that list.
 A fresh Mapsim-specific CPU refusal triggers a verified portable fallback during
 installation or the next menu check. Successful file installation does not prove
 that MT5 has loaded the EA.
+
+### Version and test checkpoint (product v24.0.50)
+
+- Actual EA code version is **24.0.47**, Agent channel **2.3.5**, and both menus
+  **1.7.3**. A product delivery tag does not recompile or rename the EA version.
+- The four source builds and catalogue are under
+  `Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/`. Do not copy all four into MT5.
+  Manual installation uses only `x64-regular/Mapsim_Assistance_Bot.ex5`, renamed to
+  the canonical destination above. Close and reopen an updated menu before testing.
+- Website **1.16.1**, once deployed, shows admin product versions and supplies a
+  verified Windows standalone Agent. Browser success means files copied and
+  hash-verified; native activation, scheduling and runtime checks remain necessary.
+- Forced offline dashboard checks show unknown. Dashboard staged/runtime rollback
+  is still pending. Native macOS/Linux lifecycle and owner Windows acceptance are
+  not established by the isolated local tests. Test outside a live trading session;
+  the owner controls MT5 restart, chart attachment and trading acceptance.
+
+This checkpoint applies to both language sections below. Older first-run examples
+are not evidence that an installed version, task or live server has been upgraded.
 
 ---
 

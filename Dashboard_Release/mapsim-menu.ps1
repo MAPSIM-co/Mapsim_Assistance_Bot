@@ -42,7 +42,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # 1.7.1: nothing in this file changed - it has piped the serial to the Agent for
 # a long time - but the two menu files are one program and carry one version, so
 # the handoff fix in mapsim-menu.sh moves this number with it.
-$MapsimMenuVersion = '1.7.2'
+$MapsimMenuVersion = '1.7.3'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -1189,6 +1189,30 @@ function Get-AgentFileVersion([string]$Path) {
 # hashed again here, the executable is hashed against the build record, and the
 # file is then started once: an archive that unpacks to a stub, a 32-bit build or
 # a version other than the tag never reaches agent\dist.
+
+function Get-AgentInstalledVersion {
+  if (Test-Path $AgentExe) {
+    try { return Get-AgentBinaryVersion } catch { return '' }
+  }
+  return Get-AgentFileVersion $AgentPy
+}
+
+function Get-AgentVersionLabel {
+  $v = Get-AgentInstalledVersion
+  if ($v) { return $v }
+  if (Test-AgentPresent) { return 'unknown' }
+  return 'not installed'
+}
+
+function Get-AgentVersionRow {
+  $release = Get-AgentRelease
+  $latest = if ($release) { [string]$release.ver } else { '' }
+  $installed = Get-AgentInstalledVersion
+  if ((Test-AgentPresent) -and -not $installed) {
+    return @{ text = 'unknown'; kind = 'unknown' }
+  }
+  return Get-VersionRow $installed $latest
+}
 
 function Get-AgentAssetLabel {
   if (-not [Environment]::Is64BitOperatingSystem) { return '' }
@@ -2536,6 +2560,8 @@ function Show-Status {
   Write-Host "versions  : dashboard  $($rDash.text)"
   Write-Host "            menu       $($rMenu.text)"
   Write-Host "            expert     $($rEa.text)"
+  $rAgent = Get-AgentVersionRow
+  Write-Host "            agent      $($rAgent.text)"
   if ($rDash.kind -eq 'update' -or $rMenu.kind -eq 'update' -or $rEa.kind -eq 'update') {
     Write-Host "            update available - open the menu and press U"
   }
@@ -2640,6 +2666,7 @@ function Get-LatestDashboardTag([switch]$Force) {
       return $tag
     }
   } catch { }
+  if ($Force) { return '' }
   # The network failed: a stale tag is still a better answer than none.
   if (Test-Path $UpdateCacheFile) {
     try {
@@ -2807,6 +2834,7 @@ function Update-Refresh([switch]$Force) {
   # telling the user the build is up to date.
   if (-not $Force -and $script:UpdateInstalled) {
     $freshTag = Get-LatestDashboardTag -Force
+    $script:UpdateLatest = ''
     if ($freshTag) {
       $script:UpdateLatest = $freshTag -replace '^dashboard-v', ''
       $script:UpdateAvailable = Test-NewerDashboardVersion $script:UpdateLatest $script:UpdateInstalled
@@ -2976,7 +3004,7 @@ function Show-Title {
   if ($script:GuiHost) {
     Write-Host ''
     Write-GuiWordmark
-    Write-Host ('Dashboard control center  ·  menu ' + $MapsimMenuVersion + '  ·  ' + (Get-MenuPlatformLabel)) -ForegroundColor DarkGray
+    Write-MenuVersionLine
     return
   }
   Write-Host ''
@@ -3000,8 +3028,7 @@ function Get-MenuPlatformLabel {
 }
 
 function Write-MenuVersionLine {
-  $agentVersion = ''
-  if (Test-Path $AgentPy) { $agentVersion = Get-AgentFileVersion $AgentPy }
+  $agentVersion = Get-AgentVersionLabel
   Write-Host ''
   Write-Host '  MAPSIM control center' -NoNewline -ForegroundColor Magenta
   Write-Host ('  menu ' + $MapsimMenuVersion) -NoNewline -ForegroundColor White
@@ -3394,11 +3421,17 @@ function Show-Menu {
     Ui-Row 'Dashboard version' $rDash.text ((Get-VersionColor $rDash.kind) + $rDash.text + $NoColor)
     Ui-Row 'Menu version' $rMenu.text ((Get-VersionColor $rMenu.kind) + $rMenu.text + $NoColor)
     Ui-Row 'Expert version' $rEa.text ((Get-VersionColor $rEa.kind) + $rEa.text + $NoColor)
+    $rAgent = Get-AgentVersionRow
+    Ui-Row 'Agent version' $rAgent.text ((Get-VersionColor $rAgent.kind) + $rAgent.text + $NoColor)
     Ui-Row 'Policy' $polPlain ($Cyan + $polPlain + $NoColor)
     $updCount = 0
-    foreach ($kind in @($rDash.kind, $rMenu.kind, $rEa.kind)) { if ($kind -eq 'update') { $updCount++ } }
+    $kinds = @($rDash.kind, $rMenu.kind, $rEa.kind, $rAgent.kind)
+    foreach ($kind in $kinds) { if ($kind -eq 'update') { $updCount++ } }
     if ($updCount -gt 0) {
       if ($updCount -eq 1) { $shown = '1 part can be updated - press U' } else { $shown = "$updCount parts can be updated - press U" }
+      Ui-Row 'Update' $shown ($Yellow + $shown + $NoColor)
+    } elseif ($kinds -contains 'unknown') {
+      $shown = 'some versions could not be verified'
       Ui-Row 'Update' $shown ($Yellow + $shown + $NoColor)
     } else {
       $shown = 'everything is up to date'
@@ -3537,35 +3570,38 @@ $EaSubFolder = 'Mapsim_Assistance_Bot'
 # now shows it on every repaint; -Force skips the cache for anything the user
 # asked for explicitly and for the automatic pass.
 function Get-EaLatestVersion([switch]$Force) {
-  if (-not $Force -and (Test-Path $EaCacheFile)) {
-    try {
-      $cache = Get-Content $EaCacheFile -Raw | ConvertFrom-Json
-      $age = [DateTimeOffset]::Now.ToUnixTimeSeconds() - [int64]$cache.checked
-      if ($age -ge 0 -and $age -lt $UpdateCacheTtl -and $cache.tag) { return [string]$cache.tag }
-    } catch { }
-  }
+  $script:EaReleaseRef = ''; $script:EaReleaseVersion = ''; $script:EaCatalogueSha = ''
   try {
-    $tags = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/tags?per_page=100" -TimeoutSec 15
-    # v213.x is the old publishing series (the V_213 builds). It is numerically
-    # larger than the current v24.x line, so it would hide every newer Expert.
-    $v = @($tags | ForEach-Object { $_.name } | Where-Object {
-        $_ -match '^v(\d+)(\.\d+){1,3}$' -and [int]$Matches[1] -lt 100
-      })
-    if ($v.Count -eq 0) { return '' }
-    $tag = [string]($v | Sort-Object { [version]($_.Substring(1)) } | Select-Object -Last 1)
-    New-Item -ItemType Directory -Force $ConfigDir | Out-Null
-    @{ checked = [DateTimeOffset]::Now.ToUnixTimeSeconds(); tag = $tag } | ConvertTo-Json | Set-Content -Path $EaCacheFile -Encoding ASCII
-    return $tag
-  } catch {
-    # A stale answer beats no answer, but it is never newer than reality.
-    if (Test-Path $EaCacheFile) {
-      try {
-        $cache = Get-Content $EaCacheFile -Raw | ConvertFrom-Json
-        if ($cache.tag) { return [string]$cache.tag }
-      } catch { }
+    $cache = $null
+    if (-not $Force -and (Test-Path $EaCacheFile)) {
+      $candidate = Get-Content $EaCacheFile -Raw | ConvertFrom-Json
+      $age = [DateTimeOffset]::Now.ToUnixTimeSeconds() - [int64]$candidate.checked
+      if ($candidate.schema -eq 2 -and $age -ge 0 -and $age -lt $UpdateCacheTtl) { $cache = $candidate }
     }
-    return ''
-  }
+    if (-not $cache) {
+      $path = 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env'
+      $url = Get-PinnedUrl $path
+      if ($url -notmatch '/([a-f0-9]{40})/Expert/') { throw 'An immutable Expert revision could not be resolved.' }
+      $ref = $Matches[1]
+      $raw = (Invoke-WebRequest -Uri $url -TimeoutSec 15 -UseBasicParsing).Content
+      if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
+      $catalogue = Read-EaBuildText ([string]$raw -split "`r?`n")
+      if (-not $catalogue -or $catalogue.version -notmatch '^\d+\.\d+\.\d+$' -or $catalogue.schema -ne 1) {
+        throw 'The Expert catalogue does not declare its actual code version.'
+      }
+      $hasher = [Security.Cryptography.SHA256]::Create()
+      try { $sha = ([BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$raw)))).Replace('-', '').ToLowerInvariant() }
+      finally { $hasher.Dispose() }
+      $cache = @{ schema = 2; checked = [DateTimeOffset]::Now.ToUnixTimeSeconds(); version = "v$($catalogue.version)"; ref = $ref; sha = $sha }
+      New-Item -ItemType Directory -Force $ConfigDir | Out-Null
+      $cache | ConvertTo-Json | Set-Content -Path $EaCacheFile -Encoding ASCII
+    }
+    if ($cache.ref -notmatch '^[a-f0-9]{40}$' -or $cache.sha -notmatch '^[a-f0-9]{64}$' -or $cache.version -notmatch '^v\d+\.\d+\.\d+$') { return '' }
+    $script:EaReleaseRef = [string]$cache.ref
+    $script:EaReleaseVersion = [string]$cache.version
+    $script:EaCatalogueSha = [string]$cache.sha
+    return $script:EaReleaseVersion
+  } catch { return '' }
 }
 
 function Get-EaInstalledVersion {
@@ -3705,7 +3741,7 @@ function Get-EaTagDrift([string]$Version) {
 # on the customer's disk - MetaTrader lists an Expert by its file name, so every
 # build arrives under the same name whatever the repository calls it.
 function Read-EaBuildText([string[]]$Lines) {
-  $rows = @(); $default = 'x64-regular'; $packaged = ''; $schema = 0
+  $rows = @(); $default = 'x64-regular'; $packaged = ''; $schema = 0; $codeVersion = ''
   foreach ($line in @($Lines)) {
     $t = ([string]$line).Trim()
     if (-not $t -or $t.StartsWith('#')) { continue }
@@ -3714,6 +3750,7 @@ function Read-EaBuildText([string[]]$Lines) {
       if ($f.Count -ne 2) { continue }
       if ($f[0] -eq 'default') { $default = [string]$f[1] }
       elseif ($f[0] -eq 'packaged') { $packaged = [string]$f[1] }
+      elseif ($f[0] -eq 'expert_version') { $codeVersion = [string]$f[1] }
       elseif ($f[0] -eq 'schema') { [void][int]::TryParse([string]$f[1], [ref]$schema) }
       continue
     }
@@ -3731,7 +3768,7 @@ function Read-EaBuildText([string[]]$Lines) {
     }
   }
   if ($rows.Count -eq 0) { return $null }
-  return [pscustomobject]@{ default = $default; packaged = $packaged; schema = $schema; rows = $rows }
+  return [pscustomobject]@{ default = $default; packaged = $packaged; schema = $schema; version = $codeVersion; rows = $rows }
 }
 
 function Read-EaBuildCatalogue([string]$Dir) {
@@ -3748,7 +3785,9 @@ function Read-EaBuildCatalogue([string]$Dir) {
 function Get-EaBuildCatalogue([string]$Version) {
   if (-not $Version) { return $null }
   try {
-    $url = "https://raw.githubusercontent.com/$Repo/$Version/Expert/Builds/targets.env"
+    $ref = $Version
+    if ($script:EaReleaseVersion -eq $Version -and $script:EaReleaseRef) { $ref = $script:EaReleaseRef }
+    $url = "https://raw.githubusercontent.com/$Repo/$ref/Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env"
     $raw = (Invoke-WebRequest -Uri $url -TimeoutSec 15 -UseBasicParsing).Content
     if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
     return Read-EaBuildText ([string]$raw -split "`r?`n")
@@ -3936,7 +3975,7 @@ function Repair-EaBuild {
 
 function Resolve-EaBuildFile([string]$Root, $Row) {
   if ($Row.id -notmatch '^[a-z0-9][a-z0-9-]*$' -or $Row.install_as -cne 'Mapsim_Assistance_Bot.ex5' -or
-      $Row.path -cne "Expert/Builds/$($Row.id)/Mapsim_Assistance_Bot.ex5" -or
+      $Row.path -cnotin @("Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/$($Row.id)/Mapsim_Assistance_Bot.ex5", "Expert/Builds/$($Row.id)/Mapsim_Assistance_Bot.ex5") -or
       $Row.sha256 -notmatch '^[a-f0-9]{64}$' -or [int64]$Row.bytes -le 0) {
     throw 'Invalid Expert build metadata.'
   }
@@ -3947,39 +3986,100 @@ function Resolve-EaBuildFile([string]$Root, $Row) {
   return $file
 }
 
-function Install-EaFile([string]$Source, [string]$Mql5, [string]$Sha, [int64]$Bytes) {
-  if ($Sha -notmatch '^[a-f0-9]{64}$' -or $Bytes -le 0 -or
-      (Get-EaFileSha256 $Source) -cne $Sha -or (Get-Item -LiteralPath $Source).Length -ne $Bytes) {
-    throw 'Expert source integrity verification failed.'
+function New-EaFileOperation([string]$Source, [string]$Destination, [string]$Sha = '', [int64]$Bytes = -1) {
+  if ($Source) {
+    if (-not $Sha) { $Sha = Get-EaFileSha256 $Source }
+    if ($Bytes -lt 0) { $Bytes = (Get-Item -LiteralPath $Source -ErrorAction Stop).Length }
   }
-  $dir = Join-Path $Mql5 "Experts\$EaSubFolder"
-  New-Item -ItemType Directory -Force $dir | Out-Null
-  $dest = Join-Path $dir 'Mapsim_Assistance_Bot.ex5'
-  $stage = Join-Path $dir ([guid]::NewGuid().ToString('N') + '.new')
+  return @{source=$Source; destination=[IO.Path]::GetFullPath($Destination); sha=$Sha; bytes=$Bytes}
+}
+
+function Set-EaTransactionFile($Operation) {
+  if (-not $Operation.source) { [IO.File]::Delete($Operation.destination) }
+  elseif ($Operation.existed) { [IO.File]::Replace($Operation.stage, $Operation.destination, [NullString]::Value) }
+  else { [IO.File]::Move($Operation.stage, $Operation.destination) }
+}
+
+function Invoke-EaFileTransaction([object[]]$Operations) {
   $backup = Join-Path $ConfigDir ('ea-backups\' + [guid]::NewGuid().ToString('N'))
+  $prepared = @(); $applied = @(); $seen = @{}
   try {
-    Copy-Item -LiteralPath $Source -Destination $stage -ErrorAction Stop
-    if ((Get-EaFileSha256 $stage) -cne $Sha -or (Get-Item -LiteralPath $stage).Length -ne $Bytes) {
-      throw 'Expert staging verification failed.'
+    foreach ($op in $Operations) {
+      if ($seen.ContainsKey($op.destination)) { throw "Duplicate Expert transaction destination: $($op.destination)" }
+      $seen[$op.destination] = $true
+      $op.existed = Test-Path -LiteralPath $op.destination -PathType Leaf
+      if ($op.source) {
+        if ($op.sha -notmatch '^[a-f0-9]{64}$' -or $op.bytes -lt 0 -or
+            (Get-EaFileSha256 $op.source) -cne $op.sha -or (Get-Item -LiteralPath $op.source).Length -ne $op.bytes) {
+          throw 'Expert source integrity verification failed.'
+        }
+        if ($op.existed -and (Get-EaFileSha256 $op.destination) -ceq $op.sha -and
+            (Get-Item -LiteralPath $op.destination).Length -eq $op.bytes) { continue }
+      } elseif (-not $op.existed) { continue }
+      $op.stage = Join-Path (Split-Path $op.destination -Parent) ([guid]::NewGuid().ToString('N') + '.new')
+      $op.saved = Join-Path $backup ($prepared.Count.ToString() + '-' + [IO.Path]::GetFileName($op.destination))
+      $prepared += $op
+      New-Item -ItemType Directory -Force (Split-Path $op.destination -Parent) | Out-Null
+      if ($op.existed) {
+        $handle = $null
+        try {
+          $handle = [IO.File]::Open($op.destination, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        } catch { throw "Expert update blocked by a locked or unwritable file: $($op.destination). Close MT5 and retry; no files were replaced." }
+        finally { if ($handle) { $handle.Dispose() } }
+        New-Item -ItemType Directory -Force $backup | Out-Null
+        Copy-Item -LiteralPath $op.destination -Destination $op.saved -ErrorAction Stop
+        if ((Get-EaFileSha256 $op.saved) -cne (Get-EaFileSha256 $op.destination)) { throw 'Expert backup verification failed.' }
+      }
+      if ($op.source) {
+        Copy-Item -LiteralPath $op.source -Destination $op.stage -ErrorAction Stop
+        if ((Get-EaFileSha256 $op.stage) -cne $op.sha -or (Get-Item -LiteralPath $op.stage).Length -ne $op.bytes) {
+          throw 'Expert staging verification failed.'
+        }
+      }
     }
-    if (Test-Path -LiteralPath $dest) {
-      New-Item -ItemType Directory -Force $backup | Out-Null
-      Copy-Item -LiteralPath $dest -Destination (Join-Path $backup 'previous.ex5') -ErrorAction Stop
-      [IO.File]::Replace($stage, $dest, [NullString]::Value)
-    } else { [IO.File]::Move($stage, $dest) }
-    if ((Get-EaFileSha256 $dest) -cne $Sha) { throw 'Installed Expert read-back failed.' }
-    $canonical = (Get-Item -LiteralPath $dest).FullName
-    $expertsRoot = (Get-Item -LiteralPath (Join-Path $Mql5 'Experts')).FullName
-    $stale = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.ex5' |
-      Where-Object { $_.FullName -ine $canonical })
-    $stale += @(Get-ChildItem -LiteralPath (Join-Path $Mql5 'Experts') -File -Filter 'Mapsim_Assistance_Bot*.ex5')
-    foreach ($old in $stale) {
-      $relative = $old.FullName.Substring($expertsRoot.Length).TrimStart('\')
-      $saved = Join-Path $backup $relative
-      New-Item -ItemType Directory -Force (Split-Path $saved -Parent) | Out-Null
-      Move-Item -LiteralPath $old.FullName -Destination $saved -ErrorAction Stop
+    foreach ($op in $prepared) {
+      Set-EaTransactionFile $op
+      $applied += $op
+      if ($op.source -and ((Get-EaFileSha256 $op.destination) -cne $op.sha -or
+          (Get-Item -LiteralPath $op.destination).Length -ne $op.bytes)) { throw 'Installed Expert read-back failed.' }
+      if (-not $op.source -and (Test-Path -LiteralPath $op.destination)) { throw 'Stale Expert removal failed.' }
     }
-  } finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Force } }
+  } catch {
+    $failure = $_; $rollbackFailed = @()
+    for ($i = $applied.Count - 1; $i -ge 0; $i--) {
+      $op = $applied[$i]
+      try {
+        if ($op.existed) {
+          Copy-Item -LiteralPath $op.saved -Destination $op.stage -Force -ErrorAction Stop
+          if (Test-Path -LiteralPath $op.destination) { [IO.File]::Replace($op.stage, $op.destination, [NullString]::Value) }
+          else { [IO.File]::Move($op.stage, $op.destination) }
+          if ((Get-EaFileSha256 $op.destination) -cne (Get-EaFileSha256 $op.saved)) { throw 'Rollback digest mismatch.' }
+        } else { [IO.File]::Delete($op.destination) }
+      } catch { $rollbackFailed += $op.destination }
+    }
+    if ($rollbackFailed.Count) { throw "Expert rollback needs attention. Backups: $backup. Files: $($rollbackFailed -join '; '). Original failure: $failure" }
+    throw $failure
+  } finally {
+    foreach ($op in $prepared) {
+      if (Test-Path -LiteralPath $op.stage) { Remove-Item -LiteralPath $op.stage -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
+
+function Get-EaInstallOperations([string]$Source, [string]$Mql5, [string]$Sha, [int64]$Bytes) {
+  $dir = Join-Path $Mql5 "Experts\$EaSubFolder"
+  $dest = [IO.Path]::GetFullPath((Join-Path $dir 'Mapsim_Assistance_Bot.ex5'))
+  New-EaFileOperation $Source $dest $Sha $Bytes
+  $stale = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.ex5' -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -ine $dest })
+  $stale += @(Get-ChildItem -LiteralPath (Join-Path $Mql5 'Experts') -File -Filter 'Mapsim_Assistance_Bot*.ex5' -ErrorAction SilentlyContinue)
+  foreach ($old in @($stale | Where-Object { $_.FullName -ine $dest } | Sort-Object FullName -Unique)) {
+    New-EaFileOperation '' $old.FullName
+  }
+}
+
+function Install-EaFile([string]$Source, [string]$Mql5, [string]$Sha, [int64]$Bytes) {
+  Invoke-EaFileTransaction @(Get-EaInstallOperations $Source $Mql5 $Sha $Bytes)
 }
 
 function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
@@ -3998,7 +4098,8 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
   Write-Host "latest Expert version: $Version"
   # Checked before anything is downloaded, because the answer changes what the
   # customer should expect to land on this machine.
-  $drift = Get-EaTagDrift $Version
+  $drift = ''
+  if ($script:EaReleaseVersion -ne $Version) { $drift = Get-EaTagDrift $Version }
   if ($drift) {
     Write-Tag 'WARN' "$drift."
     Write-Hint 'the Expert is downloaded from the tag, not from the newest commit - ask the seller to publish a new tag.'
@@ -4038,7 +4139,13 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
   New-Item -ItemType Directory -Force $tmp | Out-Null
   try {
     $zip = Join-Path $tmp 'ea.zip'
-    Invoke-WebRequest -Uri "https://github.com/$Repo/archive/refs/tags/$Version.zip" -OutFile $zip -TimeoutSec 600 -UseBasicParsing
+    $sourceRef = $Version
+    $archiveUrl = "https://github.com/$Repo/archive/refs/tags/$Version.zip"
+    if ($script:EaReleaseVersion -eq $Version -and $script:EaReleaseRef -match '^[a-f0-9]{40}$') {
+      $sourceRef = $script:EaReleaseRef
+      $archiveUrl = "https://github.com/$Repo/archive/$sourceRef.zip"
+    }
+    Invoke-WebRequest -Uri $archiveUrl -OutFile $zip -TimeoutSec 600 -UseBasicParsing
     Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'src') -Force
     $root = Get-ChildItem (Join-Path $tmp 'src') -Directory | Select-Object -First 1
     $pkg = Join-Path $root.FullName 'Expert\Meta_trader_5'
@@ -4049,9 +4156,21 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
     # build found" and "is a 32-bit Windows build", were both guesses, both wrong, and
     # both hid the real fact that the file was compiled for CPU instructions this
     # machine does not have.
-    $catalogue = Read-EaBuildCatalogue (Join-Path $root.FullName 'Expert\Builds')
-    if (-not $catalogue -and (Test-Path (Join-Path $root.FullName 'Expert\Builds\targets.env'))) {
+    $catalogueDir = Join-Path $pkg 'Experts\Mapsim_Assistance_Bot'
+    if (-not (Test-Path (Join-Path $catalogueDir 'targets.env'))) { $catalogueDir = Join-Path $root.FullName 'Expert\Builds' }
+    $catalogue = Read-EaBuildCatalogue $catalogueDir
+    if (-not $catalogue -and (Test-Path (Join-Path $catalogueDir 'targets.env'))) {
       throw 'The Expert catalogue is present but invalid; installation refused.'
+    }
+    $catalogueSha = ''
+    if ($catalogue) { $catalogueSha = Get-EaFileSha256 (Join-Path $catalogueDir 'targets.env') }
+    if ($sourceRef -match '^[a-f0-9]{40}$' -and (-not $catalogue -or $catalogueSha -cne $script:EaCatalogueSha)) {
+      throw 'Downloaded Expert catalogue does not match the pinned revision.'
+    }
+    if ($catalogue -and $catalogue.version) {
+      if ($catalogue.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Expert code version.' }
+      if ($sourceRef -match '^[a-f0-9]{40}$' -and "v$($catalogue.version)" -ne $Version) { throw 'Expert version changed during download.' }
+      $Version = "v$($catalogue.version)"
     }
     $eaTarget = ''
     $eaSource = 'package'
@@ -4147,23 +4266,28 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
     $dll = Join-Path $pkg 'Libraries\sqlite3.dll'
     $sounds = Join-Path $pkg 'Sounds\Mapsim_Assistance_Bot\Sounds'
 
-    $installedTo = @()
-    for ($i = 0; $i -lt $mql5List.Count; $i++) {
-      if ($sel -ne 'a' -and $sel -ne 'A' -and $sel -ne [string]($i + 1)) { continue }
-      $mql5 = $mql5List[$i]
-      $eaDir = Join-Path $mql5 "Experts\$EaSubFolder"
-      New-Item -ItemType Directory -Force $eaDir, "$mql5\Libraries", "$mql5\Include", "$mql5\Files\Mapsim_Assistance_Bot\Sounds" | Out-Null
-      # Every CPU target arrives under the one name MetaTrader lists in its
-      # Navigator, so choosing a build never changes what the user has to click.
-      Install-EaFile $ex5.FullName $mql5 $eaSha $eaBytes
-      if (Test-Path $dll) { Copy-Item -Force $dll "$mql5\Libraries\" }
-      if ($includeZip) { Expand-Archive -Path $includeZip.FullName -DestinationPath "$mql5\Include" -Force }
-      if (Test-Path $sounds) { Copy-Item -Force "$sounds\*.wav" "$mql5\Files\Mapsim_Assistance_Bot\Sounds\" }
-      $installedTo += $mql5
+    $installedTo = @($mql5List)
+    $operations = @()
+    $includeStage = Join-Path $tmp 'includes'
+    if ($includeZip) { Expand-Archive -Path $includeZip.FullName -DestinationPath $includeStage -Force -ErrorAction Stop }
+    foreach ($mql5 in $installedTo) {
+      $operations += @(Get-EaInstallOperations $ex5.FullName $mql5 $eaSha $eaBytes)
+      if (Test-Path $dll) { $operations += New-EaFileOperation $dll (Join-Path $mql5 'Libraries\sqlite3.dll') }
+      if ($includeZip) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $includeStage -Recurse -File)) {
+          $relative = $file.FullName.Substring($includeStage.Length).TrimStart('\')
+          $operations += New-EaFileOperation $file.FullName (Join-Path "$mql5\Include" $relative)
+        }
+      }
+      foreach ($file in @(Get-ChildItem -LiteralPath $sounds -Filter '*.wav' -File -ErrorAction SilentlyContinue)) {
+        $operations += New-EaFileOperation $file.FullName (Join-Path "$mql5\Files\Mapsim_Assistance_Bot\Sounds" $file.Name)
+      }
     }
-    New-Item -ItemType Directory -Force $ConfigDir | Out-Null
+    $stateStage = Join-Path $tmp 'ea-state.env'
     @(
       "EA_VERSION=$Version",
+      "EA_SOURCE_REF=$sourceRef",
+      "EA_CATALOG_SHA=$catalogueSha",
       "EA_FILE=$eaInstallAs",
       "EA_TARGET=$eaTarget",
       "EA_BUILD_SOURCE=$eaSource",
@@ -4174,7 +4298,9 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
       "EA_SUBFOLDER=$EaSubFolder",
       "EA_MQL5=$($installedTo -join ';')",
       "EA_UPDATED=$(Get-Date -Format yyyy-MM-dd)"
-    ) | Set-Content $EaState -Encoding UTF8
+    ) | Set-Content $stateStage -Encoding UTF8
+    $operations += New-EaFileOperation $stateStage $EaState
+    Invoke-EaFileTransaction $operations
     Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
     Write-Host "installed: $eaInstallAs ($Version, $eaTarget) -> $($installedTo -join '; ')"
     if ($eaSha) { Write-Host "build digest     : $($eaSha.Substring(0, 12))  ($eaBytes bytes)" }
@@ -4281,7 +4407,10 @@ function Invoke-EaAutoUpdate {
   $latest = Get-EaLatestVersion -Force
   if (-not $latest) { Write-UpdateLog 'expert check failed (GitHub unreachable or rate limited).'; return }
   $cur = Get-EaInstalledVersion
-  if ($cur -and $cur -eq $latest) { return }
+  if ($cur -and $cur -eq $latest -and (Test-Path $EaState)) {
+    $recorded = @(Get-Content $EaState | Where-Object { $_ -eq "EA_CATALOG_SHA=$($script:EaCatalogueSha)" })
+    if ($script:EaCatalogueSha -and $recorded.Count -eq 1) { return }
+  }
   Write-UpdateLog "expert update available: $(if ($cur) { $cur } else { 'none' }) -> $latest; installing."
   Write-Host "automatic Expert update: $(if ($cur) { $cur } else { 'none' }) -> $latest" -ForegroundColor Yellow
   try { Install-Ea $latest -Auto } catch { Write-UpdateLog "expert install of $latest failed: $($_.Exception.Message)"; return }

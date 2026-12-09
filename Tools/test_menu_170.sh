@@ -1,5 +1,5 @@
 #!/bin/sh
-# Offline harness for mapsim-menu.sh 1.7.2: the Expert build catalogue
+# Offline harness for mapsim-menu.sh 1.7.3: the Expert build catalogue
 # and the way the licence is handed to the Agent.
 #
 # The functions are lifted out of the menu file by name, so nothing here installs,
@@ -46,12 +46,12 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.7\.2' "$SRC"
-check $? "menu version is 1.7.2"
+grep -q '^MENU_VERSION=1\.7\.3' "$SRC"
+check $? "menu version is 1.7.3"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.7\.2'" "$PS1_SRC"
+grep -q "'1\.7\.3'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
 
 # ---------------------------------------------------------------- 1b. handoff
@@ -88,7 +88,8 @@ extract() {
 printf -- '--- 2. the catalogue functions exist and load\n'
 FUNCS="ea_state_value ea_installed_target ea_installed_at ea_cpu_profile ea_has_flags
 ea_targets_rows ea_targets_default ea_build_policy ea_build_select ea_file_sha256 ea_validate_build ea_install_file
-ea_required_arch ea_load_fault ea_repair_build ea_tag_drift ea_pick_expert"
+ea_required_arch ea_load_fault ea_repair_build ea_tag_drift ea_pick_expert
+ea_latest_version ea_release_field agent_file_version agent_installed_version"
 for f in $FUNCS; do
   body=$(extract "$f")
   check $([ -n "$body" ] && echo 0 || echo 1) "$f is defined"
@@ -120,7 +121,7 @@ eval "$(for f in $FUNCS; do extract "$f"; printf '\n'; done)"
 
 # ---------------------------------------------------------------- 3. the real catalogue
 printf -- '--- 3. the manifest the repository writes\n'
-REAL="$REPO_DIR/Expert/Builds/targets.env"
+REAL="$REPO_DIR/Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env"
 if [ -f "$REAL" ]; then
   rows=$(ea_targets_rows "$REAL")
   check $([ -n "$rows" ] && echo 0 || echo 1) "targets.env parses"
@@ -145,10 +146,10 @@ ALL="$WORK/all.env"
   echo "schema|1"
   echo "default|x64-regular"
   echo "packaged|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5"
-  echo "x64-regular|1|10||aaa|773130|Mapsim_Assistance_Bot.ex5|Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5"
-  echo "avx|1|20|avx|bbb|773200|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx/Mapsim_Assistance_Bot.ex5"
-  echo "avx2|1|30|avx2+fma|ccc|775870|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx2/Mapsim_Assistance_Bot.ex5"
-  echo "avx512|1|40|avx512f+fma|ddd|776100|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx512/Mapsim_Assistance_Bot.ex5"
+  echo "x64-regular|1|10||aaa|773130|Mapsim_Assistance_Bot.ex5|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/x64-regular/Mapsim_Assistance_Bot.ex5"
+  echo "avx|1|20|avx|bbb|773200|Mapsim_Assistance_Bot.ex5|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/avx/Mapsim_Assistance_Bot.ex5"
+  echo "avx2|1|30|avx2+fma|ccc|775870|Mapsim_Assistance_Bot.ex5|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/avx2/Mapsim_Assistance_Bot.ex5"
+  echo "avx512|1|40|avx512f+fma|ddd|776100|Mapsim_Assistance_Bot.ex5|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/avx512/Mapsim_Assistance_Bot.ex5"
 } > "$ALL"
 check $([ "$(ea_targets_rows "$ALL" | wc -l | tr -d ' ')" = "4" ] && echo 0 || echo 1) "four published builds are seen"
 EMPTY="$WORK/none.env"
@@ -267,7 +268,7 @@ printf -- '--- 7b. canonical installation and recoverable backups\n'
 portable=$(ea_targets_rows "$REAL" | awk -F'|' '$1=="x64-regular" {print; exit}')
 ea_validate_build "$REPO_DIR" "$portable"
 check $? 'portable fallback validates before installation'
-bad=$(printf '%s\n' "$portable" | sed 's|Expert/Builds/x64-regular/|../|')
+bad=$(printf '%s\n' "$portable" | sed 's|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/x64-regular/|../|')
 if ea_validate_build "$REPO_DIR" "$bad"; then say_fail 'path traversal refused'; else say_ok 'path traversal refused'; fi
 source="$REPO_DIR/$(printf '%s' "$portable" | cut -d'|' -f7)"
 sha=$(printf '%s' "$portable" | cut -d'|' -f4)
@@ -290,6 +291,32 @@ check $([ "$(ea_file_sha256 "$dir/Mapsim_Assistance_Bot.ex5")" = "$sha" ] && ech
 printf '12:00:00 ; CPU architecture does not allow Unrelated.ex5: AVX2 required\n' > "$FAKE_MQL5/Logs/$TODAY.log"
 ea_load_fault
 check $([ -z "$EA_FAULT_LINE" ] && echo 0 || echo 1) 'another Expert cannot trigger fallback'
+
+printf -- '--- 7c. version identity and pinned catalog lookup\n'
+UPDATE_CACHE_TTL=900
+pinned_url() { printf 'https://raw.githubusercontent.com/%s/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/%s\n' "$REPO" "$1"; }
+curl() {
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = '-o' ]; then shift; cp "$REAL" "$1"; return; fi
+    shift
+  done
+  return 1
+}
+printf '%s v24.0.48\n' "$(date +%s)" > "$EA_CACHE_FILE"
+check $([ "$(ea_latest_version)" = 'v24.0.47' ] && echo 0 || echo 1) 'old tag cache is migrated to actual code version'
+check $([ "$(ea_release_field v24.0.47 3)" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ] && echo 0 || echo 1) 'resolved commit is kept across command substitution'
+check $([ "$(ea_release_field v24.0.47 4)" = "$(ea_file_sha256 "$REAL")" ] && echo 0 || echo 1) 'catalog digest is recorded'
+curl() { return 1; }
+check $([ -z "$(ea_latest_version --force)" ] && echo 0 || echo 1) 'offline lookup never returns a stale latest version'
+AGENT_PY="$WORK/agent.py"
+AGENT_BIN="$WORK/agent-bin"
+printf 'AGENT_VERSION = "2.3.2"\n' > "$AGENT_PY"
+check $([ "$(agent_installed_version)" = 2.3.2 ] && echo 0 || echo 1) 'Python-only version is visible'
+printf '#!/bin/sh\nprintf "Mapsim License Agent 12.3.5\\n"\n' > "$AGENT_BIN"
+chmod +x "$AGENT_BIN"
+check $([ "$(agent_installed_version)" = 12.3.5 ] && echo 0 || echo 1) 'standalone version wins without truncating multi-digit major'
+printf '#!/bin/sh\nexit 1\n' > "$AGENT_BIN"
+check $([ -z "$(agent_installed_version)" ] && echo 0 || echo 1) 'failed binary probe never reports old Python version'
 
 # ---------------------------------------------------------------- 8. the legacy package
 printf -- '--- 8. a tag with no catalogue still installs\n'

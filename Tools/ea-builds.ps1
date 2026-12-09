@@ -9,15 +9,15 @@
   whole reason this tool exists: a single published binary is a single answer to
   every customer machine, and the answer is wrong for some of them.
 
-  So the repository carries one build per target under Expert\Builds\<target>\ and
-  this tool turns that folder into Expert\Builds\index.json, the file both menus
+  So the repository carries one build per target under Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot\<target>\ and
+  this tool turns that folder into Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot\index.json, the file both menus
   and the shop read to decide which build belongs on a machine. Nothing is ever
   guessed from a file name here: the manifest holds the real SHA-256 and the real
   size of every build, so a customer can be told afterwards exactly what he was
   given and a wrong file cannot be passed off as the portable one.
 
   Modes
-    Update  scan Expert\Builds and rewrite index.json.
+    Update  scan Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot and rewrite index.json.
     Sync    Update, then copy the x64-regular build over the packaged Expert at
             Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot\ - that path is
             what the shipped package and every already-installed menu download,
@@ -42,6 +42,7 @@ param(
   # Optional owner drop-in tree: <target>/Mapsim_Assistance_Bot.ex5.
   # All four files are validated before importing; the originals are preserved.
   [string]$ImportFrom = '',
+  [ValidatePattern('^$|^\d+\.\d+\.\d+$')] [string]$ExpertVersion = '',
   [switch]$Quiet,
   # Keep the timestamp the manifest already carries. CI regenerates the catalogue
   # and then asks git whether anything changed; without this switch the answer is
@@ -54,12 +55,12 @@ $ErrorActionPreference = 'Stop'
 
 $ExpertName = 'Mapsim_Assistance_Bot'
 $Schema = 1
-$IndexRel = 'Expert/Builds/index.json'
+$IndexRel = 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/index.json'
 # The same rows in a form a shell script can read without a JSON parser. Both menus
 # - PowerShell and bash - parse exactly this file, so the two cannot disagree about
 # which build a machine gets. index.json is for the shop, for CI and for people.
-$TargetsRel = 'Expert/Builds/targets.env'
-$CanonicalRel = "Expert/Meta_trader_5/Experts/$ExpertName/$ExpertName.ex5"
+$TargetsRel = 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env'
+$CanonicalRel = "Expert/Meta_trader_5/Experts/$ExpertName/x64-regular/$ExpertName.ex5"
 
 # The vocabulary of CPU targets. rank orders them from most portable to most
 # specific, requires is the set of CPU flags a machine must report to be allowed
@@ -99,10 +100,16 @@ if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 # Forward slashes throughout: PowerShell accepts them on Windows, and the same
 # file has to work on the Linux runner that verifies the catalogue in CI.
 $Root = (Resolve-Path $Root).Path
-$BuildsDir = Join-Path $Root 'Expert/Builds'
+$BuildsDir = Join-Path $Root 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot'
 $IndexPath = Join-Path $Root $IndexRel
 $TargetsPath = Join-Path $Root $TargetsRel
 $CanonicalPath = Join-Path $Root $CanonicalRel
+if (-not $ExpertVersion -and (Test-Path $IndexPath)) {
+  $ExpertVersion = [string](Get-Content $IndexPath -Raw -Encoding UTF8 | ConvertFrom-Json).expert_version
+}
+if ($ExpertVersion -notmatch '^\d+\.\d+\.\d+$') {
+  throw 'Supply -ExpertVersion with the actual EA code version; product tags are not EA version evidence.'
+}
 
 if ($ImportFrom) {
   if ($Mode -ne 'Sync') { throw '-ImportFrom requires -Mode Sync.' }
@@ -165,7 +172,7 @@ function Read-TargetFolder([string]$Id) {
   }
   $row['present'] = $true
   $row['name'] = $pick.Name
-  $row['path'] = "Expert/Builds/$Id/$($pick.Name)"
+  $row['path'] = "Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/$Id/$($pick.Name)"
   $row['bytes'] = [int64]$pick.Length
   $row['sha256'] = Get-Sha256 $pick.FullName
   return [pscustomobject]$row
@@ -223,6 +230,8 @@ function New-Index {
   $index = [ordered]@{
     schema = $Schema
     expert = $ExpertName
+    expert_version = $ExpertVersion
+    version_source = 'owner-confirmed MQL source'
     generated_by = 'Tools/ea-builds.ps1'
     generated_utc = $stamp
     # The build a machine gets when nothing else can be decided, and the one the
@@ -318,6 +327,7 @@ function Write-IndexFile($index) {
 function Get-TargetRows($index) {
   $rows = @(
     "schema|$Schema",
+    "expert_version|$($index.expert_version)",
     "default|$($index.default_target)",
     "packaged|$($index.packaged_copy)"
   )
@@ -345,7 +355,7 @@ function Read-IndexFile {
   try { return Get-Content $IndexPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return 'broken' }
 }
 
-# Any .ex5 sitting in Expert\Builds but not inside a target folder: a build that
+# Any .ex5 sitting in Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot but not inside a target folder: a build that
 # no selector can find. Caught here because it is otherwise invisible.
 function Read-StrayBuilds {
   if (-not (Test-Path $BuildsDir)) { return @() }
@@ -378,7 +388,9 @@ switch ($Mode) {
     } else {
       $source = Join-Path $Root $reg.path
       New-Item -ItemType Directory -Force (Split-Path -Parent $CanonicalPath) | Out-Null
-      Copy-Item -Force $source $CanonicalPath
+      if ([IO.Path]::GetFullPath($source) -ne [IO.Path]::GetFullPath($CanonicalPath)) {
+        Copy-Item -Force $source $CanonicalPath
+      }
       Pass "packaged Expert updated from $($reg.id): $((Get-Item $CanonicalPath).Length) B"
     }
     Write-IndexFile $index
@@ -390,6 +402,7 @@ switch ($Mode) {
     elseif ($index -eq 'broken') { Fail "$IndexRel is not valid JSON." }
     else {
       Pass "$IndexRel parses (schema $($index.schema), generated $($index.generated_utc))"
+      if ([string]$index.expert_version -cne $ExpertVersion) { Fail 'EA code version differs from the requested version.' }
       if ([int]$index.schema -ne $Schema) { Fail "schema $($index.schema) is not what this tool writes ($Schema)." }
       $ids = @($index.targets | ForEach-Object { $_.id })
       foreach ($t in $Targets) {

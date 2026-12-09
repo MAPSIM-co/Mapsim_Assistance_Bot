@@ -318,14 +318,18 @@ asked for: it asks GitHub for the newest release, downloads the archive with its
 never done silently - it never installs a version that is not newer than the
 installed one (a failed lookup used to fall back to an older pinned tag and
 quietly downgrade the build), and it restarts what was running, the auto-start
-service or the dashboard the user had started by hand, then reports the version
-the new build reports itself. The equivalent macOS/Linux rule refuses a
+service or the dashboard the user had started by hand. The current Windows version
+lookup can trust a sidecar, so this is not independent binary/runtime proof. The
+installer still extracts into the active app directory without staged/runtime
+rollback; that remains unfinished. The equivalent macOS/Linux rule refuses a
 downgrade instead of asking, because that path can run unattended.
 
-The Expert Advisor item follows the same rule on both platforms: it installs
-the newest OS-matched build in the package instead of the first `.ex5` it finds,
-lists the other builds it found, warns when the chosen Windows build is 32-bit,
-and asks before replacing an Expert that is already in `MQL5\Experts`.
+In Windows menu 1.7.3, a forced release check that fails returns unknown and clears
+any cached “current” claim. An ordinary cached display is not a fresh confirmation.
+
+The Expert Advisor item selects a verified CPU-compatible target from the catalogue,
+not the first `.ex5` in the archive. Both menus use the canonical installed filename;
+the repository's four target directories must not be copied wholesale into MT5.
 
 **The control center updates itself on every platform.** Both files carry their
 own version (`$MapsimMenuVersion` in `mapsim-menu.ps1`, `MENU_VERSION` in
@@ -358,15 +362,18 @@ dashboard searches by itself.
 Menu 9 detects the MetaTrader 5 data folder(s) automatically
 (`~/.../net.metaquotes.wine.metatrader5/drive_c/**/MQL5` on macOS,
 `~/.wine/drive_c/**/MQL5` on Linux, `%APPDATA%\MetaQuotes\Terminal\<id>\MQL5` on
-Windows), downloads the newest `v*` release of this repository, and copies:
+Windows), resolves the current catalogue on `main` to an immutable commit, downloads
+that archive, and copies:
 
 - the CPU-compatible Expert `.ex5` → `MQL5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5`
 - `Mapsim_Assistance_Bot_lnclude.zip` (extracted) → `MQL5/Include/`
 - `sqlite3.dll` → `MQL5/Libraries/`
 - alert sounds → `MQL5/Files/Mapsim_Assistance_Bot/Sounds/`
 
-**Which Expert build (menu 1.7.2).** Four compiled CPU targets are listed in
-`Expert/Builds/targets.env`: `x64-regular`, `avx`, `avx2`, and `avx512`.
+**Which Expert build (menu 1.7.3).** Four compiled CPU targets are listed in
+`Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env`:
+`x64-regular`, `avx`, `avx2`, and `avx512`. The catalogue records actual EA **24.0.47**;
+product delivery tag **v24.0.50** does not change that version.
 The default and `best` choose the highest target with verified requirements.
 Windows checks OS-enabled AVX flags and FMA independently; Linux intersects
 logical-CPU flags and macOS checks individual `sysctl` capabilities. Unknown
@@ -388,8 +395,9 @@ interactive selection to create `ea-terminals.txt`. After the copy the menu
 reminds you to restart MT5, allow DLL imports and enter your license.
 Menu 10 compares the installed version (recorded in
 `~/.config/mapsim-dashboard/ea-state.env` / `%APPDATA%\MapsimDashboard\ea-state.env`)
-with the newest `v*` tag and offers to update. Uninstalling the dashboard never
-touches the Expert files inside MetaTrader 5.
+with the catalogue's actual code version and digest and offers to update. A changed
+catalogue can deliver corrected bytes without inventing a higher EA code version.
+Uninstalling the dashboard never touches the Expert files inside MetaTrader 5.
 
 The installer flags still work when the installer file is run directly
 (download it first), and map to the same actions:
@@ -416,7 +424,7 @@ Agent binary when present and otherwise downloads the Python script; that fallba
 requires Python 3. POSIX standalone delivery and native lifecycle acceptance remain
 open and are not covered by the Windows updater fixes below.
 
-### Windows Agent updates and status (menu 1.7.2)
+### Windows Agent updates and status (menu 1.7.3)
 
 All update entry points include an already-installed Agent. Retries recheck the
 release; versions come from the executable rather than an `agent.version` sidecar.
@@ -432,6 +440,10 @@ of a successful server renewal. Close and reopen the menu after a self-update.
 
 These paths have isolated Windows regression tests; the owner's live task upgrade,
 server-dependent renewal and native macOS/Linux acceptance are separate checks.
+Agent **2.3.5** stays on its existing channel; this menu/product change set does not
+publish new Agent or dashboard binaries. The companion website **1.16.1** adds verified
+Windows file delivery and admin publication status once deployed. Neither a GitHub
+push nor browser hash read-back proves the installed products are running.
 
 ---
 

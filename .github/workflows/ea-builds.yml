@@ -1,7 +1,7 @@
 name: ea-builds
 
 # Which Expert binary lands on a customer's machine is decided on his machine, from
-# Expert/Builds/index.json. That makes the manifest part of the product: if it
+# Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/index.json. That makes the manifest part of the product: if it
 # disagrees with the files in the repository, the menu installs the wrong build or
 # refuses a right one, and the customer sees a MetaTrader that will not load the
 # Expert. This job refuses that before a tag is ever published.
@@ -63,41 +63,40 @@ jobs:
 
       - name: the manifest is the one this folder produces
         run: |
-          head_index=$(git show HEAD:Expert/Builds/index.json | md5sum | cut -d' ' -f1)
-          head_targets=$(git show HEAD:Expert/Builds/targets.env | md5sum | cut -d' ' -f1)
+          head_index=$(git show HEAD:Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/index.json | md5sum | cut -d' ' -f1)
+          head_targets=$(git show HEAD:Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env | md5sum | cut -d' ' -f1)
           pwsh -NoProfile -File Tools/ea-builds.ps1 -Mode Update -NoStamp -Quiet
-          wt_index=$(md5sum < Expert/Builds/index.json | cut -d' ' -f1)
-          wt_targets=$(md5sum < Expert/Builds/targets.env | cut -d' ' -f1)
+          wt_index=$(md5sum < Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/index.json | cut -d' ' -f1)
+          wt_targets=$(md5sum < Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env | cut -d' ' -f1)
           pwsh_version=$(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')
           # The log of a public repository is behind a sign-in, and a check nobody
           # can read is a check nobody can fix. The digests say which file moved and
           # whether the checkout itself moved it; the diff says how.
           echo "::warning::catalogue digests - index committed=$head_index regenerated=$wt_index; targets committed=$head_targets regenerated=$wt_targets; pwsh=$pwsh_version"
-          if ! git diff --exit-code -- Expert/Builds/index.json Expert/Builds/targets.env; then
+          if ! git diff --exit-code -- Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/index.json Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env; then
             echo "::error::the catalogue files are stale - run Tools/ea-builds.ps1 -Mode Update (or Sync) and commit the result."
-            git --no-pager diff -- Expert/Builds/index.json Expert/Builds/targets.env
-            diff_lines=$(git --no-pager diff -U0 -- Expert/Builds/index.json Expert/Builds/targets.env | head -n 40 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            git --no-pager diff -- Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/index.json Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env
+            diff_lines=$(git --no-pager diff -U0 -- Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/index.json Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env | head -n 40 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error::$diff_lines"
             exit 1
           fi
 
       - name: the portable build is the packaged Expert
         run: |
-          test -f Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5 || {
-            echo "::error::Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5 is missing; the portable build is mandatory."
+          test -f Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/x64-regular/Mapsim_Assistance_Bot.ex5 || {
+            echo "::error::Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/x64-regular/Mapsim_Assistance_Bot.ex5 is missing; the portable build is mandatory."
             exit 1
           }
-          cmp Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5 \
-              Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5 || {
-            echo "::error::the packaged Expert is not the x64-regular build - run Tools/ea-builds.ps1 -Mode Sync."
+          test ! -f Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5 || {
+            echo "::error::a flat duplicate Expert would bypass build selection."
             exit 1
           }
 
       - name: no build is unreachable
         run: |
-          left=$(find Expert/Builds -name '*.ex5' | grep -vE '^Expert/Builds/(x64-regular|avx|avx2|avx512)/' | wc -l)
+          left=$(find Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot -name '*.ex5' | awk '!/^Expert\/Meta_trader_5\/Experts\/Mapsim_Assistance_Bot\/(x64-regular|avx|avx2|avx512)\/Mapsim_Assistance_Bot\.ex5$/ { n++ } END { print n+0 }')
           if [ "$left" != "0" ]; then
             echo "::error::an .ex5 sits outside a target folder, so no menu can select it:"
-            find Expert/Builds -name '*.ex5' | grep -vE '^Expert/Builds/(x64-regular|avx|avx2|avx512)/'
+            find Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot -name '*.ex5' | awk '!/^Expert\/Meta_trader_5\/Experts\/Mapsim_Assistance_Bot\/(x64-regular|avx|avx2|avx512)\/Mapsim_Assistance_Bot\.ex5$/'
             exit 1
           fi

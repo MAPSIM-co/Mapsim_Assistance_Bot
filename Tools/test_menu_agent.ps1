@@ -7,7 +7,10 @@ $ast = [Management.Automation.Language.Parser]::ParseFile($Menu, [ref]$null, [re
 if ($errors.Count) { throw 'Menu parse failed.' }
 $functions = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)
 $names = @('Get-AgentBinaryVersion', 'Install-AgentBinary', 'Install-Agent', 'Get-AgentLauncher',
-  'Get-AgentAction', 'Get-AgentTaskPaths', 'Sync-AgentTask', 'Test-NewerDashboardVersion', 'Update-AgentComponent', 'Test-AgentPresent')
+  'Get-AgentAction', 'Get-AgentTaskPaths', 'Sync-AgentTask', 'Test-NewerDashboardVersion', 'Update-AgentComponent', 'Test-AgentPresent',
+    'Get-AgentInstalledVersion', 'Get-AgentVersionLabel', 'Get-AgentVersionRow', 'Get-AgentFileVersion',
+    'Get-VersionRow', 'Write-MenuVersionLine', 'Get-MenuPlatformLabel',
+    'Get-LatestDashboardTag', 'Update-Refresh')
 foreach ($name in $names) {
   $fn = @($functions | Where-Object Name -eq $name)
   if ($fn.Count -ne 1) { throw "Missing function: $name" }
@@ -23,6 +26,11 @@ $AgentExe = Join-Path $AgentDir 'dist/mapsim-license-agent.exe'
 $AgentPy = Join-Path $AgentDir 'mapsim_license_agent.py'
 $AgentTaskName = 'Test-Only-MapsimAgent'
 $Repo = 'test-only/no-network'
+$ConfigDir = Join-Path $Work 'config'
+$UpdateCacheFile = Join-Path $ConfigDir 'update.json'
+$UpdateCacheTtl = 900
+$script:DashboardOffline = $true
+$script:DashboardReleaseCalls = 0
 New-Item -ItemType Directory -Force (Split-Path $AgentExe), (Join-Path $Work 'fixture') | Out-Null
 $FixtureExe = Join-Path $Work 'fixture/mapsim-license-agent.exe'
 Set-Content -LiteralPath $FixtureExe -Encoding ASCII 'Mapsim License Agent 2.3.5'
@@ -85,7 +93,31 @@ function Set-ScheduledTask {
   if (-not $script:FailTaskReadBack) { $script:Paths = $Action }
 }
 function New-AgentTask { throw 'An update must not create a removed schedule.' }
+function Get-InstalledVersion { return '2.4.0' }
+function Get-ReleaseTagList {
+  $script:DashboardReleaseCalls++
+  if ($script:DashboardOffline) { throw 'Offline test; no network request was made.' }
+  return @('dashboard-v2.5.0')
+}
 try {
+  New-Item -ItemType Directory -Force $ConfigDir | Out-Null
+  @{ checked = [DateTimeOffset]::Now.ToUnixTimeSeconds(); tag = 'dashboard-v2.4.0' } |
+    ConvertTo-Json | Set-Content $UpdateCacheFile -Encoding ASCII
+  Assert ((Get-LatestDashboardTag) -eq 'dashboard-v2.4.0') 'ordinary dashboard metadata may reuse its fresh cache'
+  Assert ($script:DashboardReleaseCalls -eq 0) 'fresh cache does not make a network lookup'
+  Assert ((Get-LatestDashboardTag -Force) -eq '') 'forced dashboard lookup never returns stale latest after failure'
+  Update-Refresh
+  Assert ($script:UpdateLatest -eq '' -and -not $script:UpdateAvailable) 'failed confirmation clears a cached dashboard up-to-date claim'
+  Update-Refresh -Force
+  Assert ($script:UpdateLatest -eq '' -and -not $script:UpdateAvailable) 'forced dashboard status stays unknown offline'
+  $script:DashboardOffline = $false
+  Update-Refresh -Force
+  Assert ($script:UpdateLatest -eq '2.5.0' -and $script:UpdateAvailable) 'a recovered dashboard lookup advertises the verified newer release'
+  Assert ((Get-Content $UpdateCacheFile -Raw | ConvertFrom-Json).tag -eq 'dashboard-v2.5.0') 'successful dashboard lookup replaces cached metadata'
+
+  Assert ((Get-AgentVersionLabel) -eq 'not installed') 'absent Agent stays visible as not installed'
+  Set-Content $AgentPy 'AGENT_VERSION = "2.3.2"'
+  Assert ((Get-AgentInstalledVersion) -eq '2.3.2') 'legacy Python-only installation reports its source version'
   $script:Offline = $true
   Assert (-not (Install-AgentBinary)) 'offline release lookup fails honestly'
   Assert ($script:ReleaseCalls -eq 1) 'first release lookup occurred'
@@ -101,6 +133,20 @@ try {
   Set-Content (Join-Path (Split-Path $AgentExe) 'agent.version') '99.99.99'
   $script:AgentVersionProbe = $null
   Assert ((Get-AgentBinaryVersion) -eq '2.3.5') 'stale version sidecar is not trusted'
+  Assert ((Get-AgentInstalledVersion) -eq '2.3.5') 'standalone identity wins over old Python source'
+  $MapsimMenuVersion = '1.7.3'
+  $header = (Write-MenuVersionLine 6>&1 | Out-String)
+  Assert ($header -match 'licence agent 2.3.5') 'real header includes standalone Agent version'
+  $script:FailInstalledVersion = $true; $script:AgentVersionProbe = $null
+  Assert ((Get-AgentVersionLabel) -eq 'unknown') 'unreadable EXE never falls back to stale Python version'
+  Assert ((Get-AgentVersionRow).kind -eq 'unknown') 'failed probe is not displayed as current'
+  $script:FailInstalledVersion = $false
+  $script:Offline = $true
+  Assert ((Get-AgentVersionRow).kind -eq 'unknown') 'offline release status is not green'
+  $script:Offline = $false
+  $gui = @($functions | Where-Object Name -eq 'Show-Title')[0].Extent.Text
+  Assert ($gui -match 'Write-MenuVersionLine') 'GUI title uses the same Agent-aware header'
+  $null = Get-AgentBinaryVersion
   $before = $script:VersionCalls
   $null = Get-AgentBinaryVersion
   Assert ($script:VersionCalls -eq $before) 'unchanged binary reuses hash-bound version probe'

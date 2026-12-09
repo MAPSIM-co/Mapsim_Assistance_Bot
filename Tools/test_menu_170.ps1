@@ -1,4 +1,4 @@
-# Offline harness for menu 1.7.2: the Expert build catalogue and the
+# Offline harness for menu 1.7.3: the Expert build catalogue and the
 # licence handoff.
 #
 # Nothing here touches an installed product. The functions are lifted out of the
@@ -61,7 +61,7 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.7\.2'") "menu version is 1.7.2 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.7\.3'") "menu version is 1.7.3 ($($versionLine.Trim()))"
 
 # The licence handoff. An argument list is not a private channel: every process on
 # the machine can read a command line, and Windows copies it into the log of
@@ -90,13 +90,14 @@ Assert ($script:FaText.Count -gt 10) "the Persian dictionary loaded ($($script:F
 Assert ($script:FaRules.Count -gt 10) "the Persian rules loaded ($($script:FaRules.Count))"
 
 Write-Host '--- 2. the catalogue the repository writes'
-$cat = Read-EaBuildCatalogue (Join-Path $RepoDir 'Expert\Builds')
+$cat = Read-EaBuildCatalogue (Join-Path $RepoDir 'Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot')
 Assert ($null -ne $cat) 'targets.env parses'
+Assert ($cat.version -eq '24.0.47') 'actual EA version is independent of product tags'
 Assert ($cat.default -eq 'x64-regular') "default target: $($cat.default)"
 Assert ($cat.rows.Count -eq 4) "four CPU targets listed ($($cat.rows.Count))"
 $reg = @($cat.rows | Where-Object { $_.id -eq 'x64-regular' })[0]
 Assert ($reg.present) 'x64-regular is published'
-$disk = Join-Path $RepoDir 'Expert\Builds\x64-regular\Mapsim_Assistance_Bot.ex5'
+$disk = Join-Path $RepoDir 'Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot\x64-regular\Mapsim_Assistance_Bot.ex5'
 Assert ($reg.bytes -eq (Get-Item $disk).Length) "its size matches the actual build ($($reg.bytes))"
 foreach ($entry in $cat.rows) {
   Assert $entry.present "$($entry.id) is published"
@@ -117,10 +118,10 @@ $full = Read-EaBuildText @(
   'schema|1',
   'default|x64-regular',
   'packaged|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5',
-  'x64-regular|1|10||aaaa|700000|Mapsim_Assistance_Bot.ex5|Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5',
-  'avx|1|20|avx|bbbb|700100|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx/Mapsim_Assistance_Bot.ex5',
-  'avx2|1|30|avx2+fma|cccc|700200|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx2/Mapsim_Assistance_Bot.ex5',
-  'avx512|1|40|avx512f+fma|dddd|700300|Mapsim_Assistance_Bot.ex5|Expert/Builds/avx512/Mapsim_Assistance_Bot.ex5'
+  'x64-regular|1|10||aaaa|700000|Mapsim_Assistance_Bot.ex5|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/x64-regular/Mapsim_Assistance_Bot.ex5',
+  'avx|1|20|avx|bbbb|700100|Mapsim_Assistance_Bot.ex5|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/avx/Mapsim_Assistance_Bot.ex5',
+  'avx2|1|30|avx2+fma|cccc|700200|Mapsim_Assistance_Bot.ex5|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/avx2/Mapsim_Assistance_Bot.ex5',
+  'avx512|1|40|avx512f+fma|dddd|700300|Mapsim_Assistance_Bot.ex5|Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/avx512/Mapsim_Assistance_Bot.ex5'
 )
 Assert (@($full.rows | Where-Object { $_.present }).Count -eq 4) 'all four builds are seen as published'
 
@@ -256,36 +257,99 @@ $script:MapsimLang = 'en'
   $selected = Join-Path $Work 'selected terminal/MQL5'
   $unselected = Join-Path $Work 'new terminal/MQL5'
   New-Item -ItemType Directory -Force $selected, $unselected | Out-Null
+  $script:EaReleaseVersion = 'v24.0.47'
+  $script:EaReleaseRef = 'a' * 40
+  $script:EaCatalogueSha = Get-EaFileSha256 (Join-Path $RepoDir 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env')
   $script:DownloadCalls = 0
   $script:MalformedCatalogue = $false
   function Find-Mql5Folders { return @($selected, $unselected) }
   function Get-EaTagDrift { param($Version); return '' }
-  function Invoke-WebRequest { param($Uri, $OutFile, $TimeoutSec, [switch]$UseBasicParsing); $script:DownloadCalls++ }
+  function Invoke-WebRequest {
+      param($Uri, $OutFile, $TimeoutSec, [switch]$UseBasicParsing)
+      Assert ($Uri -eq "https://github.com/$Repo/archive/$($script:EaReleaseRef).zip") 'EA archive is pinned to the resolved commit'
+      $script:DownloadCalls++
+    }
   function Expand-Archive {
     param($Path, $DestinationPath, [switch]$Force)
-    $builds = Join-Path $DestinationPath 'fixture/Expert/Builds'
+    $builds = Join-Path $DestinationPath 'fixture/Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot'
     New-Item -ItemType Directory -Force (Join-Path $builds 'x64-regular'), (Join-Path $DestinationPath 'fixture/Expert/Meta_trader_5/Include') | Out-Null
     Copy-Item -LiteralPath $disk -Destination (Join-Path $builds 'x64-regular/Mapsim_Assistance_Bot.ex5')
     if ($script:MalformedCatalogue) { Set-Content (Join-Path $builds 'targets.env') 'invalid catalogue' }
-    else { Copy-Item -LiteralPath (Join-Path $RepoDir 'Expert/Builds/targets.env') -Destination $builds }
+    else { Copy-Item -LiteralPath (Join-Path $RepoDir 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env') -Destination $builds }
   }
   Set-Content -Encoding UTF8 $EaState "EA_VERSION=v24.0.48`nEA_MQL5=$selected"
-  Install-Ea 'v24.0.49' -Auto -Build portable
+  Install-Ea 'v24.0.47' -Auto -Build portable
   $destination = Join-Path $selected 'Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5'
   Assert ((Get-EaFileSha256 $destination) -eq $reg.sha256) 'unattended install updates the saved terminal'
+  Assert ((Get-EaInstalledVersion) -eq 'v24.0.47') 'incorrect recorded product version is corrected to actual EA version'
+  Assert ((Get-Content $EaState) -contains "EA_CATALOG_SHA=$($script:EaCatalogueSha)") 'installed catalog digest is recorded'
   Assert (-not (Test-Path (Join-Path $unselected 'Experts'))) 'newly discovered unselected terminal stays untouched'
   Assert (@(Get-EaSelectedFolders).Count -eq 1 -and (Get-EaSelectedFolders) -eq $selected) 'selected terminal is read back from installed state'
   $stateHash = (Get-FileHash -LiteralPath $EaState).Hash
   $script:MalformedCatalogue = $true
   $refused = $false
-  try { Install-Ea 'v24.0.49' -Auto -Build portable } catch { $refused = $true }
+  try { Install-Ea 'v24.0.47' -Auto -Build portable } catch { $refused = $true }
   Assert $refused 'present but malformed catalogue never uses legacy fallback'
   Assert ((Get-EaFileSha256 $destination) -eq $reg.sha256 -and (Get-FileHash -LiteralPath $EaState).Hash -eq $stateHash) 'malformed catalogue preserves installed EA and state'
   Set-Content -Encoding UTF8 $EaState 'EA_VERSION=v24.0.49'
   $before = $script:DownloadCalls
   function Write-MapsimError { param($Text, $Kind) }
-  Install-Ea 'v24.0.49' -Auto -Build portable
+  Install-Ea 'v24.0.47' -Auto -Build portable
   Assert ($script:DownloadCalls -eq $before) 'missing saved selection stops before downloading'
+}
+
+Write-Host '--- 6d. whole-package preflight and rollback'
+& {
+  $tx = Join-Path $Work 'transaction'
+  New-Item -ItemType Directory -Force $tx | Out-Null
+  $ea = Join-Path $tx 'old.ex5'; $dll = Join-Path $tx 'sqlite3.dll'
+  $newEa = Join-Path $tx 'new.ex5'; $newDll = Join-Path $tx 'new.dll'
+  Set-Content $ea 'old EA'; Set-Content $dll 'old DLL'
+  Set-Content $newEa 'new EA'; Set-Content $newDll 'new DLL'
+  $eaBefore = Get-EaFileSha256 $ea; $dllBefore = Get-EaFileSha256 $dll
+  $lock = [IO.File]::Open($dll, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+  try {
+    $refused = $false
+    try { Invoke-EaFileTransaction @((New-EaFileOperation $newEa $ea), (New-EaFileOperation $newDll $dll)) } catch { $refused = $true }
+    Assert ($refused -and (Get-EaFileSha256 $ea) -eq $eaBefore) 'changed locked DLL prevents ANY EA replacement'
+    Invoke-EaFileTransaction @((New-EaFileOperation $newEa $ea), (New-EaFileOperation $dll $dll))
+    Assert ((Get-EaFileSha256 $ea) -eq (Get-EaFileSha256 $newEa)) 'identical locked DLL is skipped safely'
+  } finally { $lock.Dispose() }
+  Set-Content $ea 'old EA'
+  $nativeApply = (Get-Command Set-EaTransactionFile).ScriptBlock
+  $script:ApplyCount = 0
+  function Set-EaTransactionFile($Operation) {
+    $script:ApplyCount++
+    if ($script:ApplyCount -eq 2) { throw 'Simulated late sharing violation.' }
+    & $nativeApply $Operation
+  }
+  $refused = $false
+  try { Invoke-EaFileTransaction @((New-EaFileOperation $newEa $ea), (New-EaFileOperation $newDll $dll)) } catch { $refused = $true }
+  Assert ($refused -and (Get-EaFileSha256 $ea) -eq $eaBefore -and (Get-EaFileSha256 $dll) -eq $dllBefore) 'late failure rolls back already replaced files'
+  Assert (@(Get-ChildItem $tx -Filter '*.new').Count -eq 0) 'transaction staging files are cleaned'
+}
+
+Write-Host '--- 6e. immutable version lookup and same-version build updates'
+& {
+  function Get-PinnedUrl($Path) { return "https://raw.githubusercontent.com/$Repo/$('b' * 40)/$Path" }
+  function Invoke-WebRequest {
+    param($Uri, $TimeoutSec, [switch]$UseBasicParsing)
+    return @{Content=[IO.File]::ReadAllText((Join-Path $RepoDir 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env'))}
+  }
+  Assert ((Get-EaLatestVersion -Force) -eq 'v24.0.47') 'latest version comes from source catalog, never maximum tag'
+  Assert ($script:EaReleaseRef -eq ('b' * 40)) 'catalog lookup captures the immutable commit'
+  $script:AutoInstalls = 0
+  function Install-Ea { param($Version, [switch]$Auto); $script:AutoInstalls++ }
+  function Write-UpdateLog($Message) { }
+  Set-Content $EaState "EA_VERSION=v24.0.47`nEA_CATALOG_SHA=outdated"
+  Invoke-EaAutoUpdate
+  Assert ($script:AutoInstalls -eq 1) 'same code version with changed catalog still installs'
+  Set-Content $EaState "EA_VERSION=v24.0.47`nEA_CATALOG_SHA=$($script:EaCatalogueSha)"
+  Invoke-EaAutoUpdate
+  Assert ($script:AutoInstalls -eq 1) 'matching version and catalog do not reinstall'
+  function Invoke-WebRequest { throw 'Offline' }
+  Assert (-not (Get-EaLatestVersion -Force)) 'offline forced lookup does not claim stale tag is latest'
+  Assert (-not $script:EaReleaseRef) 'failed lookup clears revision identity'
 }
 
 Write-Host '--- 7. the Persian screen says all of it in Persian'
@@ -329,7 +393,7 @@ $lines = @(
   'cannot choose an Expert build - the catalogue lists no published build.',
   'the avx2 build is not the file that was published - digest aaa, recorded bbb.',
   'the avx2 build is 773130 bytes, the catalogue recorded 775870.',
-  'the catalogue names Expert/Builds/avx/Mapsim_Assistance_Bot.ex5, which the v24.0.48 package does not contain.',
+  'the catalogue names Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/avx/Mapsim_Assistance_Bot.ex5, which the v24.0.48 package does not contain.',
   'published Expert builds:',
   'the default build runs on every 64-bit CPU',
   'CPU instruction-set detection unavailable; using the portable build',

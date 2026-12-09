@@ -15,7 +15,7 @@ one that belongs on the machine they are running on.
 ## Layout
 
 ```
-Expert/Builds/
+Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/
     index.json                                  <- generated, do not edit by hand
     targets.env                                 <- generated, what both menus read
     x64-regular/Mapsim_Assistance_Bot.ex5         <- portable fallback
@@ -25,8 +25,9 @@ Expert/Builds/
 ```
 
 One folder per target, one file per folder, always named
-`Mapsim_Assistance_Bot.ex5`. The version is not part of the path: a tag is the
-version, and the tag archive carries this folder as it stood at that tag.
+`Mapsim_Assistance_Bot.ex5`. A product tag identifies the delivery snapshot, not
+its EA code version. The current catalogue records actual EA **24.0.47**, confirmed
+from the owner's MQL source. Hashes and byte counts do not decode compiler metadata.
 
 | Folder id | Compiler target supplied by the owner | Required detected capabilities |
 |---|---|---|
@@ -50,14 +51,14 @@ it verifies file integrity, not the compiler settings embedded in an `.ex5`.
 4. From the repository root:
 
    ```powershell
-   pwsh -File Tools\ea-builds.ps1 -Mode Sync
+   pwsh -File Tools\ea-builds.ps1 -Mode Sync -ExpertVersion 24.0.47
    ```
 
-   `Sync` rewrites `index.json` with the real size and SHA-256 of every build, and
-   copies the `x64-regular` file over
-   `Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5` -
-   the path the shipped package and every already-installed menu download, which
-   must always be the build that runs everywhere.
+   `Sync` regenerates `index.json` and `targets.env` from the target files. Supply
+   the actual EA version when importing a newly compiled version; otherwise the
+   existing catalogue version is retained. The portable source is the file inside
+   `x64-regular/`, not a flat duplicate. Menu 1.7.3 understands this layout; update
+   and reopen older menus before installing it.
 5. `pwsh -File Tools\ea-builds.ps1 -Mode Verify` says what is wrong, and CI runs
    it on every push that touches `Expert/`.
 
@@ -70,15 +71,15 @@ powershell -NoProfile -File Tools\ea-builds.ps1 -Mode Verify
 
 All four source folders must each contain exactly one nonempty canonical `.ex5`.
 The import validates all source folders before copying and preserves the originals.
-`Verify` checks canonical paths, required flags, ranks, hashes, sizes and the packaged
-portable copy. It cannot establish the source revision or benchmark performance.
+`Verify` checks canonical paths, required flags, ranks, hashes, sizes and the
+portable target. It cannot establish the source revision or benchmark performance.
 
 ## What the menus do with it
 
 `mapsim-menu.ps1` and `mapsim-menu.sh` (menu item *Expert Advisor*) read
-`Expert/Builds/targets.env` from the tag they are about to install, then:
+`Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env` from the resolved commit:
 
-- Menu 1.7.2 defaults to the highest published target whose requirements are verified.
+- Menu 1.7.3 defaults to the highest published target whose requirements are verified.
   Windows reads OS-enabled AVX/AVX2/AVX512F with documented
   `IsProcessorFeaturePresent` values 39/40/41 (Windows 10 2004+), and checks CPUID FMA
   separately. Linux intersects logical-CPU flags; macOS reads each capability with
@@ -125,7 +126,10 @@ the file yesterday - without touching a terminal.
 ## Release boundaries
 
 Maintain all four owner-supplied targets in separate folders. Keep X64 Regular as
-the browser/legacy package and fallback. Do not claim a speed improvement without
-benchmarks or infer compiler/source identity from a checksum. A new product tag is
-required to deliver changed EA bytes; updating `main` alone does not update the tag
-archive customers download. Agent and dashboard tags are separate release channels.
+the browser choice and fallback. Never install all four alternatives into MT5:
+select one and use the canonical installed filename above. Do not claim a speed
+improvement or compiler/source identity from a checksum. Menu 1.7.3 resolves `main`
+to a commit and downloads that archive, using the catalogue's actual EA version and
+digest to detect changes. Explicit legacy tag installs remain supported separately.
+Product tags record delivery snapshots; website plans bind to their configured
+immutable repository snapshot. Agent and dashboard tags remain separate channels.

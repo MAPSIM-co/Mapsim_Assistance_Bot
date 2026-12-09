@@ -31,7 +31,7 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # 1.7.1: the licence reaches the Agent on standard input instead of in its
 # argument list, which is what the Windows menu has done all along. Nothing else
 # in the file moves, because nothing else in the file was wrong.
-MENU_VERSION=1.7.2
+MENU_VERSION=1.7.3
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -263,7 +263,10 @@ menu_platform_label() {
 }
 
 show_version_line() {
-  _sv_agent=$(agent_file_version "$AGENT_PY" 2>/dev/null || true)
+  _sv_agent=$(agent_installed_version 2>/dev/null || true)
+  if [ -z "$_sv_agent" ]; then
+    if [ -f "$AGENT_BIN" ] || [ -f "$AGENT_PY" ]; then _sv_agent=unknown; else _sv_agent='not installed'; fi
+  fi
   printf '  %sMAPSIM control center%s  %smenu %s%s  %s·%s  %s%s %s%s' \
     "$BRAND_A" "$NC" "$WHITE" "$MENU_VERSION" "$NC" \
     "$BRAND_DIM" "$NC" "$CYAN" "$(menu_platform_label)" "$ARCH" "$NC"
@@ -1023,6 +1026,15 @@ agent_present() {
 # carries no readable version.
 agent_file_version() {
   sed -n 's/^[[:space:]]*AGENT_VERSION[[:space:]]*=[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$1" 2>/dev/null | head -n 1 || true
+}
+
+agent_installed_version() {
+  if [ -f "$AGENT_BIN" ]; then
+    agent_output=$("$AGENT_BIN" --version 2>/dev/null) || return 0
+    printf '%s\n' "$agent_output" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1
+  else
+    agent_file_version "$AGENT_PY"
+  fi
 }
 
 # A frozen binary in dist/ always wins and is never touched. Otherwise the
@@ -3007,30 +3019,34 @@ ea_latest_version() {
     tag=$(cut -d' ' -f2 "$EA_CACHE_FILE" 2>/dev/null || true)
     case "${ts:-}" in ''|*[!0-9]*) ts=0 ;; esac
     age=$((now - ts))
-    if [ -n "${tag:-}" ] && [ "$ts" -gt 0 ] && [ "$age" -ge 0 ] && [ "$age" -lt "$UPDATE_CACHE_TTL" ]; then
+    if [ -n "${tag:-}" ] && [ -n "$(ea_release_field "$tag" 3)" ] && [ "$ts" -gt 0 ] && [ "$age" -ge 0 ] && [ "$age" -lt "$UPDATE_CACHE_TTL" ]; then
       printf '%s\n' "$tag"
       return 0
     fi
   fi
-  tags=$(curl -fsSL --max-time "$UPDATE_HTTP_TIMEOUT" "https://api.github.com/repos/$REPO/tags?per_page=100" 2>/dev/null \
-    | grep -o '"name": *"v[0-9][^"]*"' | sed 's/.*"name": *"\([^"]*\)"/\1/') || true
-  # v213.x is the old publishing series (the V_213 builds). It is numerically
-  # larger than the current v24.x line, so it would hide every newer Expert.
-  tags=$(printf '%s\n' "$tags" | grep -E '^v[0-9]+(\.[0-9]+){1,3}$' \
-    | awk -F. 'substr($1, 2) + 0 < 100') || true
-  if [ -z "$tags" ]; then
-    # The network failed: a stale tag is still a better answer than none.
-    if [ -f "$EA_CACHE_FILE" ]; then
-      cut -d' ' -f2 "$EA_CACHE_FILE" 2>/dev/null || true
-    else
-      echo ""
-    fi
-    return
+  catalogue_url=$(pinned_url 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env')
+  revision=$(printf '%s\n' "$catalogue_url" | sed -n 's|.*/\([0-9a-f]\{40\}\)/Expert/.*|\1|p')
+  [ -n "$revision" ] || return 0
+  mkdir -p "$CONFIG_DIR" || return 0
+  catalogue_file=$(mktemp "$CONFIG_DIR/ea-catalogue.XXXXXX") || return 0
+  if ! curl -fsSL --max-time "$UPDATE_HTTP_TIMEOUT" -o "$catalogue_file" "$catalogue_url"; then
+    rm -f "$catalogue_file"
+    return 0
   fi
-  ea_cached_latest=$(printf '%s\n' "$tags" | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | sed 's/^/v/')
-  mkdir -p "$CONFIG_DIR" 2>/dev/null || true
-  printf '%s %s\n' "$now" "$ea_cached_latest" > "$EA_CACHE_FILE" 2>/dev/null || true
-  printf '%s\n' "$ea_cached_latest"
+  code_version=$(awk -F'|' '$1=="expert_version" {gsub(/\r/, "", $2); print $2}' "$catalogue_file")
+  if [ "$(tr -d '\r' < "$catalogue_file" | grep -c '^schema|1$')" != 1 ] || [ "$(printf '%s\n' "$code_version" | wc -l | tr -d ' ')" != 1 ] || ! printf '%s\n' "$code_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+    rm -f "$catalogue_file"
+    return 0
+  fi
+  catalogue_sha=$(ea_file_sha256 "$catalogue_file")
+  printf '%s %s %s %s\n' "$now" "v$code_version" "$revision" "$catalogue_sha" > "$catalogue_file"
+  mv -f "$catalogue_file" "$EA_CACHE_FILE" || return 0
+  printf 'v%s\n' "$code_version"
+}
+
+ea_release_field() {
+  [ -f "$EA_CACHE_FILE" ] || return 0
+  awk -v version="$1" -v field="$2" 'NF==4 && $2==version && $2 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ && length($3)==40 && $3 !~ /[^a-f0-9]/ && length($4)==64 && $4 !~ /[^a-f0-9]/ {print $field}' "$EA_CACHE_FILE"
 }
 
 ea_installed_version() {
@@ -3243,7 +3259,10 @@ ea_validate_build() {
     case "$bytes" in ''|*[!0-9]*) return 1 ;; esac
     [ ${#sha} -eq 64 ] && [ "$bytes" -gt 0 ] || return 1
     [ "$name" = 'Mapsim_Assistance_Bot.ex5' ] || return 1
-    [ "$path" = "Expert/Builds/$id/$name" ] || return 1
+    case "$path" in
+      "Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/$id/$name"|"Expert/Builds/$id/$name") : ;;
+      *) return 1 ;;
+    esac
     [ -f "$root/$path" ] && [ "$(ea_file_sha256 "$root/$path")" = "$sha" ] &&
       [ "$(wc -c < "$root/$path" | tr -d ' ')" = "$bytes" ]
   )
@@ -3486,7 +3505,10 @@ ea_install() {
   echo "latest Expert version: $version"
   # Checked before anything is downloaded, because the answer changes what the
   # customer should expect to land on this machine.
-  drift=$(ea_tag_drift "$version")
+  source_ref=$(ea_release_field "$version" 3)
+  catalogue_digest=$(ea_release_field "$version" 4)
+  drift=""
+  [ -n "$source_ref" ] || drift=$(ea_tag_drift "$version")
   if [ -n "$drift" ]; then
     msg_warn "$drift."
     echo "hint: the Expert is downloaded from the tag, not from the newest commit - ask the seller to publish a new tag." >&2
@@ -3539,7 +3561,9 @@ ea_install() {
   echo "downloading Expert $version ..."
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' INT TERM
-  if ! curl -fsSL --retry 3 --retry-delay 2 -o "$tmp/ea.zip" "https://github.com/$REPO/archive/refs/tags/$version.zip"; then
+  archive_url="https://github.com/$REPO/archive/refs/tags/$version.zip"
+  [ -z "$source_ref" ] || archive_url="https://github.com/$REPO/archive/$source_ref.zip"
+  if ! curl -fsSL --retry 3 --retry-delay 2 -o "$tmp/ea.zip" "$archive_url"; then
     rm -rf "$tmp"
     echo "error: download failed." >&2
     return 1
@@ -3556,7 +3580,20 @@ ea_install() {
   # catalogue when the tag carries one, and only from a file name when it does not.
   ea_cpu_profile
   ea_build_policy "${want_build:-}"
-  targets="$root/Expert/Builds/targets.env"
+  targets="$pkg/Experts/Mapsim_Assistance_Bot/targets.env"
+  [ -f "$targets" ] || targets="$root/Expert/Builds/targets.env"
+  if [ -n "$source_ref" ] && { [ ! -f "$targets" ] || [ "$(ea_file_sha256 "$targets")" != "$catalogue_digest" ]; }; then
+    echo 'error: downloaded Expert catalogue does not match the pinned revision.' >&2
+    rm -rf "$tmp"
+    return 1
+  fi
+  if [ -f "$targets" ]; then
+    actual_version=$(awk -F'|' '$1=="expert_version" {gsub(/\r/, "", $2); print $2}' "$targets")
+    if [ -n "$actual_version" ]; then
+      if ! printf '%s\n' "$actual_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then rm -rf "$tmp"; return 1; fi
+      version="v$actual_version"
+    fi
+  fi
   ex5=""
   build_id=""
   build_source="package"
@@ -3739,6 +3776,8 @@ ea_install() {
   printf '%s' "$installed_list" > "$CONFIG_DIR/ea-terminals.txt"
   {
     echo "EA_VERSION=$version"
+    echo "EA_SOURCE_REF=${source_ref:-$version}"
+    echo "EA_CATALOG_SHA=$catalogue_digest"
     echo "EA_FILE=$install_as"
     echo "EA_TARGET=$build_id"
     echo "EA_BUILD_SOURCE=$build_source"
@@ -3846,7 +3885,8 @@ menu_ea_status() {
     # What the seller has published for this version, and which of those files this
     # machine would be given. Read from the tag itself, so the answer costs a few
     # hundred bytes and never a repository archive.
-    cat_url="https://raw.githubusercontent.com/$REPO/$latest/Expert/Builds/targets.env"
+    cat_ref=$(ea_release_field "$latest" 3)
+    cat_url="https://raw.githubusercontent.com/$REPO/${cat_ref:-$latest}/Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env"
     cat_file=$(mktemp 2>/dev/null || echo "")
     if [ -n "$cat_file" ] && curl -fsSL --max-time "$UPDATE_HTTP_TIMEOUT" -o "$cat_file" "$cat_url" 2>/dev/null; then
       :
@@ -3896,7 +3936,8 @@ ea_auto_update() {
     return 1
   fi
   cur=$(ea_installed_version)
-  if [ -n "$cur" ] && [ "$cur" = "$latest" ]; then
+  latest_digest=$(ea_release_field "$latest" 4)
+  if [ -n "$cur" ] && [ "$cur" = "$latest" ] && [ -n "$latest_digest" ] && [ "$(ea_state_value EA_CATALOG_SHA)" = "$latest_digest" ]; then
     return 0
   fi
   if [ -z "$(ea_find_mql5)" ]; then
