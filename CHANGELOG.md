@@ -4,6 +4,20 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.55] - 2026-12-09
+
+### Verified (end-to-end, as user + admin + observer)
+- Built and ran a throwaway end-to-end harness (`_scratch/_e2e/run_e2e.py`): an isolated licence server on `127.0.0.1` (temp SQLite + temp Ed25519 keys, never the real database/keys/serial) driven through the **real Agent CLI** and the **real dashboard `lease_gate`**. All **20 checks passed**, and the License Platform suite (`pytest`, 795 tests) and the Agent suite (`unittest`, 229 tests) stay green:
+  - **Same machine**: activate → **remove** → activate the same serial again = `ACTIVE` and the dashboard gate opens (`kind=ok`). The v24.0.54 cycle fix holds against the live server.
+  - **Old-build symptom reproduced**: wiping `device.json` (what Agent 2.3.5 used to do) makes reactivation return `DEVICE_MISMATCH` (exit 16) and locks the dashboard as `support` - proof of the exact reported fault and that the shipped fix prevents it.
+  - **Second machine**: the same serial is refused (`DEVICE_MISMATCH`, seat held) and its dashboard does **not** open. Single-machine enforcement is real.
+  - **Local tamper**: forging the lease locks the dashboard (`support`), and a refresh against the server heals it back to `ok`. Guard fires in the right place, self-repair works.
+  - **Admin enforcement**: `suspend` strips every `ENTRY_*` right (management-only, invariant I-3), `revoke` locks the dashboard (`REVOKED/support`) and blocks reactivation; both appear in the licence audit trail the panel reads. `resume` restores `ACTIVE`.
+- Diagnosed the owner's real machine (`C:\Users\...\.mapsim`) **read-only** with the shipped gate: it now reports `status=ACTIVE kind=ok` (device_id and lease `dev` agree, `DASHBOARD` present, no recorded refusal) - the reported "dashboard locked / activation does not open it" was the pre-fix divergence, now healed.
+
+### Changed
+- **Menu → 1.7.8** (`mapsim-menu.ps1` + `mapsim-menu.sh`): a `DEVICE_MISMATCH` that survives a refresh/reactivate no longer dead-ends at "contact support". The next step now names the real recovery for a machine whose identity diverged under an earlier build - **rebind this computer on the account page** and where to read the device id (Windows item 6 / device information) - so a paying customer whose seat was left on an old identity by our own bug is never stranded. Persian translation updated to match.
+
 ## [v24.0.54] - 2026-12-09
 
 ### Fixed

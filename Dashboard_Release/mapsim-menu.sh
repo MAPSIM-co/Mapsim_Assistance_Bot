@@ -53,7 +53,7 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # Agent fix keeps device_id; the menu here also preserves it across any licence
 # removal, and a damaged/stale local licence file is now explained as a local refresh
 # (item 7) rather than a server lock. This number moves with the Windows file.
-MENU_VERSION=1.7.7
+MENU_VERSION=1.7.8
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -1881,7 +1881,7 @@ license_rows() {
   elif [ "$lstate" = GRACE ]; then
     ui_status "Next step" WARN "the licence has expired - it still works for a few days, renew it now"
   elif [ "$lstate" = DEVICE_MISMATCH ]; then
-    ui_status "Next step" FAIL "the lease on this machine names another device - the licence is active on the website, so refresh it (item 7) or reactivate (item 4); it is not a server block"
+    ui_status "Next step" FAIL "this computer names a different device than the licence holds - refresh it (item 7) or reactivate (item 4) first, it is usually only the local file. If it keeps saying another machine, the seat was left on an old identity by an earlier build: rebind this computer on your account page (the licence is yours), entering the device id shown under device information"
   elif [ "$lstate" = LEASE_TAMPERED ] || [ "$lstate" = LEASE_MALFORMED ] || [ "$lstate" = UNSUPPORTED_LEASE ] || [ "$lstate" = LEASE_SPAN_VIOLATION ]; then
     ui_status "Next step" FAIL "the licence FILE on this machine is damaged or stale - the licence itself is still active on the website. Refresh it (item 7) to rebuild the local file; this is not a server lock and needs no support"
   elif [ "$lstate" != ACTIVE ]; then

@@ -61,7 +61,7 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.7\.7'") "menu version is 1.7.7 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.7\.8'") "menu version is 1.7.8 ($($versionLine.Trim()))"
 # Menu box graphics regression (1.7.4): the group heading must pad to the full
 # 79-column frame (it used to use "79 - 3", leaving the bar one column short),
 # the Agent renewal row must format its timestamps locale-independently (a raw
@@ -119,6 +119,7 @@ Assert ($uninstallAgentBody -match 'Protect-DeviceIdentity') 'revoking via the A
 Assert ($menuRaw -match '\[IO\.File\]::WriteAllText') 'the preserved device.json is written BOM-free'
 $nextBody = (@($funcs | Where-Object { $_.Name -eq 'Get-LicenceNextStep' }))[0].Extent.Text
 Assert ($nextBody -match 'DEVICE_MISMATCH') 'Get-LicenceNextStep explains a device mismatch as a local refresh'
+Assert ($nextBody -match 'rebind this computer') 'a device mismatch offers a rebind fallback so a diverged machine is never stranded'
 Assert ($nextBody -match 'LEASE_TAMPERED') 'Get-LicenceNextStep explains a tampered lease as a local file, not a server lock'
 
 # Snapshot / data source parity (1.7.5): the option the Linux menu has had as 12.

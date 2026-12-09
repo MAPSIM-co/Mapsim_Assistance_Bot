@@ -74,7 +74,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # identity across any licence removal, and a tampered or stale local licence file is
 # explained as a local fix (item 4 refresh) instead of a server lock - the admin panel
 # really does still show the licence active, because only this machine was blocked.
-$MapsimMenuVersion = '1.7.7'
+$MapsimMenuVersion = '1.7.8'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -408,7 +408,7 @@ $script:FaText = @{
   'licence Agent'                      = 'Agent لایسنس'
   'in grace - refresh it (item 4)'      = 'در دوره مهلت — به‌روزرسانی کنید (گزینه ۴)'
   'the licence FILE on this machine is damaged or stale - the licence itself is still active on the website. Refresh it (item 4) to rebuild the local file; this is not a server lock and needs no support' = 'فایل لایسنس روی این دستگاه آسیب‌دیده یا کهنه است — خودِ لایسنس همچنان در سایت فعال است. با گزینه ۴ (به‌روزرسانی) فایل محلی بازسازی می‌شود؛ این قفلِ سرور نیست و به پشتیبانی نیازی ندارد'
-  'the lease on this machine names another device - the licence is active on the website, so refresh it (item 4) or reactivate (item 1); it is not a server block' = 'اجاره‌نامه روی این دستگاه دستگاه دیگری را نام برده — لایسنس در سایت فعال است، پس با گزینه ۴ (به‌روزرسانی) یا گزینه ۱ (فعال‌سازی دوباره) درستش کنید؛ این مسدودسازیِ سرور نیست'
+  'this computer names a different device than the licence holds - refresh (item 4) or reactivate (item 1) first, it is usually only the local file. If it keeps saying another machine, the seat was left on an old identity by an earlier build: rebind this computer on your account page (the licence is yours), entering the device id shown by item 6' = 'این رایانه دستگاهی غیر از دستگاهِ ثبت‌شدهٔ لایسنس را نام می‌برد — نخست با گزینه ۴ (به‌روزرسانی) یا گزینه ۱ (فعال‌سازی دوباره) تلاش کنید، معمولاً فقط فایل محلی است. اگر باز گفت دستگاه دیگری است، یعنی شناسهٔ این دستگاه در نسخه‌های قبلی عوض شده: لایسنس را از صفحهٔ کاربری خود به این رایانه منتقل (rebind) کنید و شناسهٔ دستگاه را از گزینه ۶ بردارید'
   'no serial is stored here - the licence was removed on this machine.' = 'سریالی اینجا ذخیره نشده — لایسنس از روی این دستگاه حذف شده است.'
   'activate it again (item 1) with the serial you bought; the device is already registered, so it reuses it.' = 'با همان سریالی که خریده‌اید دوباره فعالش کنید (گزینه ۱)؛ دستگاه از پیش ثبت شده، پس همان را به کار می‌گیرد.'
   'this serial has already been consumed - use the licence you own, or contact support.' = 'این سریال پیش‌تر مصرف شده — از لایسنس خود استفاده کنید یا با پشتیبانی تماس بگیرید.'
@@ -1242,7 +1242,7 @@ function Get-LicenceNextStep([string]$State, [int]$Folders) {
     return @{ Kind = 'WARN'; Text = 'the licence has expired - it still works for a few days, renew it now' }
   }
   if ($State -eq 'DEVICE_MISMATCH') {
-    return @{ Kind = 'FAIL'; Text = 'the lease on this machine names another device - the licence is active on the website, so refresh it (item 4) or reactivate (item 1); it is not a server block' }
+    return @{ Kind = 'FAIL'; Text = 'this computer names a different device than the licence holds - refresh (item 4) or reactivate (item 1) first, it is usually only the local file. If it keeps saying another machine, the seat was left on an old identity by an earlier build: rebind this computer on your account page (the licence is yours), entering the device id shown by item 6' }
   }
   # The integrity-family verdicts are produced entirely on this machine (spec 5.6:
   # the local stamp is "not a security boundary"). The server never sees them, so
