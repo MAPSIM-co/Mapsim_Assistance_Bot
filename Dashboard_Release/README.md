@@ -360,24 +360,32 @@ Menu 9 detects the MetaTrader 5 data folder(s) automatically
 `~/.wine/drive_c/**/MQL5` on Linux, `%APPDATA%\MetaQuotes\Terminal\<id>\MQL5` on
 Windows), downloads the newest `v*` release of this repository, and copies:
 
-- the Expert `.ex5` that matches your operating system → `MQL5/Experts/`
+- the CPU-compatible Expert `.ex5` → `MQL5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5`
 - `Mapsim_Assistance_Bot_lnclude.zip` (extracted) → `MQL5/Include/`
 - `sqlite3.dll` → `MQL5/Libraries/`
 - alert sounds → `MQL5/Files/Mapsim_Assistance_Bot/Sounds/`
 
-**Which Expert build (menu 1.7.0).** The repository publishes one compiled Expert per
-CPU target, listed in `Expert/Builds/targets.env`, because MetaEditor compiles for a
-single instruction set and MetaTrader 5 refuses to load a file whose set the CPU does
-not have (`your CPU architecture does not allow to run the file ... AVX2 required, you
-have X64 only`). The portable `x64-regular` build is the default and the only one the
-shop's browser download installs; the accelerated builds are selected on the machine,
-where the CPU can be asked. The menu checks the SHA-256 and the byte count of whatever
-it downloads against that catalogue before it copies anything, reads the terminal's log
-after the install, and puts the portable build back in the same run when this CPU
-refused the file. `1) Status` shows the installed target.
+**Which Expert build (menu 1.7.2).** Four compiled CPU targets are listed in
+`Expert/Builds/targets.env`: `x64-regular`, `avx`, `avx2`, and `avx512`.
+The default and `best` choose the highest target with verified requirements.
+Windows checks OS-enabled AVX flags and FMA independently; Linux intersects
+logical-CPU flags and macOS checks individual `sysctl` capabilities. Unknown
+capabilities use portable X64 Regular. An unsupported/unverified accelerated pin
+is refused. Browser downloads stay portable because the server cannot verify the
+visitor's usable instruction set.
 
-If several MT5 instances are found you can pick one or apply to all. After the
-copy it reminds you to restart MT5, allow DLL imports and enter your license.
+Both selected and fallback files must match canonical metadata, SHA-256 and byte
+count. The destination is staged and read back; stale flat/nested Mapsim variants
+are backed up under the configuration directory's `ea-backups`, outside active
+Experts. Only the canonical filename stays in the product's Experts folder.
+A fresh Mapsim-specific CPU refusal triggers a verified portable fallback during
+installation or the next menu check; old log entries and other Experts do not.
+`1) Status` shows the recorded target; copying a file does not prove MT5 loaded it.
+
+If several MT5 instances are found you can pick one or apply to all. Automatic
+updates revisit saved selections only. Legacy POSIX installations need one
+interactive selection to create `ea-terminals.txt`. After the copy the menu
+reminds you to restart MT5, allow DLL imports and enter your license.
 Menu 10 compares the installed version (recorded in
 `~/.config/mapsim-dashboard/ea-state.env` / `%APPDATA%\MapsimDashboard\ea-state.env`)
 with the newest `v*` tag and offers to update. Uninstalling the dashboard never
@@ -402,7 +410,28 @@ The installer flags still work when the installer file is run directly
 | Linux | `~/.local/share/MapsimDashboard` (plus `mapsim-dashboard` / `Mapsim_BOT` commands and an app-menu entry) |
 | Windows | `%LOCALAPPDATA%\MapsimDashboard` (plus a `Mapsim_BOT` Desktop shortcut) |
 
-No Python installation is required.
+The standalone dashboard does not need Python. The Windows menu also downloads
+and verifies a standalone Agent. The current POSIX menu still uses an installed
+Agent binary when present and otherwise downloads the Python script; that fallback
+requires Python 3. POSIX standalone delivery and native lifecycle acceptance remain
+open and are not covered by the Windows updater fixes below.
+
+### Windows Agent updates and status (menu 1.7.2)
+
+All update entry points include an already-installed Agent. Retries recheck the
+release; versions come from the executable rather than an `agent.version` sidecar.
+Archive and executable digests are verified before replacement, and the previous
+EXE is retained as `.previous`. A locked file or failed download is reported as an
+incomplete upgrade, not a successful update.
+
+Existing renewal-task actions are migrated from Python to the standalone EXE and
+read back, without recreating removed schedules or changing the task's triggers,
+principal or settings. Status separates **Dashboard autostart** from **Agent
+renewal task**, showing task state, result and run times. `Ready` is not evidence
+of a successful server renewal. Close and reopen the menu after a self-update.
+
+These paths have isolated Windows regression tests; the owner's live task upgrade,
+server-dependent renewal and native macOS/Linux acceptance are separate checks.
 
 ---
 

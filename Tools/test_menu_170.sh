@@ -1,5 +1,5 @@
 #!/bin/sh
-# Offline harness for mapsim-menu.sh 1.7.0 / 1.7.1: the Expert build catalogue
+# Offline harness for mapsim-menu.sh 1.7.2: the Expert build catalogue
 # and the way the licence is handed to the Agent.
 #
 # The functions are lifted out of the menu file by name, so nothing here installs,
@@ -46,12 +46,12 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.7\.1' "$SRC"
-check $? "menu version is 1.7.1"
+grep -q '^MENU_VERSION=1\.7\.2' "$SRC"
+check $? "menu version is 1.7.2"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.7\.1'" "$PS1_SRC"
+grep -q "'1\.7\.2'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
 
 # ---------------------------------------------------------------- 1b. handoff
@@ -87,7 +87,7 @@ extract() {
 
 printf -- '--- 2. the catalogue functions exist and load\n'
 FUNCS="ea_state_value ea_installed_target ea_installed_at ea_cpu_profile ea_has_flags
-ea_targets_rows ea_targets_default ea_build_policy ea_build_select ea_file_sha256
+ea_targets_rows ea_targets_default ea_build_policy ea_build_select ea_file_sha256 ea_validate_build ea_install_file
 ea_required_arch ea_load_fault ea_repair_build ea_tag_drift ea_pick_expert"
 for f in $FUNCS; do
   body=$(extract "$f")
@@ -126,11 +126,15 @@ if [ -f "$REAL" ]; then
   check $([ -n "$rows" ] && echo 0 || echo 1) "targets.env parses"
   check $([ "$(ea_targets_default "$REAL")" = "x64-regular" ] && echo 0 || echo 1) "default is x64-regular"
   n=$(printf '%s\n' "$rows" | wc -l | tr -d ' ')
-  check $([ "$n" = "1" ] && echo 0 || echo 1) "exactly one build is published so far ($n)"
-  sha=$(printf '%s\n' "$rows" | cut -d'|' -f4)
-  file="$REPO_DIR/$(printf '%s\n' "$rows" | cut -d'|' -f7)"
-  got=$(ea_file_sha256 "$file")
-  check $([ -n "$got" ] && [ "$got" = "$sha" ] && echo 0 || echo 1) "the recorded digest is the file's digest"
+  check $([ "$n" = "4" ] && echo 0 || echo 1) "four owner builds are published ($n)"
+  while IFS='|' read -r id rank requires sha bytes install_as path; do
+    file="$REPO_DIR/$path"
+    got=$(ea_file_sha256 "$file")
+    check $([ -n "$got" ] && [ "$got" = "$sha" ] && echo 0 || echo 1) "$id recorded digest matches"
+    check $([ "$(wc -c < "$file" | tr -d ' ')" = "$bytes" ] && echo 0 || echo 1) "$id recorded size matches"
+  done <<EOF
+$rows
+EOF
 else
   say_skip "no targets.env in $REPO_DIR yet"
 fi
@@ -164,7 +168,7 @@ machine() {
   choose "$4" "$5"
 }
 machine x86_64 "avx avx2 fma" 1 portable "$ALL"
-check $([ "$CHOSE" = "x64-regular" ] && echo 0 || echo 1) "default on an AVX2 Linux box: x64-regular"
+check $([ "$CHOSE" = "x64-regular" ] && echo 0 || echo 1) "explicit portable on an AVX2 Linux box: x64-regular"
 machine x86_64 "avx avx2 fma" 1 best "$ALL"
 check $([ "$CHOSE" = "avx2" ] && [ "$EA_SELECT_KIND" = "best" ] && echo 0 || echo 1) "best with avx2+fma: avx2"
 machine x86_64 "avx avx2 fma avx512f" 1 best "$ALL"
@@ -172,13 +176,17 @@ check $([ "$CHOSE" = "avx512" ] && echo 0 || echo 1) "best with avx512f: avx512"
 machine x86_64 "sse4_2 fpu vme de" 1 best "$ALL"
 check $([ "$CHOSE" = "x64-regular" ] && echo 0 || echo 1) "best on an older CPU: x64-regular"
 machine aarch64 "" 1 best "$ALL"
-check $([ "$CHOSE" = "x64-regular" ] && echo 0 || echo 1) "best on ARM64: x64-regular (no AVX exists there)"
+check $([ "$CHOSE" = "x64-regular" ] && echo 0 || echo 1) "ARM emulation conservatively chooses x64-regular"
 machine x86_64 "" 0 best "$ALL"
-check $([ "$CHOSE" = "avx512" ] && [ "$EA_SELECT_KIND" = "best-unverified" ] && echo 0 || echo 1) "best with unreadable flags: the deepest build, marked unverified"
-case "$EA_SELECT_WHY" in
-  *"MetaTrader's log decides"*) check 0 "and the reason says the terminal has the last word" ;;
-  *) check 1 "and the reason says the terminal has the last word ($EA_SELECT_WHY)" ;;
-esac
+check $([ "$CHOSE" = "x64-regular" ] && [ "$EA_SELECT_KIND" = "portable" ] && echo 0 || echo 1) "unreadable flags use portable"
+choose avx2 "$ALL"
+check $([ -z "$CHOSE" ] && echo 0 || echo 1) "an unverified accelerated pin is refused"
+machine x86_64 "avx avx2" 1 best "$ALL"
+check $([ "$CHOSE" = "avx" ] && echo 0 || echo 1) "AVX2 does not imply FMA"
+machine x86_64 "avx avx2 fma" 1 '' "$ALL"
+check $([ "$CHOSE" = "avx2" ] && echo 0 || echo 1) "automatic default chooses verified AVX2"
+choose avx512 "$ALL"
+check $([ -z "$CHOSE" ] && echo 0 || echo 1) "an incompatible pin is refused"
 choose avx2 "$ALL"
 check $([ "$CHOSE" = "avx2" ] && echo 0 || echo 1) "a typed target pins it"
 choose "pin:avx" "$ALL"
@@ -192,11 +200,24 @@ esac
 choose best "$EMPTY"
 check $([ -z "$CHOSE" ] && [ "$EA_SELECT_WHY" = "the catalogue lists no published build" ] && echo 0 || echo 1) "an empty catalogue says so"
 
+NO_PORTABLE="$WORK/no-portable.env"
+sed '/^x64-regular|/d' "$ALL" > "$NO_PORTABLE"
+machine x86_64 "" 0 best "$NO_PORTABLE"
+check $([ -z "$CHOSE" ] && echo 0 || echo 1) "unknown flags plus absent portable fails closed"
+machine x86_64 "avx avx2 fma" 1 portable "$NO_PORTABLE"
+check $([ -z "$CHOSE" ] && echo 0 || echo 1) "portable never silently substitutes AVX"
+BAD_DEFAULT="$WORK/bad-default.env"
+sed 's/^default|x64-regular$/default|avx512/' "$NO_PORTABLE" > "$BAD_DEFAULT"
+machine x86_64 "" 1 best "$BAD_DEFAULT"
+check $([ -z "$CHOSE" ] && echo 0 || echo 1) "unsupported catalogue default is refused"
+choose portable "$BAD_DEFAULT"
+check $([ -z "$CHOSE" ] && echo 0 || echo 1) "accelerated default cannot masquerade as portable"
+
 # ---------------------------------------------------------------- 6. the policy knob
 printf -- '--- 6. how the choice is asked for\n'
 ea_build_policy ""
 EA_BUILD_REQUEST=""
-check $([ "$EA_POLICY_MODE" = "portable" ] && echo 0 || echo 1) "no request means portable"
+check $([ "$EA_POLICY_MODE" = "best" ] && echo 0 || echo 1) "no request means best verified support"
 ea_build_policy "BEST"
 check $([ "$EA_POLICY_MODE" = "best" ] && echo 0 || echo 1) "best is case-insensitive"
 EA_BUILD_REQUEST=avx2
@@ -208,7 +229,7 @@ EA_BUILD_REQUEST=""
 
 # ---------------------------------------------------------------- 7. the terminal decides
 printf -- '--- 7. the refusal is read out of MetaTrader log\n'
-check $([ "$(ea_required_arch "19:51:15.001 ; your CPU architecture does not allow to run the file 'x.ex5': AVX2 required, you have X64 only")" = "AVX2" ] && echo 0 || echo 1) "the required instruction set is read from the line"
+check $([ "$(ea_required_arch "19:51:15.001 ; your CPU architecture does not allow to run the file 'Mapsim_Assistance_Bot.ex5': AVX2 required, you have X64 only")" = "AVX2" ] && echo 0 || echo 1) "the required instruction set is read from the line"
 check $([ -z "$(ea_required_arch '19:51:15.001 ; nothing interesting here')" ] && echo 0 || echo 1) "an unrelated line names no architecture"
 FAKE_MQL5="$WORK/MQL5"
 mkdir -p "$FAKE_MQL5/Logs"
@@ -216,7 +237,7 @@ TODAY=$(date +%Y%m%d)
 printf '12:00:00.001 ; an unrelated line\n' > "$FAKE_MQL5/Logs/$TODAY.log"
 ea_load_fault
 check $([ -z "$EA_FAULT_LINE" ] && echo 0 || echo 1) "a log without a refusal is no fault"
-printf "%s ; your CPU architecture does not allow to run the file 'x.ex5': AVX2 required, you have X64 only\n" \
+printf "%s ; your CPU architecture does not allow to run the file 'Mapsim_Assistance_Bot.ex5': AVX2 required, you have X64 only\n" \
   "$(date +%H:%M:%S)" >> "$FAKE_MQL5/Logs/$TODAY.log"
 printf 'EA_VERSION=v24.0.48\nEA_TARGET=avx2\nEA_INSTALLED_AT=%s\n' "$(($(date +%s) - 3600))" > "$EA_STATE"
 ea_load_fault
@@ -226,14 +247,49 @@ ea_load_fault
 check $([ "$EA_FAULT_FRESH" = "0" ] && [ -n "$EA_FAULT_LINE" ] && echo 0 || echo 1) "a refusal from before the install is history, not a new failure"
 check $([ "$(ea_installed_target)" = "avx2" ] && echo 0 || echo 1) "the installed target is read back from the state"
 if command -v iconv >/dev/null 2>&1; then
-  printf '10:00:00.001 ; your CPU architecture does not allow to run the file: AVX512 required\n' |
+  printf '%s ; your CPU architecture does not allow to run the file Mapsim_Assistance_Bot.ex5: AVX512 required\n' "$(date +%H:%M:%S)" |
     iconv -f UTF-8 -t UTF-16LE > "$FAKE_MQL5/Logs/$TODAY.log" 2>/dev/null
-  printf 'EA_VERSION=v24.0.48\nEA_TARGET=avx512\nEA_INSTALLED_AT=%s\n' "$(date +%s)" > "$EA_STATE"
+  printf 'EA_VERSION=v24.0.48\nEA_TARGET=avx512\nEA_INSTALLED_AT=%s\n' "$(($(date +%s) - 10))" > "$EA_STATE"
   ea_load_fault
   check $([ "$EA_FAULT_FRESH" = "1" ] && [ "$(ea_required_arch "$EA_FAULT_LINE")" = "AVX512" ] && echo 0 || echo 1) "a real UTF-16 log is readable"
 else
   say_skip "no iconv: the UTF-16 log path was not exercised"
 fi
+
+printf '00:00:00 ; CPU architecture does not allow Mapsim_Assistance_Bot.ex5: AVX2 required\n' > "$FAKE_MQL5/Logs/$TODAY.log"
+printf '%s ; unrelated new log entry\n' "$(date +%H:%M:%S)" >> "$FAKE_MQL5/Logs/$TODAY.log"
+printf 'EA_INSTALLED_AT=%s\n' "$(date +%s)" > "$EA_STATE"
+ea_load_fault
+check $([ "$EA_FAULT_FRESH" = 0 ] && echo 0 || echo 1) 'appending unrelated log entries does not make an old refusal fresh'
+
+# ---------------------------------------------------------------- 7b. installation integrity
+printf -- '--- 7b. canonical installation and recoverable backups\n'
+portable=$(ea_targets_rows "$REAL" | awk -F'|' '$1=="x64-regular" {print; exit}')
+ea_validate_build "$REPO_DIR" "$portable"
+check $? 'portable fallback validates before installation'
+bad=$(printf '%s\n' "$portable" | sed 's|Expert/Builds/x64-regular/|../|')
+if ea_validate_build "$REPO_DIR" "$bad"; then say_fail 'path traversal refused'; else say_ok 'path traversal refused'; fi
+source="$REPO_DIR/$(printf '%s' "$portable" | cut -d'|' -f7)"
+sha=$(printf '%s' "$portable" | cut -d'|' -f4)
+bytes=$(printf '%s' "$portable" | cut -d'|' -f5)
+dir="$FAKE_MQL5/Experts/$EA_SUBFOLDER"
+mkdir -p "$dir/avx512"
+printf old > "$dir/avx512/old.ex5"
+printf flat > "$FAKE_MQL5/Experts/Mapsim_Assistance_Bot_old.ex5"
+printf unrelated > "$FAKE_MQL5/Experts/OtherExpert.ex5"
+ea_install_file "$source" "$FAKE_MQL5" "$sha" "$bytes"
+check $? 'verified installation succeeds'
+check $([ "$(find "$dir" -name '*.ex5' | wc -l | tr -d ' ')" = 1 ] && echo 0 || echo 1) 'exactly one compiled Expert remains active'
+check $([ "$(ea_file_sha256 "$dir/Mapsim_Assistance_Bot.ex5")" = "$sha" ] && echo 0 || echo 1) 'installed bytes match the manifest'
+check $([ "$(find "$CONFIG_DIR/ea-backups" -name '*.ex5' | wc -l | tr -d ' ')" = 2 ] && echo 0 || echo 1) 'old variants archived outside Experts'
+check $([ -f "$FAKE_MQL5/Experts/OtherExpert.ex5" ] && echo 0 || echo 1) 'unrelated Expert preserved'
+ea_install_file "$source" "$FAKE_MQL5" "$sha" "$bytes"
+check $? 'repeat installation succeeds'
+if ea_install_file "$source" "$FAKE_MQL5" bad "$bytes"; then say_fail 'bad digest refused'; else say_ok 'bad digest refused'; fi
+check $([ "$(ea_file_sha256 "$dir/Mapsim_Assistance_Bot.ex5")" = "$sha" ] && echo 0 || echo 1) 'failed verification preserves working file'
+printf '12:00:00 ; CPU architecture does not allow Unrelated.ex5: AVX2 required\n' > "$FAKE_MQL5/Logs/$TODAY.log"
+ea_load_fault
+check $([ -z "$EA_FAULT_LINE" ] && echo 0 || echo 1) 'another Expert cannot trigger fallback'
 
 # ---------------------------------------------------------------- 8. the legacy package
 printf -- '--- 8. a tag with no catalogue still installs\n'

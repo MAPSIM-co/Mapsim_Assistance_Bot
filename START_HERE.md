@@ -24,8 +24,11 @@ repository installs for you.
 | Internet | required for the install, the licence and updates | same |
 | Time | about 15 minutes, plus the time the shop needs to confirm your payment | same |
 
-You do **not** need Python, a database, or anything else. The control centre
-downloads what it needs.
+The standalone dashboard and Agent do not need a separate Python installation.
+The Windows menu downloads the standalone Agent. The current macOS/Linux menu
+still falls back to the Agent script unless a standalone binary is already installed;
+that fallback requires Python 3. Native macOS/Linux Agent delivery and scheduling
+acceptance remain pending; do not treat a script fallback as a standalone install.
 
 ---
 
@@ -56,7 +59,8 @@ Mapsim_BOT
 > If Windows says *"running scripts is disabled"*, run the same installer with:
 > `powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Dashboard_Release/install.ps1 | iex"`
 
-The menu is bilingual. Press **L** to switch between English and Persian.
+The Windows menu is bilingual. Press **L** to switch between English and Persian.
+The current macOS/Linux menu uses English.
 
 ---
 
@@ -83,23 +87,31 @@ Then, in MetaTrader 5:
 
 The Expert now shows *no licence* until step 5. That is expected.
 
-From control centre `1.7.0` the menu also decides **which compiled build** your
-machine gets. MetaEditor compiles an Expert for one CPU instruction set at a time,
-and a machine without that unit does not run the file more slowly - MetaTrader 5
-refuses to load it. The default is therefore the portable **X64 Regular** build,
-which loads on every 64-bit CPU. If your processor has AVX2 you may ask for it:
+Control center `1.7.2` selects the highest published build whose CPU requirements
+are verified. Unknown capabilities use portable **X64 Regular**; AVX2 does not imply
+FMA support. Windows uses OS-enabled feature flags and an independent FMA probe;
+Linux/macOS read the available flags. Unsupported or unverified accelerated pins
+are refused before copying anything.
 
 ```powershell
-Mapsim_BOT -ExpertBuild best      # the most capable build this CPU can actually run
-Mapsim_BOT -ExpertBuild avx2      # exactly that build, or a refusal that says why
+Mapsim_BOT -ExpertBuild best      # default: highest verified supported target
+Mapsim_BOT -ExpertBuild portable  # explicitly use X64 Regular
+Mapsim_BOT -ExpertBuild avx2      # requires verified AVX2 and FMA
 ```
 
-On Windows a script cannot read the CPU flags reliably, so `best` installs the
-deepest published build and then reads MetaTrader's own log: if the terminal refused
-the file, the portable build is put back in the same run and the menu says it did.
-On macOS and Linux the flags are readable, so `best` picks without guessing. Each
-download is checked against the SHA-256 and the byte size recorded in the
-repository, and `1) Status` names the build that is on the machine.
+```sh
+Mapsim_BOT --expert-build best
+Mapsim_BOT --expert-build portable
+```
+
+The selected file and fallback must match the catalogue's SHA-256 and byte count.
+The menu installs just `MQL5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5`,
+reads it back, and archives older variants under `ea-backups` in its configuration
+folder, outside active Experts. Automatic updates revisit selected terminals only.
+Legacy macOS/Linux installs need one interactive selection to save that list.
+A fresh Mapsim-specific CPU refusal triggers a verified portable fallback during
+installation or the next menu check. Successful file installation does not prove
+that MT5 has loaded the EA.
 
 ---
 
@@ -171,8 +183,12 @@ In MetaTrader 5, on the chart you prepared:
   **Properties** and confirm that *Allow DLL imports* is ticked, then
   right-click the chart → **Expert Advisors → Restart**.
 
-Nothing else is required: the licence refreshes itself in the background every
-few hours (`License → 10)` turns that on or off).
+Automatic renewal requires an enabled Agent schedule (`License → 10)` manages it).
+On Windows, Status shows **Agent renewal task** separately from **Dashboard
+autostart**, including its last result and run times. A task in `Ready` state does
+not prove successful renewal; check the Agent's license status and lease expiry.
+Windows updates repair an existing action without recreating a removed schedule.
+After a menu self-update, close and reopen it to run the installed version.
 
 ---
 
@@ -299,8 +315,10 @@ Support: <https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/issues> · Telegram
 | اینترنت | برای نصب، لایسنس و بروزرسانی لازم است | همین طور |
 | زمان | حدود ۱۵ دقیقه، به‌علاوه زمان تأیید پرداخت | همین طور |
 
-به پایتون، دیتابیس یا چیز دیگری نیاز ندارید؛ مرکز کنترل هر چه لازم باشد خودش
-دانلود می‌کند.
+داشبورد و Agent مستقل به نصب جداگانهٔ پایتون نیاز ندارند. منوی ویندوز Agent مستقل
+را دانلود می‌کند. منوی فعلی مک و لینوکس، اگر فایل مستقل از قبل نصب نشده باشد، هنوز
+از اسکریپت Agent استفاده می‌کند که به Python 3 نیاز دارد. تکمیل تحویل مستقل و
+تأیید زمان‌بندی روی مک و لینوکس هنوز باز است؛ نصب اسکریپت را نصب مستقل تلقی نکنید.
 
 ---
 
@@ -332,7 +350,8 @@ Mapsim_BOT
 > دستور اجرا کنید:
 > `powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/MAPSIM-co/Mapsim_Assistance_Bot/main/Dashboard_Release/install.ps1 | iex"`
 
-منو دوزبانه است؛ با کلید **L** بین انگلیسی و فارسی جابه‌جا شوید.
+منوی ویندوز دوزبانه است؛ با کلید **L** بین انگلیسی و فارسی جابه‌جا شوید.
+منوی فعلی مک و لینوکس انگلیسی است.
 
 ---
 
@@ -340,7 +359,7 @@ Mapsim_BOT
 
 در منو گزینه **`9) Expert Advisor: install / update`** را بزنید (در هر دو سیستم
 شماره ۹ است). منو می‌پرسد کدام پوشه متاتریدر را استفاده کند؛ اگر چند ترمینال
-دارید، فهرست نشان داده می‌شود و با `a` هر سه نصب می‌شوند. اکسپرت، کتابخانه
+دارید، فهرست نشان داده می‌شود و با `a` همهٔ ترمینال‌های فهرست انتخاب می‌شوند. اکسپرت، کتابخانه
 SQLite و صداها کپی می‌شوند و نسخه نصب‌شده نمایش داده می‌شود.
 
 سپس در متاتریدر ۵:
@@ -355,23 +374,30 @@ SQLite و صداها کپی می‌شوند و نسخه نصب‌شده نمای
 
 تا مرحله ۵، اکسپرت پیام «بدون لایسنس» می‌دهد؛ این طبیعی است.
 
-از نسخه ۱.۷.۰، منو **کدام بیلد کامپایل‌شده** روی سیستم شما نصب شود را هم انتخاب
-می‌کند. MetaEditor هر بار فقط برای یک مجموعه دستورات CPU کامپایل می‌کند و ماشینی که
-آن واحد را ندارد، فایل را کند اجرا نمی‌کند؛ متاتریدر اصلاً آن را بارگذاری نمی‌کند. پس
-پیش‌فرض، همان بیلد قابل‌حمل **X64 Regular** است که روی هر CPU شصت‌وچهار بیتی اجرا
-می‌شود. اگر پردازنده شما AVX2 دارد می‌توانید صریحاً آن را بخواهید:
+منوی ۱٫۷٫۲ به‌طور پیش‌فرض بالاترین بیلد منتشرشده با نیازمندی‌های تأییدشدهٔ CPU
+را انتخاب می‌کند. اگر تشخیص ممکن نباشد، **X64 Regular** انتخاب می‌شود. پشتیبانی از
+AVX2 به‌معنی پشتیبانی از FMA نیست؛ هر دو جداگانه بررسی می‌شوند. در ویندوز پرچم‌های
+فعال سیستم‌عامل و بررسی مستقل FMA استفاده می‌شود؛ مک و لینوکس پرچم‌های موجود را
+می‌خوانند. درخواست بیلد شتاب‌یافتهٔ ناسازگار یا تأییدنشده پیش از نصب رد می‌شود.
 
 ```powershell
-Mapsim_BOT -ExpertBuild best      # توانمندترین بیلدی که این CPU واقعاً می‌تواند اجرا کند
-Mapsim_BOT -ExpertBuild avx2      # همان بیلد، یا ردّی که دلیلش را می‌گوید
+Mapsim_BOT -ExpertBuild best
+Mapsim_BOT -ExpertBuild portable
+Mapsim_BOT -ExpertBuild avx2
 ```
 
-در ویندوز اسکریپت نمی‌تواند پرچم‌های CPU را با اطمینان بخواند، بنابراین `best`
-عمیق‌ترین بیلد منتشرشده را نصب می‌کند و بعد لاگ خودِ متاتریدر را می‌خواند: اگر
-ترمینال فایل را رد کرده باشد، همان لحظه بیلد قابل‌حمل جایش گذاشته می‌شود و منو
-می‌گوید این کار را کرده است. در macOS و لینوکس پرچم‌های CPU خواندنی‌اند، پس `best`
-بدون حدس زدن انتخاب می‌کند. هر فایل پیش از کپی با SHA-256 و حجم ثبت‌شده در مخزن
-کنترل می‌شود و در `1) Status` نام بیلد نصب‌شده دیده می‌شود.
+```sh
+Mapsim_BOT --expert-build best
+Mapsim_BOT --expert-build portable
+```
+
+فایل انتخابی و نسخهٔ جایگزین باید با SHA-256 و حجم ثبت‌شده مطابقت داشته باشند.
+فقط فایل `MQL5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5` نصب و دوباره
+بررسی می‌شود. نسخه‌های قدیمی در `ea-backups` زیر پوشهٔ تنظیمات منو و خارج از پوشهٔ
+فعال Experts نگهداری می‌شوند. بروزرسانی خودکار فقط ترمینال‌های انتخاب‌شده را تغییر
+می‌دهد؛ نصب‌های قدیمی مک و لینوکس یک بار به انتخاب تعاملی نیاز دارند.
+خطای تازهٔ ناسازگاری CPU مربوط به همین اکسپرت باعث نصب نسخهٔ قابل‌حملِ تأییدشده در
+همان اجرا یا بررسی بعدی منو می‌شود. نصب موفق فایل، اثبات بارگذاری آن در MT5 نیست.
 
 ---
 
@@ -439,8 +465,11 @@ the dashboard login was prepared from your Expert licence:
   تیک *Allow DLL imports* را بزنید، سپس راست‌کلیک روی چارت →
   **Expert Advisors → Restart**.
 
-کار دیگری لازم نیست؛ لایسنس هر چند ساعت خودش تازه می‌شود
-(`License → 10` این را روشن/خاموش می‌کند).
+تمدید خودکار به زمان‌بند فعال Agent نیاز دارد (`License → 10` آن را مدیریت می‌کند).
+در ویندوز، «زمان‌بند تمدید Agent» جدا از «اجرای خودکار داشبورد» نمایش داده می‌شود.
+وضعیت Ready اثبات تمدید موفق نیست؛ نتیجهٔ آخرین اجرا، وضعیت لایسنس و زمان انقضای
+lease را بررسی کنید. بروزرسانی ویندوز زمان‌بند حذف‌شده را دوباره ایجاد نمی‌کند.
+پس از بروزرسانی خود منو، آن را ببندید و دوباره باز کنید تا نسخهٔ جدید اجرا شود.
 
 ---
 

@@ -1,4 +1,4 @@
-# Offline harness for menu 1.7.0 / 1.7.1: the Expert build catalogue and the
+# Offline harness for menu 1.7.2: the Expert build catalogue and the
 # licence handoff.
 #
 # Nothing here touches an installed product. The functions are lifted out of the
@@ -27,8 +27,9 @@ if (-not $RepoDir) {
   if (Test-Path (Join-Path $candidate 'Tools\ea-builds.ps1')) { $RepoDir = $candidate }
   else { $RepoDir = 'd:\MP\GitHub\Mapsim_Assistance_Bot' }
 }
-$Work = Join-Path $env:TEMP 'mapsim-ea-170'
-if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
+$Work = Join-Path $env:TEMP ('mapsim-ea-172-' + [guid]::NewGuid().ToString('N'))
+$originalBuildPolicy = $env:MAPSIM_EA_BUILD
+$env:MAPSIM_EA_BUILD = ''
 New-Item -ItemType Directory -Force $Work | Out-Null
 
 $parseErrors = $null
@@ -60,7 +61,7 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.7\.1'") "menu version is 1.7.1 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.7\.2'") "menu version is 1.7.2 ($($versionLine.Trim()))"
 
 # The licence handoff. An argument list is not a private channel: every process on
 # the machine can read a command line, and Windows copies it into the log of
@@ -95,11 +96,15 @@ Assert ($cat.default -eq 'x64-regular') "default target: $($cat.default)"
 Assert ($cat.rows.Count -eq 4) "four CPU targets listed ($($cat.rows.Count))"
 $reg = @($cat.rows | Where-Object { $_.id -eq 'x64-regular' })[0]
 Assert ($reg.present) 'x64-regular is published'
-Assert ($reg.bytes -eq 773130) "its size is the packaged file's ($($reg.bytes))"
 $disk = Join-Path $RepoDir 'Expert\Builds\x64-regular\Mapsim_Assistance_Bot.ex5'
+Assert ($reg.bytes -eq (Get-Item $disk).Length) "its size matches the actual build ($($reg.bytes))"
+foreach ($entry in $cat.rows) {
+  Assert $entry.present "$($entry.id) is published"
+  Assert ((Get-EaFileSha256 (Join-Path $RepoDir $entry.path)) -eq $entry.sha256) "$($entry.id) digest matches"
+}
 Assert ((Get-EaFileSha256 $disk) -eq $reg.sha256) 'the digest in the manifest is the digest of the file'
 $avx = @($cat.rows | Where-Object { $_.id -eq 'avx2' })[0]
-Assert ((-not $avx.present) -and $avx.requires -contains 'avx2') 'avx2 is known, not published, and states its flags'
+Assert ($avx.present -and $avx.requires -contains 'avx2' -and $avx.requires -contains 'fma') 'avx2 is published with independently required FMA'
 Assert ($null -eq (Read-EaBuildCatalogue (Join-Path $Work 'nowhere'))) 'a missing catalogue reads as no catalogue'
 $garbage = Join-Path $Work 'garbage'
 New-Item -ItemType Directory -Force $garbage | Out-Null
@@ -126,27 +131,52 @@ $pLinuxAvx2 = [pscustomobject]@{ arch = 'AMD64'; name = 'test'; flags = @('avx',
 $pLinuxAvx512 = [pscustomobject]@{ arch = 'AMD64'; name = 'test'; flags = @('avx', 'avx2', 'fma', 'avx512f'); detectable = $true; why = 'flags from /proc/cpuinfo' }
 $pArm = [pscustomobject]@{ arch = 'ARM64'; name = 'test'; flags = @(); detectable = $true; why = 'ARM64 Windows runs x64 code by emulation and has no AVX instructions' }
 $pWindows = Get-EaCpuProfile
-Assert ($pWindows.detectable -eq $false) 'this Windows machine reports no CPU flags - and the menu knows it'
-Assert ($pWindows.arch -eq $env:PROCESSOR_ARCHITECTURE) "architecture read from the environment ($($pWindows.arch))"
+Assert ($pWindows.flags -notcontains 'fma' -or $pWindows.flags -contains 'avx') 'FMA is never offered without OS-enabled AVX'
+Write-Host "  measured CPU: $($pWindows.name), flags=$($pWindows.flags -join ','), detectable=$($pWindows.detectable)"
+$pUnknown = [pscustomobject]@{ arch='AMD64'; name='unknown'; flags=@(); detectable=$false; why='probe unavailable' }
+$nativeProbe = (Get-Command Get-EaWindowsCpuFlags).ScriptBlock
+try {
+  function Get-EaWindowsCpuFlags { throw 'simulated denied probe' }
+  $unavailable = Get-EaCpuProfile
+  if ($pWindows.arch -eq 'AMD64') { Assert (-not $unavailable.detectable) 'failed native probe is not invented support' }
+} finally { Set-Item Function:Get-EaWindowsCpuFlags $nativeProbe }
 
 Write-Host '--- 4. what each policy picks'
 function Pick($cat2, $prof, $req) { Select-EaBuild $cat2 $prof (Get-EaBuildPolicy $req) }
+$p = Pick $full $pLinuxAvx2 ''
+Assert ($p.row.id -eq 'avx2') "automatic default chooses verified AVX2: $($p.row.id)"
 $p = Pick $full $pWindows ''
-Assert ($p.row.id -eq 'x64-regular') "default on Windows: $($p.row.id) ($($p.kind))"
+$expected = 'x64-regular'
+if ($pWindows.detectable) {
+  if ($pWindows.flags -contains 'avx') { $expected = 'avx' }
+  if ($pWindows.flags -contains 'avx2' -and $pWindows.flags -contains 'fma') { $expected = 'avx2' }
+  if ($pWindows.flags -contains 'avx512f' -and $pWindows.flags -contains 'fma') { $expected = 'avx512' }
+}
+Assert ($p.row.id -eq $expected) "measured Windows CPU selects $expected"
 $p = Pick $full $pLinuxAvx2 'best'
 Assert ($p.row.id -eq 'avx2') "best on an AVX2 Linux box: $($p.row.id) ($($p.kind))"
 $p = Pick $full $pLinuxAvx512 'best'
 Assert ($p.row.id -eq 'avx512') "best on an AVX-512 box: $($p.row.id)"
 $p = Pick $full $pArm 'best'
 Assert ($p.row.id -eq 'x64-regular') "best on ARM64 (no AVX at all): $($p.row.id)"
-$p = Pick $full $pWindows 'best'
-Assert ($p.row.id -eq 'avx512' -and $p.kind -eq 'best-unverified') "best asked for on Windows: $($p.row.id), flagged unverified ($($p.kind))"
+$p = Pick $full $pUnknown 'best'
+Assert ($p.row.id -eq 'x64-regular' -and $p.kind -eq 'portable') 'unknown capabilities always fall back to portable'
+$p = Pick $full ([pscustomobject]@{detectable=$true;flags=@('avx','avx2')}) 'best'
+Assert ($p.row.id -eq 'avx') 'AVX2 without FMA must not select the AVX2+FMA build'
 $p = Pick $full $pLinuxAvx2 'avx2'
 Assert ($p.row.id -eq 'avx2' -and $p.kind -eq 'pin') "a typed target pins it: $($p.row.id)"
 $p = Pick $full $pLinuxAvx2 'pin:avx512'
-Assert ($p.row.id -eq 'avx512') 'pin: syntax works'
-$p = Pick $cat $pLinuxAvx2 'best'
-Assert ($p.row.id -eq 'x64-regular') "with only one build published, best still lands on it: $($p.row.id)"
+Assert ($null -eq $p.row) 'an incompatible pin is refused before installation'
+$p = Pick $full $pUnknown 'avx2'
+Assert ($null -eq $p.row) 'an unverified accelerated pin is refused'
+$one = [pscustomobject]@{default='x64-regular';rows=@($full.rows | Where-Object id -eq 'x64-regular')}
+$p = Pick $one $pLinuxAvx2 'best'
+Assert ($p.row.id -eq 'x64-regular') 'only a portable build published remains usable'
+$noPortable = [pscustomobject]@{default='x64-regular';rows=@($full.rows | Where-Object id -ne 'x64-regular')}
+$p = Pick $noPortable $pUnknown 'best'
+Assert ($null -eq $p.row) 'missing portable plus unknown capabilities fails closed'
+$p = Pick $noPortable $pLinuxAvx2 'portable'
+Assert ($null -eq $p.row) 'a missing portable target never silently selects AVX'
 $p = Pick $cat $pWindows 'not-a-target'
 Assert ($null -eq $p.row) 'an unknown target selects nothing rather than guessing'
 Assert ($p.why -match 'x64-regular') "and names what is published: $($p.why)"
@@ -154,7 +184,7 @@ $p = Pick (Read-EaBuildText @('default|x64-regular', 'x64-regular|0|10||||||')) 
 Assert ($null -eq $p.row -and $p.why -match 'no published build') "an empty catalogue says so: $($p.why)"
 
 Write-Host '--- 5. the policy knob'
-Assert ((Get-EaBuildPolicy '').mode -eq 'portable') 'no request means portable'
+Assert ((Get-EaBuildPolicy '').mode -eq 'best') 'no request means best verified support'
 Assert ((Get-EaBuildPolicy 'BEST').mode -eq 'best') 'best is case-insensitive'
 Assert ((Get-EaBuildPolicy 'portable').mode -eq 'portable') 'portable is explicit'
 Assert ((Get-EaBuildPolicy 'avx2').mode -eq 'pin') 'a target name is a pin'
@@ -173,7 +203,7 @@ $stamp = (Get-Date).ToString('yyyyMMdd')
 $now = (Get-Date).ToString('HH:mm:ss')
 "12:00:00.001 ; unrelated line" | Set-Content -Encoding Unicode (Join-Path $mql5 "Logs\$stamp.log")
 Assert ($null -eq (Get-EaLoadFault @($mql5))) 'a log without a refusal is no fault'
-"$now ; your CPU architecture does not allow to run the file 'x.ex5': AVX2 required, you have X64 only" |
+"$now ; your CPU architecture does not allow to run the file 'Mapsim_Assistance_Bot.ex5': AVX2 required, you have X64 only" |
   Add-Content -Encoding Unicode (Join-Path $mql5 "Logs\$stamp.log")
 New-Item -ItemType Directory -Force $ConfigDir | Out-Null
 "EA_VERSION=v24.0.48`nEA_TARGET=avx2`nEA_INSTALLED_AT=$([DateTimeOffset]::Now.AddSeconds(-3600).ToUnixTimeSeconds())" |
@@ -183,25 +213,114 @@ Assert ($fault -and $fault.fresh) 'a refusal written after the install is report
 "EA_VERSION=v24.0.48`nEA_TARGET=avx2`nEA_INSTALLED_AT=$([DateTimeOffset]::Now.ToUnixTimeSeconds())" |
   Set-Content -Encoding ASCII $EaState
 "f" | Set-Content -Encoding Unicode (Join-Path $mql5 "Logs\$stamp.log")
-"00:00:01.001 ; your CPU architecture does not allow to run the file 'x.ex5': AVX2 required, you have X64 only" |
+"00:00:01.001 ; your CPU architecture does not allow to run the file 'Mapsim_Assistance_Bot.ex5': AVX2 required, you have X64 only" |
   Add-Content -Encoding Unicode (Join-Path $mql5 "Logs\$stamp.log")
 $fault = Get-EaLoadFault @($mql5)
 Assert ($fault -and -not $fault.fresh) 'a refusal from before the install is stale, not a new failure'
 Assert ((Get-EaInstalledTarget) -eq 'avx2') "the installed target is read back from the state ($((Get-EaInstalledTarget)))"
 
+Write-Host '--- 6b. verified canonical installation with recoverable backups'
+$checked = Resolve-EaBuildFile $RepoDir $reg
+Assert ($checked.Length -eq $reg.bytes) 'actual portable file validates before fallback'
+$badRow = $reg.PSObject.Copy(); $badRow.sha256 = ('0' * 64)
+$refused = $false
+try { $null = Resolve-EaBuildFile $RepoDir $badRow } catch { $refused = $true }
+Assert $refused 'corrupt fallback digest is refused'
+$badRow = $reg.PSObject.Copy(); $badRow.path = '../outside.ex5'
+$refused = $false
+try { $null = Resolve-EaBuildFile $RepoDir $badRow } catch { $refused = $true }
+Assert $refused 'catalogue path traversal is refused'
+$experts = Join-Path $mql5 'Experts'
+$targetDir = Join-Path $experts $EaSubFolder
+New-Item -ItemType Directory -Force (Join-Path $targetDir 'avx512') | Out-Null
+Set-Content (Join-Path $targetDir 'avx512\old.ex5') 'old nested'
+Set-Content (Join-Path $experts 'Mapsim_Assistance_Bot_legacy.ex5') 'old flat'
+Set-Content (Join-Path $experts 'OtherExpert.ex5') 'unrelated'
+Install-EaFile $disk $mql5 $reg.sha256 $reg.bytes
+$installed = @(Get-ChildItem $targetDir -Recurse -Filter '*.ex5')
+Assert ($installed.Count -eq 1 -and $installed[0].Name -eq 'Mapsim_Assistance_Bot.ex5') 'exactly one canonical build remains active'
+Assert ((Get-EaFileSha256 $installed[0].FullName) -eq $reg.sha256) 'installed digest is read back'
+Assert (Test-Path (Join-Path $experts 'OtherExpert.ex5')) 'unrelated Experts are preserved'
+Assert (@(Get-ChildItem (Join-Path $ConfigDir 'ea-backups') -Recurse -Filter '*.ex5').Count -eq 2) 'stale variants are backed up outside Experts'
+Install-EaFile $disk $mql5 $reg.sha256 $reg.bytes
+Assert (@(Get-ChildItem $targetDir -Recurse -Filter '*.ex5').Count -eq 1) 'repeat install atomically replaces canonical file'
+$refused = $false
+try { Install-EaFile $disk $mql5 ('0' * 64) $reg.bytes } catch { $refused = $true }
+Assert ($refused -and (Get-EaFileSha256 $installed[0].FullName) -eq $reg.sha256) 'rejected source preserves working file'
+Set-Content -Encoding Unicode (Join-Path $mql5 "Logs\$stamp.log") "$now ; your CPU architecture does not allow to run the file 'Unrelated.ex5': AVX2 required"
+Assert ($null -eq (Get-EaLoadFault @($mql5))) 'another Expert cannot trigger Mapsim fallback'
+
+Write-Host '--- 6c. unattended installation targets only saved terminals'
+$script:MapsimLang = 'en'
+& {
+  $selected = Join-Path $Work 'selected terminal/MQL5'
+  $unselected = Join-Path $Work 'new terminal/MQL5'
+  New-Item -ItemType Directory -Force $selected, $unselected | Out-Null
+  $script:DownloadCalls = 0
+  $script:MalformedCatalogue = $false
+  function Find-Mql5Folders { return @($selected, $unselected) }
+  function Get-EaTagDrift { param($Version); return '' }
+  function Invoke-WebRequest { param($Uri, $OutFile, $TimeoutSec, [switch]$UseBasicParsing); $script:DownloadCalls++ }
+  function Expand-Archive {
+    param($Path, $DestinationPath, [switch]$Force)
+    $builds = Join-Path $DestinationPath 'fixture/Expert/Builds'
+    New-Item -ItemType Directory -Force (Join-Path $builds 'x64-regular'), (Join-Path $DestinationPath 'fixture/Expert/Meta_trader_5/Include') | Out-Null
+    Copy-Item -LiteralPath $disk -Destination (Join-Path $builds 'x64-regular/Mapsim_Assistance_Bot.ex5')
+    if ($script:MalformedCatalogue) { Set-Content (Join-Path $builds 'targets.env') 'invalid catalogue' }
+    else { Copy-Item -LiteralPath (Join-Path $RepoDir 'Expert/Builds/targets.env') -Destination $builds }
+  }
+  Set-Content -Encoding UTF8 $EaState "EA_VERSION=v24.0.48`nEA_MQL5=$selected"
+  Install-Ea 'v24.0.49' -Auto -Build portable
+  $destination = Join-Path $selected 'Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5'
+  Assert ((Get-EaFileSha256 $destination) -eq $reg.sha256) 'unattended install updates the saved terminal'
+  Assert (-not (Test-Path (Join-Path $unselected 'Experts'))) 'newly discovered unselected terminal stays untouched'
+  Assert (@(Get-EaSelectedFolders).Count -eq 1 -and (Get-EaSelectedFolders) -eq $selected) 'selected terminal is read back from installed state'
+  $stateHash = (Get-FileHash -LiteralPath $EaState).Hash
+  $script:MalformedCatalogue = $true
+  $refused = $false
+  try { Install-Ea 'v24.0.49' -Auto -Build portable } catch { $refused = $true }
+  Assert $refused 'present but malformed catalogue never uses legacy fallback'
+  Assert ((Get-EaFileSha256 $destination) -eq $reg.sha256 -and (Get-FileHash -LiteralPath $EaState).Hash -eq $stateHash) 'malformed catalogue preserves installed EA and state'
+  Set-Content -Encoding UTF8 $EaState 'EA_VERSION=v24.0.49'
+  $before = $script:DownloadCalls
+  function Write-MapsimError { param($Text, $Kind) }
+  Install-Ea 'v24.0.49' -Auto -Build portable
+  Assert ($script:DownloadCalls -eq $before) 'missing saved selection stops before downloading'
+}
+
 Write-Host '--- 7. the Persian screen says all of it in Persian'
+$script:MapsimLang = 'fa'
 $lines = @(
+  'Invalid Expert build metadata.',
+  'Expert source integrity verification failed.',
+  'Expert staging verification failed.',
+  'Installed Expert read-back failed.',
+  'The Expert catalogue is present but invalid; installation refused.',
+  'The avx2 build does not match its published size and digest.',
+  'Invalid Agent binary filename in manifest.',
+  'Agent staging digest mismatch.',
+  'Installed Agent digest read-back failed.',
+  'Installed Agent version read-back failed.',
+  'Agent update failed: Installed Agent version read-back failed.',
+  'Dashboard autostart',
+  'Agent renewal task',
+  'Close and reopen the menu to run the installed update.',
+  'Agent update was not applied; the existing standalone version is retained.',
+  'The existing Agent renewal task could not be reconciled.',
+  'No previously selected MT5 folder is available; select a terminal in the Expert menu.',
+  'Invalid terminal selection; nothing was changed.',
   'published builds   : x64-regular, avx2',
   'chosen build       : avx2 (773130 bytes)',
   'portable fallback  : available (773130 bytes)',
   'this machine gets : x64-regular',
   'installed build   : avx2',
   'asked for the avx2 build',
-  'no x64-regular build is published, so the most portable one available (avx2) was taken',
+  'the portable build is missing; no accelerated build can substitute for it',
+  'no published build has verified support on this machine',
+  'the avx512 requirements are not verified on this machine',
   "no published build called 'avx512' (published: x64-regular, avx2)",
   'this CPU reports avx2+fma, and no published build asks for more',
-  "Windows reports no CPU instruction flags to a script; the most specific published build (avx2) was tried and MetaTrader's log decides",
-  'ARM64 Windows runs x64 code by emulation and has no AVX instructions; the most specific published build (avx512) was tried and MetaTrader''s log decides',
+  'ARM64 emulation uses the portable build conservatively',
   'this CPU cannot run the avx2 build - it needs AVX2.',
   'falling back to the portable build (x64-regular) ...',
   'the portable build is installed instead (x64-regular).',
@@ -213,8 +332,8 @@ $lines = @(
   'the catalogue names Expert/Builds/avx/Mapsim_Assistance_Bot.ex5, which the v24.0.48 package does not contain.',
   'published Expert builds:',
   'the default build runs on every 64-bit CPU',
-  'Windows cannot read the CPU instruction flags, so the portable build is the default here.',
-  'Mapsim_BOT -ExpertBuild best installs the most capable build MetaTrader has published.',
+  'CPU instruction-set detection unavailable; using the portable build',
+  'Mapsim_BOT -ExpertBuild best installs the best build with verified CPU support.',
   'this version carries no build catalogue - the packaged Expert is installed as it is.',
   'restart MetaTrader 5 and attach the Expert again.',
   'if MetaTrader still refuses this build, the portable one replaces it on the next run.',
@@ -248,6 +367,8 @@ foreach ($rule in $script:FaRules) {
 }
 
 Write-Host ''
+$env:MAPSIM_EA_BUILD = $originalBuildPolicy
+Remove-Item -LiteralPath $Work -Recurse -Force
 if ($fails -gt 0) { Write-Host "harness failed: $fails problem(s)." -ForegroundColor Red; exit 1 }
 Write-Host 'harness ok: the catalogue, the selector, the terminal read-back and the Persian screen all answer correctly.'
 exit 0

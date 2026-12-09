@@ -12,16 +12,46 @@ on:
     paths:
       - "Expert/**"
       - "Tools/ea-builds.ps1"
+      - "Tools/test_menu*.ps1"
+      - "Tools/test_menu*.sh"
+      - "Dashboard_Release/mapsim-menu.*"
       - ".github/workflows/ea-builds.yml"
   pull_request:
     paths:
       - "Expert/**"
       - "Tools/ea-builds.ps1"
+      - "Tools/test_menu*.ps1"
+      - "Tools/test_menu*.sh"
+      - "Dashboard_Release/mapsim-menu.*"
 
 permissions:
   contents: read
 
 jobs:
+  menu-regressions:
+    name: menu regression tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Windows PowerShell selection and Agent upgrade tests
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          & ./Tools/test_menu_170.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./Tools/test_menu_agent.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: POSIX selection and installation tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          sh -n Dashboard_Release/mapsim-menu.sh
+          sh Tools/test_menu_170.sh
+
   verify:
     name: verify the Expert build catalogue
     runs-on: ubuntu-latest

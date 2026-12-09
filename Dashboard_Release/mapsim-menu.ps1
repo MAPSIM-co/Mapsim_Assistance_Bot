@@ -42,7 +42,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # 1.7.1: nothing in this file changed - it has piped the serial to the Agent for
 # a long time - but the two menu files are one program and carry one version, so
 # the handoff fix in mapsim-menu.sh moves this number with it.
-$MapsimMenuVersion = '1.7.1'
+$MapsimMenuVersion = '1.7.2'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -172,6 +172,22 @@ $script:FaText = @{
   'Version'                           = 'نسخه'
   'Menu'                              = 'منو'
   'Service'                           = 'اجرای خودکار'
+  'Dashboard autostart'               = 'اجرای خودکار داشبورد'
+  'Agent renewal task'                = 'زمان‌بند تمدید Agent'
+  'Close and reopen the menu to run the installed update.' = 'برای اجرای بروزرسانی نصب‌شده، منو را ببندید و دوباره باز کنید.'
+  'Agent update was not applied; the existing standalone version is retained.' = 'بروزرسانی Agent اعمال نشد؛ نسخهٔ مستقل موجود حفظ شد.'
+  'The existing Agent renewal task could not be reconciled.' = 'اصلاح زمان‌بند تمدید Agent موجود انجام نشد.'
+  'No previously selected MT5 folder is available; select a terminal in the Expert menu.' = 'پوشهٔ متاتریدر انتخاب‌شدهٔ قبلی در دسترس نیست؛ ترمینال را در منوی اکسپرت انتخاب کنید.'
+  'Invalid terminal selection; nothing was changed.' = 'انتخاب ترمینال نامعتبر است؛ چیزی تغییر نکرد.'
+  'Invalid Expert build metadata.' = 'اطلاعات بیلد اکسپرت نامعتبر است.'
+  'Expert source integrity verification failed.' = 'بررسی صحت فایل مبدأ اکسپرت ناموفق بود.'
+  'Expert staging verification failed.' = 'بررسی فایل آماده‌شدهٔ اکسپرت ناموفق بود.'
+  'Installed Expert read-back failed.' = 'بررسی مجدد اکسپرت نصب‌شده ناموفق بود.'
+  'The Expert catalogue is present but invalid; installation refused.' = 'فهرست بیلدهای اکسپرت موجود ولی نامعتبر است؛ نصب رد شد.'
+  'Invalid Agent binary filename in manifest.' = 'نام فایل اجرایی Agent در manifest نامعتبر است.'
+  'Agent staging digest mismatch.' = 'هاش فایل آماده‌شدهٔ Agent مطابقت ندارد.'
+  'Installed Agent digest read-back failed.' = 'بررسی مجدد هاش Agent نصب‌شده ناموفق بود.'
+  'Installed Agent version read-back failed.' = 'بررسی مجدد نسخهٔ Agent نصب‌شده ناموفق بود.'
   'Expert'                            = 'اکسپرت'
   'License'                           = 'لایسنس'
   'Access'                            = 'دسترسی'
@@ -218,12 +234,12 @@ $script:FaText = @{
   'Expert version'                    = 'نسخهٔ اکسپرت'
   'everything is up to date'          = 'همه چیز به‌روز است'
   'the update pass is running, please wait ...' = 'بروزرسانی در حال اجراست، لطفاً صبر کنید ...'
-  'new versions installed - reopen the dashboard to use them.' = 'نسخه‌های جدید نصب شدند — برای استفاده، داشبورد را دوباره اجرا کنید.'
+  'update pass finished - check each component result above.' = 'بررسی بروزرسانی پایان یافت؛ نتیجهٔ هر مؤلفه را در بالا بررسی کنید.'
   'hourly update task installed (checks GitHub every hour).' = 'زمان‌بند بروزرسانی ساعتی نصب شد (هر ساعت گیت‌هاب را بررسی می‌کند).'
   'hourly update task removed.'       = 'زمان‌بند بروزرسانی ساعتی حذف شد.'
   'GitHub could not be checked - the versions above may be old.' = 'گیت‌هاب بررسی نشد — نسخه‌های بالا ممکن است قدیمی باشند.'
   'Mapsim updates'                    = 'بروزرسانی‌های Mapsim'
-  'applies to: the dashboard, the Expert Advisor and the menu itself' = 'شمول: داشبورد، اکسپرت ادوایزر و خودِ منو'
+  'applies to: the dashboard, the Agent, the Expert Advisor and the menu itself' = 'شمول: داشبورد، Agent، اکسپرت ادوایزر و خودِ منو'
   'hourly background check: installed' = 'بررسی پس‌زمینهٔ ساعتی: نصب است'
   'hourly background check: not installed' = 'بررسی پس‌زمینهٔ ساعتی: نصب نیست'
   '2) auto   - install a new version automatically, at menu start and every hour' = '۲) خودکار — نسخهٔ جدید را خودکار نصب کن، هم در شروع منو و هم هر ساعت'
@@ -322,7 +338,7 @@ $script:FaText = @{
   'the Agent script is used instead - it needs Python 3 on this machine.' = 'اسکریپت Agent استفاده می‌شود — این راه به Python 3 روی این سیستم نیاز دارد.'
   'the standalone Agent needs no Python - run the licence install again once GitHub is reachable.' = 'Agent مستقل به Python نیاز ندارد — پس از دسترسی به GitHub دوباره نصب لایسنس را اجرا کنید.'
   'the licence Agent is not available - automatic refresh was not installed.' = 'Agent لایسنس در دسترس نیست — به‌روزرسانی خودکار نصب نشد.'
-  'automatic licence refresh is installed (every hour).' = 'به‌روزرسانی خودکار لایسنس نصب است (هر ساعت).'
+  'Agent renewal action is configured; the schedule state is unchanged.' = 'فرمان تمدید Agent تنظیم شده است؛ وضعیت زمان‌بند تغییر نکرده است.'
   'the EA reads the licence from <MQL5>\Files\MapsimLive.' = 'اکسپرت لایسنس را از <MQL5>\Files\MapsimLive می‌خواند.'
   'MQL5 folder (empty = find it automatically)' = 'مسیر پوشه MQL5 (خالی = جستجوی خودکار)'
   'continue with the activation anyway? (y/n)' = 'بدون آن هم فعال‌سازی ادامه یابد؟ (y/N)'
@@ -546,13 +562,14 @@ $script:FaText = @{
   'this version carries no build catalogue - the packaged Expert is installed as it is.' = 'این نسخه فهرست بیلد ندارد — اکسپرت بسته‌بندی‌شده همان‌طور که هست نصب می‌شود.'
   'the default build runs on every 64-bit CPU' = 'بیلد پیش‌فرض روی همهٔ پردازنده‌های ۶۴بیتی اجرا می‌شود'
   'this CPU reports no accelerated instruction set, so the portable build is the only one it can run' = 'این پردازنده هیچ مجموعه‌دستور شتاب‌دهنده‌ای را گزارش نمی‌کند، پس بیلد قابل‌حمل تنها بیلدی است که می‌تواند اجرا کند'
-  'Windows reports no CPU instruction flags to a script' = 'ویندوز پرچم‌های دستورات پردازنده را در اختیار اسکریپت نمی‌گذارد'
-  'ARM64 Windows runs x64 code by emulation and has no AVX instructions' = 'ویندوز ARM64 کد x64 را با شبیه‌سازی اجرا می‌کند و دستورات AVX ندارد'
+  'ARM64 emulation uses the portable build conservatively' = 'برای شبیه‌سازی ARM64، بیلد قابل‌حمل با احتیاط انتخاب می‌شود'
+  'the portable build is missing; no accelerated build can substitute for it' = 'بیلد قابل‌حمل موجود نیست؛ هیچ بیلد شتاب‌یافته‌ای جایگزین آن نمی‌شود'
+  'no published build has verified support on this machine' = 'پشتیبانی این دستگاه از هیچ بیلد منتشرشده‌ای تأیید نشده است'
   'the catalogue lists no published build' = 'فهرست بیلد، بیلد منتشرشده‌ای را نشان نمی‌دهد'
   'restart MetaTrader 5 and attach the Expert again.' = 'متاتریدر ۵ را دوباره باز کنید و اکسپرت را دوباره به چارت بیندازید.'
   'if MetaTrader still refuses this build, the portable one replaces it on the next run.' = 'اگر متاتریدر هنوز این بیلد را رد می‌کند، در اجرای بعدی نسخهٔ قابل‌حمل جایش می‌گیرد.'
-  'Windows cannot read the CPU instruction flags, so the portable build is the default here.' = 'ویندوز نمی‌تواند پرچم‌های دستورات پردازنده را بخواند، پس بیلد قابل‌حمل پیش‌فرض است.'
-  'Mapsim_BOT -ExpertBuild best installs the most capable build MetaTrader has published.' = 'با Mapsim_BOT -ExpertBuild best توانمندترین بیلدی که متاتریدر منتشر کرده نصب می‌شود.'
+  'CPU instruction-set detection unavailable; using the portable build' = 'تشخیص مجموعه‌دستور پردازنده در دسترس نیست؛ بیلد قابل‌حمل انتخاب می‌شود'
+  'Mapsim_BOT -ExpertBuild best installs the best build with verified CPU support.' = 'با Mapsim_BOT -ExpertBuild best بهترین بیلدی که پشتیبانی پردازنده از آن تأیید شده نصب می‌شود.'
   # The verdict words the dashboard's own licence check prints (lease_gate).
   # message= lines: the same titles the dashboard notice page shows.
   # action= lines: the same next steps, word for word from lease_gate.
@@ -616,8 +633,10 @@ $script:FaRules = @(
   # file or a digest and stay English on purpose: a customer sends them to support.
   @{ p = '^no licence Agent release could be read from GitHub\.$'; r = 'هیچ انتشاری از Agent لایسنس از GitHub خوانده نشد.' }
   @{ p = '^no Agent build exists for a 32-bit Windows\.$'; r = 'برای ویندوز ۳۲ بیتی ساختی از Agent وجود ندارد.' }
-  @{ p = '^the release has no windows-x64 build\.$'; r = 'در این انتشار ساختی برای windows-x64 نیست.' }
+  @{ p = '^the release has no unique windows-x64 build\.$'; r = 'این انتشار دقیقاً یک بیلد windows-x64 معتبر ندارد.' }
   @{ p = '^checksum mismatch for (.+)$'; r = 'هاش {0} با manifest مطابق نیست.' }
+  @{ p = '^The (.+) build does not match its published size and digest\.$'; r = 'حجم و هاش بیلد {0} با اطلاعات انتشار مطابقت ندارد.' }
+  @{ p = '^Agent update failed: (.+)$'; r = 'بروزرسانی Agent ناموفق بود: {0}' }
   @{ p = '^running \(pid (\d+)\)$'; r = 'در حال اجرا (شناسه {0})' }
   @{ p = '^pid (\d+), port (\d+)$'; r = 'شناسه {0}، پورت {1}' }
   @{ p = '^installed \((.+)\)$'; r = 'نصب‌شده ({0})' }
@@ -709,10 +728,9 @@ $script:FaRules = @(
   @{ p = '^installed build\s*:\s*(.+)$'; r = 'بیلد نصب‌شده: {0}' }
   @{ p = '^Expert files in (.+) :$'; r = 'فایل‌های اکسپرت در {0}:' }
   @{ p = '^asked for the ([\w.-]+) build$'; r = 'بیلد {0} درخواست شده است' }
-  @{ p = '^no ([\w.-]+) build is published, so the most portable one available \(([\w.-]+)\) was taken$'; r = 'بیلد {0} منتشر نشده، پس قابل‌حمل‌ترین بیلد موجود ({1}) انتخاب شد' }
+  @{ p = '^the ([\w.-]+) requirements are not verified on this machine$'; r = 'پشتیبانی این دستگاه از پیش‌نیازهای {0} تأیید نشده است' }
   @{ p = "^no published build called '([^']+)' \(published: (.+)\)$"; r = 'بیلدی به نام {0} منتشر نشده (منتشرشده: {1})' }
   @{ p = '^this CPU reports ([^,]+), and no published build asks for more$'; r = 'این پردازنده از {0} پشتیبانی می‌کند و هیچ بیلد منتشرشده‌ای بیشتر لازم ندارد' }
-  @{ p = '^(.+); the most specific published build \(([\w.-]+)\) was tried and MetaTrader''s log decides$'; r = '{0} — خاص‌ترین بیلد منتشرشده ({1}) امتحان شد و لاگِ خودِ متاتریدر تصمیم می‌گیرد' }
   @{ p = '^this CPU cannot run the ([\w.-]+) build - it needs ([A-Za-z0-9]+)\.$'; r = 'این پردازنده بیلد {0} را اجرا نمی‌کند — به {1} نیاز دارد.' }
   @{ p = '^falling back to the portable build \(([\w.-]+)\) \.{3}$'; r = 'در حال بازگشت به بیلد قابل‌حمل ({0}) ...' }
   @{ p = '^the portable build is installed instead \(([\w.-]+)\)\.$'; r = 'بیلد قابل‌حمل به‌جای آن نصب شد ({0}).' }
@@ -1197,20 +1215,17 @@ function Get-AgentRelease {
   return $script:AgentRelease
 }
 
-# The version the installed binary reports. Written by Install-AgentBinary after it
-# started the file; a build someone copied in by hand is asked once and the answer
-# is kept, so an upgrade check never has to guess. '' when there is no exe.
+# Probe the executable itself; a sidecar is not version evidence. Cache the answer
+# against the file digest so a replacement invalidates it. Empty means unavailable.
 function Get-AgentBinaryVersion {
   if (-not (Test-Path $AgentExe)) { return '' }
-  $side = Join-Path $AgentDir 'dist\agent.version'
-  if (Test-Path $side) {
-    $v = ([string](Get-Content -Path $side -First 1 -ErrorAction SilentlyContinue)).Trim()
-    if ($v) { return $v }
-  }
+  $digest = (Get-FileHash -LiteralPath $AgentExe -Algorithm SHA256).Hash
+  if ($script:AgentVersionProbe -and $script:AgentVersionProbe.sha -eq $digest) { return $script:AgentVersionProbe.version }
   $answer = Invoke-AgentQuiet $AgentExe @('--version')
-  if ($answer.Text -match '(?m)(\d+\.\d+\.\d+)') {
-    try { Set-Content -Path $side -Value $Matches[1] -Encoding ASCII } catch { }
-    return $Matches[1]
+  if ($answer.Code -eq 0 -and $answer.Text -match '(?m)\b(\d+\.\d+\.\d+)\s*$') {
+    $v = $Matches[1]
+    $script:AgentVersionProbe = @{ sha = $digest; version = $v }
+    return $v
   }
   return ''
 }
@@ -1247,9 +1262,17 @@ function Copy-DownloadMark([string]$From, [string]$To) {
 # kept in $script:AgentBinaryError so the fallback can name it, instead of telling
 # a customer their machine is missing software they never agreed to install. One
 # window asks for the Agent many times, so the answer is looked up once.
-function Install-AgentBinary {
+function Install-AgentBinary([switch]$Force) {
+  if ($Force) {
+    $script:AgentBinaryDone = $false
+    $script:AgentRelease = $null
+    $script:AgentVersionProbe = $null
+  }
   if ($script:AgentBinaryDone) { return [bool]$script:AgentBinaryOk }
   $script:AgentBinaryDone = $true
+  $script:AgentBinaryOk = $false
+  $script:AgentBinaryError = ''
+  $script:AgentUpdateOutcome = 'failed'
   if (-not (Get-AgentAssetLabel)) {
     $script:AgentBinaryError = 'no Agent build exists for a 32-bit Windows.'
     return $false
@@ -1265,11 +1288,15 @@ function Install-AgentBinary {
   # checkout): leave the installed file alone rather than downgrading it.
   if ((Test-Path $AgentExe) -and $have -and -not (Test-NewerDashboardVersion $version $have)) {
     $script:AgentBinaryOk = $true
+    $script:AgentUpdateOutcome = 'current'
     return $true
   }
   $base = "https://github.com/$Repo/releases/download/$($rel.tag)"
   $manifestName = "mapsim-agent-$version-manifest.json"
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+  $staged = $null
+  $replaced = $false
+  $hadExisting = Test-Path -LiteralPath $AgentExe
   New-Item -ItemType Directory -Force $tmp | Out-Null
   try {
     Invoke-WebRequest -Uri "$base/$manifestName" -OutFile (Join-Path $tmp $manifestName) -TimeoutSec 60 -UseBasicParsing
@@ -1280,11 +1307,14 @@ function Install-AgentBinary {
     if (-not $manifest -or [string]$manifest.version -ne $version) {
       throw "the published manifest does not report version $version."
     }
-    $row = @($manifest.artifacts | Where-Object { [string]$_.label -eq 'windows-x64' }) | Select-Object -First 1
-    if (-not $row) { throw 'the release has no windows-x64 build.' }
+    $rows = @($manifest.artifacts | Where-Object { [string]$_.label -eq 'windows-x64' })
+    if ($rows.Count -ne 1) { throw 'the release has no unique windows-x64 build.' }
+    $row = $rows[0]
     $asset = [string]$row.name
-    $want = ([string]$row.sha256).ToLower()
-    if ($want.Length -ne 64) { throw "the manifest carries no usable digest for $asset." }
+    $want = ([string]$row.sha256).ToLowerInvariant()
+    if ($asset -cne 'mapsim-license-agent-windows-x64.zip' -or $want -notmatch '^[a-f0-9]{64}$') {
+      throw "the manifest carries no usable digest or filename for $asset."
+    }
     Write-Host "downloading the licence Agent $version ($asset) ..."
     Invoke-WebRequest -Uri "$base/$asset" -OutFile (Join-Path $tmp $asset) -TimeoutSec 600 -UseBasicParsing
     $actual = (Get-FileHash -Path (Join-Path $tmp $asset) -Algorithm SHA256).Hash.ToLower()
@@ -1303,48 +1333,61 @@ function Install-AgentBinary {
     }
     Expand-Archive -Path (Join-Path $tmp $asset) -DestinationPath (Join-Path $tmp 'x') -Force
     $wantName = [string]$row.binary
-    if (-not $wantName) { $wantName = 'mapsim-license-agent.exe' }
-    $found = @(Get-ChildItem -Path (Join-Path $tmp 'x') -Recurse -Filter $wantName -ErrorAction SilentlyContinue)
-    if ($found.Count -eq 0) { throw "$asset does not contain $wantName." }
+    if ($wantName -cne 'mapsim-license-agent.exe') { throw 'Invalid Agent binary filename in manifest.' }
+    $found = @(Get-ChildItem -Path (Join-Path $tmp 'x') -Recurse -File -Filter $wantName -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { throw "$asset does not contain exactly one $wantName." }
     $new = $found[0]
     $binWant = ([string]$row.binary_sha256).ToLower()
     $binActual = (Get-FileHash -Path $new.FullName -Algorithm SHA256).Hash.ToLower()
-    if ($binWant -and $binActual -ne $binWant) {
+    if ($binWant -notmatch '^[a-f0-9]{64}$' -or $binActual -ne $binWant) {
       throw "the $wantName inside $asset is not the file the build recorded."
     }
     $answer = Invoke-AgentQuiet $new.FullName @('--version')
-    if ($answer.Code -ne 0 -or $answer.Text -notmatch [regex]::Escape($version)) {
+    if ($answer.Code -ne 0 -or $answer.Text -notmatch ('(?m)\b' + [regex]::Escape($version) + '\s*$')) {
       throw "the downloaded Agent reports '$($answer.Text.Trim())' instead of $version."
     }
     $distDir = Split-Path $AgentExe -Parent
     New-Item -ItemType Directory -Force $distDir | Out-Null
-    $staged = "$AgentExe.new"
-    Remove-Item -Force $staged -ErrorAction SilentlyContinue
-    Copy-Item -Force $new.FullName $staged
+    $staged = "$AgentExe.$([guid]::NewGuid().ToString('N')).new"
+    Copy-Item -LiteralPath $new.FullName -Destination $staged -ErrorAction Stop
     Copy-DownloadMark (Join-Path $tmp $asset) $staged
-    if (Test-Path $AgentExe) {
-      # The hourly refresh task can be mid-run. Losing a working Agent to a
-      # sharing violation is worse than staying one version behind, so the old
-      # file is kept and the reason is said out loud.
-      Remove-Item -Force $AgentExe -ErrorAction SilentlyContinue
-      if (Test-Path $AgentExe) {
-        Remove-Item -Force $staged -ErrorAction SilentlyContinue
-        Write-MapsimError "warning: the licence Agent is in use - version $have keeps running." 'WARN'
-        $script:AgentBinaryOk = $true
-        return $true
-      }
+    if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLowerInvariant() -ne $binWant) { throw 'Agent staging digest mismatch.' }
+    if ($hadExisting) {
+      [IO.File]::Replace($staged, $AgentExe, "$AgentExe.previous")
+    } else { [IO.File]::Move($staged, $AgentExe) }
+    $replaced = $true
+    $script:AgentLauncher = $null
+    $script:AgentVersionProbe = $null
+    if ((Get-FileHash -LiteralPath $AgentExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $binWant) {
+      throw 'Installed Agent digest read-back failed.'
     }
-    Move-Item -Force $staged $AgentExe
+    if ((Get-AgentBinaryVersion) -ne $version) { throw 'Installed Agent version read-back failed.' }
     Set-Content -Path (Join-Path $distDir 'agent.version') -Value $version -Encoding ASCII
     $script:AgentBinaryOk = $true
+    $script:AgentUpdateOutcome = 'updated'
     Write-Host "the licence Agent $version is installed."
     if ($have -and $have -ne $version) { Write-Host "  (replaced $have)" }
     return $true
   } catch {
     $script:AgentBinaryError = $_.Exception.Message
+    if ($replaced) {
+      try {
+        if ($hadExisting) {
+          [IO.File]::Replace("$AgentExe.previous", $AgentExe, [NullString]::Value)
+        } else {
+          # No previous installation: remove the rejected EXE from the active path.
+          [IO.File]::Move($AgentExe, $staged)
+        }
+      } catch {
+        $script:AgentBinaryError += " Rollback failed: $($_.Exception.Message)"
+      }
+      $script:AgentLauncher = $null
+      $script:AgentVersionProbe = $null
+    }
     $script:AgentBinaryOk = $false
     return $false
   } finally {
+    if ($staged -and (Test-Path -LiteralPath $staged)) { Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue }
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
   }
 }
@@ -1398,14 +1441,37 @@ function Install-AgentScript {
 # The standalone binary first, the script only when there is no binary to install.
 # An install that ends on the script route says so and says why, because that
 # route needs Python 3 - the dependency the standalone build exists to remove.
-function Install-Agent {
-  if (Install-AgentBinary) { return $true }
-  if (Test-Path $AgentExe) { return $true }
-  $why = $script:AgentBinaryError
-  if (-not $why) { $why = 'the standalone Agent could not be installed.' }
-  Write-MapsimError "warning: $why" 'WARN'
-  Write-Host 'the Agent script is used instead - it needs Python 3 on this machine.'
-  return Install-AgentScript
+function Install-Agent([switch]$Force) {
+  $ok = Install-AgentBinary -Force:$Force
+  if (-not $ok) {
+    $why = $script:AgentBinaryError
+    if (-not $why) { $why = 'the standalone Agent could not be installed.' }
+    Write-MapsimError "warning: $why" 'WARN'
+    if ((Test-Path $AgentExe) -and (Get-AgentBinaryVersion)) {
+      $script:AgentUpdateOutcome = 'retained-existing'
+      Write-Host 'Agent update was not applied; the existing standalone version is retained.'
+      $ok = $true
+    } else {
+      Write-Host 'the Agent script is used instead - it needs Python 3 on this machine.'
+      $ok = Install-AgentScript
+      $script:AgentUpdateOutcome = 'script-fallback'
+    }
+  }
+  if ($ok) {
+    $script:AgentLauncher = $null
+    if (-not (Sync-AgentTask -Quiet -ExistingOnly)) {
+      Write-MapsimError 'The existing Agent renewal task could not be reconciled.' 'WARN'
+    }
+  }
+  return [bool]$ok
+}
+
+function Update-AgentComponent {
+  if (-not (Test-AgentPresent)) { return }
+  try {
+    $null = Install-Agent -Force
+    Write-UpdateLog "Agent update outcome: $script:AgentUpdateOutcome"
+  } catch { Write-MapsimError "Agent update failed: $($_.Exception.Message)" 'WARN' }
 }
 
 # A real Python 3, never the Microsoft Store alias. `Get-Command python` answers
@@ -1455,12 +1521,12 @@ function Get-AgentLauncher([switch]$Quiet) {
   # The cache is only trusted while the file it names still exists: an upgrade that
   # replaces agent\dist mid-window must not leave the rest of the screen calling a
   # path that has been deleted.
-  if ($script:AgentLauncher -and (Test-Path $script:AgentLauncher.File)) { return $script:AgentLauncher }
-  $script:AgentLauncher = $null
   if (Test-Path $AgentExe) {
     $script:AgentLauncher = @{ File = $AgentExe; Args = @() }
     return $script:AgentLauncher
   }
+  if ($script:AgentLauncher -and (Test-Path $AgentPy) -and (Test-Path $script:AgentLauncher.File)) { return $script:AgentLauncher }
+  $script:AgentLauncher = $null
   if ((Test-Path $AgentPy) -and -not (Get-PythonExe)) {
     if (Install-AgentBinary -and (Test-Path $AgentExe)) {
       $script:AgentLauncher = @{ File = $AgentExe; Args = @() }
@@ -1874,16 +1940,23 @@ function Get-AgentAction {
 }
 
 # The command the installed task really runs, read back from its own definition.
-# `schtasks /Query /FO LIST` shows no action at all; the XML does. The two elements
-# are matched as text because the task scheduler's XML namespace makes property
-# access unreliable, and schtasks writes the executable path back quoted.
+# `schtasks /Query /FO LIST` omits the action; XML includes it. Namespace-independent
+# XPath selects exactly one Exec action and InnerText decodes entities in its paths.
 function Get-AgentTaskPaths {
   $answer = Invoke-AgentQuiet 'schtasks.exe' @('/Query', '/TN', $AgentTaskName, '/XML')
   if ($answer.Code -ne 0) { return $null }
   $command = ''
   $arguments = ''
-  if ($answer.Text -match '(?is)<Command>(.*?)</Command>') { $command = ([string]$Matches[1]).Trim().Trim('"') }
-  if ($answer.Text -match '(?is)<Arguments>(.*?)</Arguments>') { $arguments = ([string]$Matches[1]).Trim() }
+  try {
+    $xml = New-Object System.Xml.XmlDocument
+    $xml.XmlResolver = $null
+    $xml.LoadXml($answer.Text)
+    $exec = $xml.SelectSingleNode('/*[local-name()="Task"]/*[local-name()="Actions"]/*[local-name()="Exec"]')
+    if (-not $exec -or $exec.ParentNode.ChildNodes.Count -ne 1) { return $null }
+    $command = $exec.SelectSingleNode('*[local-name()="Command"]').InnerText.Trim().Trim('"')
+    $argsNode = $exec.SelectSingleNode('*[local-name()="Arguments"]')
+    if ($argsNode) { $arguments = $argsNode.InnerText.Trim() }
+  } catch { return $null }
   if (-not $command) { return $null }
   return @{ File = $command; Args = $arguments }
 }
@@ -1908,19 +1981,28 @@ function New-AgentTask {
 # right file. Idempotent, because both the installer and the switch call it: an
 # upgrade that moves the Agent from a script to a binary has to move the task with
 # it, or the machine looks installed while nothing renews the licence.
-function Sync-AgentTask([switch]$Quiet) {
+function Sync-AgentTask([switch]$Quiet, [switch]$ExistingOnly) {
+  $task = Get-ScheduledTask -TaskName $AgentTaskName -ErrorAction SilentlyContinue
+  if ($ExistingOnly -and -not $task) { return $true }
   $action = Get-AgentAction
   if (-not $action) { return $false }
   $have = Get-AgentTaskPaths
-  if ($have -and ($have.File -ieq [string]$action.File)) {
-    if (-not $Quiet) { Write-Host 'automatic licence refresh is installed (every hour).' }
+  if ($have -and ($have.File -ieq [string]$action.File) -and ([string]$have.Args).Trim() -ceq ([string]$action.Args).Trim()) {
+    if (-not $Quiet) { Write-Host 'Agent renewal action is configured; the schedule state is unchanged.' }
     return $true
   }
   if ($have -and -not $Quiet) {
     Write-Host "the refresh task starts a file that is no longer the Agent ($($have.File)) - fixing it."
   }
-  if (-not (New-AgentTask)) { return $false }
-  if (-not $Quiet) { Write-Host 'automatic licence refresh enabled (every hour).' }
+  if ($task) {
+    try {
+      $replacement = New-ScheduledTaskAction -Execute $action.File -Argument $action.Args
+      $null = Set-ScheduledTask -TaskName $AgentTaskName -Action $replacement -ErrorAction Stop
+    } catch { return $false }
+  } elseif (-not (New-AgentTask)) { return $false }
+  $readBack = Get-AgentTaskPaths
+  if (-not $readBack -or $readBack.File -ine $action.File -or ([string]$readBack.Args).Trim() -cne ([string]$action.Args).Trim()) { return $false }
+  if (-not $Quiet) { Write-Host 'Agent renewal action is configured; the schedule state is unchanged.' }
   return $true
 }
 
@@ -2650,7 +2732,7 @@ function Sync-UpdateTask([switch]$Quiet) {
   }
 }
 
-# The whole unattended pass: the same three things the menu does at start when
+# The whole unattended pass: the same components the menu updates at start when
 # the policy is auto, except that nothing here ever waits for a person.
 function Invoke-AutoUpdatePass {
   $policy = Get-UpdatePolicy
@@ -2662,6 +2744,7 @@ function Invoke-AutoUpdatePass {
   Remove-Item $UpdateCacheFile -Force -ErrorAction SilentlyContinue
   Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
   Update-MenuSelf
+  Update-AgentComponent
   if (Test-Installed) {
     Update-Refresh
     if (-not $script:UpdateLatest) {
@@ -2683,10 +2766,11 @@ function Invoke-AutoUpdatePass {
 }
 
 # One press for everything that can be updated: the menu replaces itself, the
-# dashboard and the Expert install from their newest published tags.
+# Agent, dashboard and Expert install from their newest published tags.
 function Update-EverythingNow {
   Write-Host 'the update pass is running, please wait ...'
   Update-MenuSelf
+  Update-AgentComponent
   Remove-Item $UpdateCacheFile -Force -ErrorAction SilentlyContinue
   Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
   Update-Refresh -Force
@@ -2704,7 +2788,7 @@ function Update-EverythingNow {
   Invoke-EaAutoUpdate
   Update-Refresh -Force
   Sync-UpdateTask
-  Write-Host 'new versions installed - reopen the dashboard to use them.'
+  Write-Host 'update pass finished - check each component result above.'
   Write-UpdateLog "update requested from the menu (dashboard $(Get-InstalledVersion), expert $(Get-EaInstalledVersion))."
 }
 
@@ -2757,6 +2841,7 @@ function Update-MenuSelf {
     if (-not (Test-NewerDashboardVersion $remote $MapsimMenuVersion)) { return }
     if ($text -notmatch 'function Show-Menu') { return }
     Move-Item -Force $tmp $MenuPath
+    $script:MenuRestartRequired = $true
     Write-Host "control center updated to $remote - it is used from the next start." -ForegroundColor Yellow
   } catch { } finally { if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue } }
 }
@@ -2784,6 +2869,7 @@ function Invoke-StartupUpdateCheck {
     $didInstall = $true
   }
   if ($policy -eq 'auto') {
+    Update-AgentComponent
     # The Expert has its own release channel on the same repository: a build
     # published today must reach the chart without anyone pressing anything.
     $eaBefore = Get-EaInstalledVersion
@@ -2811,7 +2897,7 @@ function Show-UpdatePolicyMenu {
     Write-Host ''
     Write-Host 'Mapsim updates'
     Write-Host "  current policy: $cur"
-    Write-Host '  applies to: the dashboard, the Expert Advisor and the menu itself'
+    Write-Host '  applies to: the dashboard, the Agent, the Expert Advisor and the menu itself'
     if ($cur -eq 'auto') {
       $taskPlain = 'not installed'
       if (Test-UpdateTaskInstalled) { $taskPlain = 'installed' }
@@ -3261,6 +3347,7 @@ function Show-Menu {
     }
 
     Show-Title
+    if ($script:MenuRestartRequired) { Write-Hint 'Close and reopen the menu to run the installed update.' }
     Ui-Top
     Ui-Row 'Dashboard' $stPlain $stCol
     Ui-Row 'App' $appPlain $appCol
@@ -3274,7 +3361,15 @@ function Show-Menu {
       $svcPlain = 'not installed'
       $svcCol = $Yellow + $svcPlain + $NoColor
     }
-    Ui-Row 'Service' $svcPlain $svcCol
+    Ui-Row 'Dashboard autostart' $svcPlain $svcCol
+    $renewTask = Get-ScheduledTask -TaskName $AgentTaskName -ErrorAction SilentlyContinue
+    $renewText = 'not installed'
+    if ($renewTask) {
+      $renewText = [string]$renewTask.State
+      $renewInfo = Get-ScheduledTaskInfo -TaskName $AgentTaskName -ErrorAction SilentlyContinue
+      if ($renewInfo) { $renewText += " | result=$($renewInfo.LastTaskResult) | last=$($renewInfo.LastRunTime) | next=$($renewInfo.NextRunTime)" }
+    }
+    Ui-Row 'Agent renewal task' $renewText ($Cyan + $renewText + $NoColor)
     # The Expert's own licence: taken from the Agent, which reads it locally.
     $agentPlain = Get-AgentSummary
     if ($agentPlain -like 'ACTIVE*') { $agentCol = $Green + $agentPlain + $NoColor }
@@ -3549,7 +3644,8 @@ function Get-EaLoadFault([string[]]$Mql5List) {
       $log = Join-Path (Join-Path $mql5 'Logs') $name
       if (-not (Test-Path $log)) { continue }
       try {
-        $hit = @(Select-String -Path $log -Pattern 'CPU architecture does not allow' -ErrorAction SilentlyContinue)
+        $hit = @(Select-String -Path $log -Pattern 'CPU architecture does not allow' -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Line -match 'Mapsim_Assistance_Bot[^''"\s]*\.ex5' })
       } catch { continue }
       if ($hit.Count -eq 0) { continue }
       $line = [string]$hit[$hit.Count - 1].Line
@@ -3659,19 +3755,68 @@ function Get-EaBuildCatalogue([string]$Version) {
   } catch { return $null }
 }
 
-# Which instruction sets this CPU offers.
-#
-# On Windows: not readable. Win32_Processor reports a model name and no SIMD flags,
-# IsProcessorFeaturePresent has no AVX or AVX2 constant, and the registry's
-# FeatureSet value is undocumented - inventing a mapping for it would decide which
-# build a customer runs on a guess. Linux and macOS do publish the flags
-# (/proc/cpuinfo, hw.optional.avx2_0), which is why mapsim-menu.sh can choose an
-# accelerated build on its own and this file cannot. What Windows does offer is the
-# answer that matters: the terminal writes a line to its log the moment a build
-# asks for instructions this CPU lacks. detectable=$false says exactly that - the
-# portable build is installed and the terminal's own words are read back.
+# PF_AVX=39, PF_AVX2=40 and PF_AVX512F=41 are documented and supported since
+# Windows 10 2004. They include OS support, unlike raw CPUID.
+# https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-isprocessorfeaturepresent
+# FMA has no PF constant: never infer it from AVX2 or a CPU model name.
+function Get-EaWindowsCpuFlags {
+  if (-not ('Mapsim.CpuCapabilities' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Mapsim {
+    public static class CpuCapabilities {
+        [DllImport("kernel32.dll")]
+        public static extern bool IsProcessorFeaturePresent(uint feature);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr VirtualAlloc(IntPtr address, UIntPtr size, uint type, uint protection);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool VirtualProtect(IntPtr address, UIntPtr size, uint protection, out uint old);
+        [DllImport("kernel32.dll")]
+        private static extern bool VirtualFree(IntPtr address, UIntPtr size, uint type);
+        [DllImport("kernel32.dll")]
+        private static extern bool FlushInstructionCache(IntPtr process, IntPtr address, UIntPtr size);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void ReadEcx(out int ecx);
+        public static bool HasFma() {
+            if (IntPtr.Size != 8) return false;
+            // Fixed x64 CPUID leaf 1 shim; no SIMD instructions are executed.
+            // push rbx; mov r8,rcx; mov eax,1; xor ecx,ecx; cpuid;
+            // mov [r8],ecx; pop rbx; ret. RBX is preserved per Windows x64 ABI.
+            byte[] code = { 0x53, 0x49, 0x89, 0xc8, 0xb8, 1, 0, 0, 0,
+                            0x31, 0xc9, 0x0f, 0xa2, 0x41, 0x89, 0x08, 0x5b, 0xc3 };
+            UIntPtr size = new UIntPtr((uint)code.Length);
+            IntPtr page = VirtualAlloc(IntPtr.Zero, size, 0x3000, 0x04);
+            if (page == IntPtr.Zero) return false;
+            try {
+                Marshal.Copy(code, 0, page, code.Length);
+                uint old;
+                // Writable then executable, never writable and executable together.
+                if (!VirtualProtect(page, size, 0x20, out old)) return false;
+                if (!FlushInstructionCache(new IntPtr(-1), page, size)) return false;
+                ReadEcx read = (ReadEcx)Marshal.GetDelegateForFunctionPointer(page, typeof(ReadEcx));
+                int ecx;
+                read(out ecx);
+                return (ecx & (1 << 12)) != 0;
+            } finally { VirtualFree(page, UIntPtr.Zero, 0x8000); }
+        }
+    }
+}
+'@ -ErrorAction Stop
+  }
+  $flags = @()
+  if ([Mapsim.CpuCapabilities]::IsProcessorFeaturePresent(39)) {
+    $flags += 'avx'
+    if ([Mapsim.CpuCapabilities]::IsProcessorFeaturePresent(40)) { $flags += 'avx2' }
+    if ([Mapsim.CpuCapabilities]::IsProcessorFeaturePresent(41)) { $flags += 'avx512f' }
+    try { if ([Mapsim.CpuCapabilities]::HasFma()) { $flags += 'fma' } } catch { }
+  }
+  return $flags
+}
+
 function Get-EaCpuProfile {
   $arch = [string]$env:PROCESSOR_ARCHITECTURE
+  if ($env:PROCESSOR_ARCHITEW6432) { $arch = [string]$env:PROCESSOR_ARCHITEW6432 }
   $name = ''
   try {
     $key = 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
@@ -3679,13 +3824,16 @@ function Get-EaCpuProfile {
   } catch { }
   $flags = @()
   $detectable = $false
-  $why = 'Windows reports no CPU instruction flags to a script'
+  $why = 'CPU instruction-set detection unavailable; using the portable build'
   if ($arch -match 'ARM') {
-    # An ARM64 Windows machine has no AVX at all, and that much is certain without
-    # reading a flag register: MetaTrader runs through x64 emulation here, so only
-    # the portable build can ever load. The answer is known, so it may be used.
     $detectable = $true
-    $why = 'ARM64 Windows runs x64 code by emulation and has no AVX instructions'
+    $why = 'ARM64 emulation uses the portable build conservatively'
+  } elseif ($arch -eq 'AMD64' -and [IntPtr]::Size -eq 8) {
+    try {
+      $flags = @(Get-EaWindowsCpuFlags)
+      $detectable = $true
+      $why = 'instruction sets verified by Windows; FMA checked separately with CPUID'
+    } catch { }
   }
   return [pscustomobject]@{ arch = $arch; name = ($name -replace '\s+', ' ').Trim(); flags = $flags; detectable = $detectable; why = $why }
 }
@@ -3697,7 +3845,7 @@ function Get-EaBuildPolicy([string]$Requested) {
   $r = [string]$Requested
   if (-not $r) { $r = [string]$env:MAPSIM_EA_BUILD }
   $r = $r.Trim().ToLowerInvariant()
-  if (-not $r) { return [pscustomobject]@{ mode = 'portable'; pin = '' } }
+  if (-not $r) { return [pscustomobject]@{ mode = 'best'; pin = '' } }
   if ($r -in @('portable', 'default', 'regular', 'safe')) { return [pscustomobject]@{ mode = 'portable'; pin = '' } }
   if ($r -in @('best', 'auto', 'fastest', 'maximum')) { return [pscustomobject]@{ mode = 'best'; pin = '' } }
   if ($r.StartsWith('pin:')) { $r = $r.Substring(4) }
@@ -3717,16 +3865,19 @@ function Select-EaBuild($catalogue, $profile, $policy) {
   $sorted = @($present | Sort-Object { -[int]$_.rank })
   if ($policy.mode -eq 'pin') {
     if ($byId.ContainsKey($policy.pin)) {
-      return [pscustomobject]@{ row = $byId[$policy.pin]; kind = 'pin'; why = "asked for the $($policy.pin) build" }
+      $pinned = $byId[$policy.pin]
+      if (@($pinned.requires).Count -gt 0 -and (-not $profile.detectable -or @($pinned.requires | Where-Object { $profile.flags -notcontains $_ }).Count -gt 0)) {
+        return [pscustomobject]@{ row = $null; kind = 'pin'; why = "the $($policy.pin) requirements are not verified on this machine" }
+      }
+      return [pscustomobject]@{ row = $pinned; kind = 'pin'; why = "asked for the $($policy.pin) build" }
     }
     return [pscustomobject]@{ row = $null; kind = 'pin'; why = "no published build called '$($policy.pin)' (published: $(@($sorted | ForEach-Object { $_.id }) -join ', '))" }
   }
   if ($policy.mode -eq 'portable') {
-    if ($byId.ContainsKey([string]$catalogue.default)) {
+    if ($byId.ContainsKey([string]$catalogue.default) -and @($byId[[string]$catalogue.default].requires).Count -eq 0) {
       return [pscustomobject]@{ row = $byId[[string]$catalogue.default]; kind = 'portable'; why = "the default build runs on every 64-bit CPU" }
     }
-    $picked = $sorted[-1]
-    return [pscustomobject]@{ row = $picked; kind = 'portable'; why = "no $($catalogue.default) build is published, so the most portable one available ($($picked.id)) was taken" }
+    return [pscustomobject]@{ row = $null; kind = 'portable'; why = 'the portable build is missing; no accelerated build can substitute for it' }
   }
   # best: use the CPU flags when the system publishes them.
   if ($profile.detectable) {
@@ -3739,12 +3890,15 @@ function Select-EaBuild($catalogue, $profile, $policy) {
       return [pscustomobject]@{ row = $picked; kind = 'best'; why = "this CPU reports $(@($picked.requires) -join '+'), and no published build asks for more" }
     }
     $fallback = $byId[[string]$catalogue.default]
-    if ($fallback) {
+    if ($fallback -and @($fallback.requires).Count -eq 0) {
       return [pscustomobject]@{ row = $fallback; kind = 'best'; why = 'this CPU reports no accelerated instruction set, so the portable build is the only one it can run' }
     }
   }
-  $top = $sorted[0]
-  [pscustomobject]@{ row = $top; kind = 'best-unverified'; why = "$($profile.why); the most specific published build ($($top.id)) was tried and MetaTrader's log decides" }
+  $fallback = $byId[[string]$catalogue.default]
+  if ($fallback -and @($fallback.requires).Count -eq 0) {
+    return [pscustomobject]@{ row = $fallback; kind = 'portable'; why = 'CPU instruction-set detection unavailable; using the portable build' }
+  }
+  return [pscustomobject]@{ row = $null; kind = 'best'; why = 'no published build has verified support on this machine' }
 }
 
 function Get-EaInstalledTarget {
@@ -3761,16 +3915,71 @@ function Get-EaInstalledTarget {
 # on the next run of this menu and answered there, by installing the portable build
 # from the same version. It is not done silently: the line above the install says what
 # was refused and what replaces it.
+function Get-EaSelectedFolders {
+  if (-not (Test-Path $EaState)) { return @() }
+  $line = Get-Content $EaState | Where-Object { $_ -match '^EA_MQL5=' } | Select-Object -Last 1
+  if (-not $line) { return @() }
+  return @(($line -replace '^EA_MQL5=', '') -split ';' | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+}
+
 function Repair-EaBuild {
   $version = Get-EaInstalledVersion
   if (-not $version) { return $false }
   $target = Get-EaInstalledTarget
   if (-not $target -or $target -eq 'unlabelled' -or $target -eq 'x64-regular') { return $false }
-  $fault = Get-EaLoadFault @(Find-Mql5Folders)
+  $fault = Get-EaLoadFault @(Get-EaSelectedFolders)
   if (-not ($fault -and $fault.fresh)) { return $false }
   Write-Host "MetaTrader refused the $target Expert on this machine - installing the portable build of $version."
   Install-Ea $version -Auto -Build portable
   return $true
+}
+
+function Resolve-EaBuildFile([string]$Root, $Row) {
+  if ($Row.id -notmatch '^[a-z0-9][a-z0-9-]*$' -or $Row.install_as -cne 'Mapsim_Assistance_Bot.ex5' -or
+      $Row.path -cne "Expert/Builds/$($Row.id)/Mapsim_Assistance_Bot.ex5" -or
+      $Row.sha256 -notmatch '^[a-f0-9]{64}$' -or [int64]$Row.bytes -le 0) {
+    throw 'Invalid Expert build metadata.'
+  }
+  $file = Get-Item -LiteralPath (Join-Path $Root $Row.path) -ErrorAction Stop
+  if ($file.Length -ne [int64]$Row.bytes -or (Get-EaFileSha256 $file.FullName) -cne $Row.sha256) {
+    throw "The $($Row.id) build does not match its published size and digest."
+  }
+  return $file
+}
+
+function Install-EaFile([string]$Source, [string]$Mql5, [string]$Sha, [int64]$Bytes) {
+  if ($Sha -notmatch '^[a-f0-9]{64}$' -or $Bytes -le 0 -or
+      (Get-EaFileSha256 $Source) -cne $Sha -or (Get-Item -LiteralPath $Source).Length -ne $Bytes) {
+    throw 'Expert source integrity verification failed.'
+  }
+  $dir = Join-Path $Mql5 "Experts\$EaSubFolder"
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $dest = Join-Path $dir 'Mapsim_Assistance_Bot.ex5'
+  $stage = Join-Path $dir ([guid]::NewGuid().ToString('N') + '.new')
+  $backup = Join-Path $ConfigDir ('ea-backups\' + [guid]::NewGuid().ToString('N'))
+  try {
+    Copy-Item -LiteralPath $Source -Destination $stage -ErrorAction Stop
+    if ((Get-EaFileSha256 $stage) -cne $Sha -or (Get-Item -LiteralPath $stage).Length -ne $Bytes) {
+      throw 'Expert staging verification failed.'
+    }
+    if (Test-Path -LiteralPath $dest) {
+      New-Item -ItemType Directory -Force $backup | Out-Null
+      Copy-Item -LiteralPath $dest -Destination (Join-Path $backup 'previous.ex5') -ErrorAction Stop
+      [IO.File]::Replace($stage, $dest, [NullString]::Value)
+    } else { [IO.File]::Move($stage, $dest) }
+    if ((Get-EaFileSha256 $dest) -cne $Sha) { throw 'Installed Expert read-back failed.' }
+    $canonical = (Get-Item -LiteralPath $dest).FullName
+    $expertsRoot = (Get-Item -LiteralPath (Join-Path $Mql5 'Experts')).FullName
+    $stale = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.ex5' |
+      Where-Object { $_.FullName -ine $canonical })
+    $stale += @(Get-ChildItem -LiteralPath (Join-Path $Mql5 'Experts') -File -Filter 'Mapsim_Assistance_Bot*.ex5')
+    foreach ($old in $stale) {
+      $relative = $old.FullName.Substring($expertsRoot.Length).TrimStart('\')
+      $saved = Join-Path $backup $relative
+      New-Item -ItemType Directory -Force (Split-Path $saved -Parent) | Out-Null
+      Move-Item -LiteralPath $old.FullName -Destination $saved -ErrorAction Stop
+    }
+  } finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Force } }
 }
 
 function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
@@ -3799,21 +4008,32 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
   Write-Host 'MQL5 folders found:'
   for ($i = 0; $i -lt $mql5List.Count; $i++) { Write-Host "  $($i + 1)) $($mql5List[$i])" }
   if ($Auto) {
-    # The unattended pass never asks anything: every terminal found on this
-    # machine receives the published build, so a chart can be re-attached to it.
+    # Updates only revisit terminals selected by a previous installation.
+    $savedPaths = @(Get-EaSelectedFolders)
+    $mql5List = @($mql5List | Where-Object { $savedPaths -contains $_ })
+    if ($mql5List.Count -eq 0) {
+      Write-MapsimError 'No previously selected MT5 folder is available; select a terminal in the Expert menu.' 'WARN'
+      return
+    }
     $sel = 'a'
   }
   elseif ($mql5List.Count -gt 1) { $sel = Read-Default "choose 1-$($mql5List.Count) (or 'a' for all)" '1' }
   else { $sel = '1' }
+  if ($sel -notin @('a', 'A')) {
+    $index = 0
+    if (-not [int]::TryParse($sel, [ref]$index) -or $index -lt 1 -or $index -gt $mql5List.Count) {
+      Write-MapsimError 'Invalid terminal selection; nothing was changed.'
+      return
+    }
+    $mql5List = @($mql5List[$index - 1])
+    $sel = 'a'
+  }
 
   Write-Host "downloading Expert $Version ..."
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
-  # The portable build is copied out of the package into a folder of its own, so it
-  # is still on disk after the downloaded archive is cleaned up: a refusal reported
-  # by MetaTrader is answered immediately, not on the next install. One fixed name,
-  # emptied on entry, so an interrupted run cannot leave copies accumulating.
-  $stage = Join-Path ([IO.Path]::GetTempPath()) 'mapsim-ea-fallback'
-  if (Test-Path $stage) { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
+  # Keep a verified portable copy available until the installation and immediate
+  # refusal check finish. Each invocation owns and cleans its temporary folders.
+  $stage = Join-Path ([IO.Path]::GetTempPath()) ('mapsim-ea-fallback-' + [guid]::NewGuid().ToString('N'))
   $fallbackPath = ''
   New-Item -ItemType Directory -Force $tmp | Out-Null
   try {
@@ -3830,6 +4050,9 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
     # both hid the real fact that the file was compiled for CPU instructions this
     # machine does not have.
     $catalogue = Read-EaBuildCatalogue (Join-Path $root.FullName 'Expert\Builds')
+    if (-not $catalogue -and (Test-Path (Join-Path $root.FullName 'Expert\Builds\targets.env'))) {
+      throw 'The Expert catalogue is present but invalid; installation refused.'
+    }
     $eaTarget = ''
     $eaSource = 'package'
     $eaInstallAs = ''
@@ -3846,7 +4069,7 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
       if (-not (Test-Path $file)) {
         throw "the catalogue names $($row.path), which the $Version package does not contain."
       }
-      $ex5 = Get-Item $file
+      $ex5 = Resolve-EaBuildFile $root.FullName $row
       $eaSha = Get-EaFileSha256 $ex5.FullName
       if ($row.sha256 -and $eaSha -ne [string]$row.sha256) {
         throw "the $($row.id) build is not the file that was published - digest $eaSha, recorded $($row.sha256)."
@@ -3866,19 +4089,17 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
         $faster = @($catalogue.rows | Where-Object { $_.present -and [int]$_.rank -gt [int]$row.rank })
         if ($faster.Count -gt 0) {
           Write-Hint 'an instruction-set build is published too - the portable one was chosen.'
-          Write-Hint 'Mapsim_BOT -ExpertBuild best installs the most capable build MetaTrader has published.'
+          Write-Hint 'Mapsim_BOT -ExpertBuild best installs the best build with verified CPU support.'
         }
       }
       $fallbackRow = @($catalogue.rows | Where-Object {
-          $_.id -eq [string]$catalogue.default -and $_.present -and $_.path
+          $_.id -eq [string]$catalogue.default -and $_.present -and $_.path -and @($_.requires).Count -eq 0
         } | Select-Object -First 1)
       if ($eaTarget -ne [string]$catalogue.default -and $fallbackRow) {
-        $src = Join-Path $root.FullName ($fallbackRow.path -replace '/', '\')
-        if (Test-Path $src) {
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          $fallbackPath = Join-Path $stage ([string]$fallbackRow.install_as)
-          Copy-Item -Force $src $fallbackPath
-        }
+        $fallbackFile = Resolve-EaBuildFile $root.FullName $fallbackRow[0]
+        New-Item -ItemType Directory -Force $stage | Out-Null
+        $fallbackPath = Join-Path $stage 'Mapsim_Assistance_Bot.ex5'
+        Copy-Item -LiteralPath $fallbackFile.FullName -Destination $fallbackPath -ErrorAction Stop
         Write-Host "portable fallback  : available ($($fallbackRow.bytes) bytes)"
         if ($profile.detectable) {
           Write-Hint 'if MetaTrader still refuses this build, the portable one replaces it on the next run.'
@@ -3906,7 +4127,7 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
       $eaSha = Get-EaFileSha256 $ex5.FullName
       $eaBytes = [int64]$ex5.Length
     }
-    if (-not $eaInstallAs) { $eaInstallAs = [string]$ex5.Name }
+    $eaInstallAs = 'Mapsim_Assistance_Bot.ex5'
     $existing = @()
     foreach ($mql5 in @($mql5List)) {
       $f = Join-Path $mql5 "Experts\$EaSubFolder\$eaInstallAs"
@@ -3934,79 +4155,72 @@ function Install-Ea([string]$Version, [switch]$Auto, [string]$Build) {
       New-Item -ItemType Directory -Force $eaDir, "$mql5\Libraries", "$mql5\Include", "$mql5\Files\Mapsim_Assistance_Bot\Sounds" | Out-Null
       # Every CPU target arrives under the one name MetaTrader lists in its
       # Navigator, so choosing a build never changes what the user has to click.
-      Copy-Item -Force $ex5.FullName (Join-Path $eaDir $eaInstallAs)
+      Install-EaFile $ex5.FullName $mql5 $eaSha $eaBytes
       if (Test-Path $dll) { Copy-Item -Force $dll "$mql5\Libraries\" }
       if ($includeZip) { Expand-Archive -Path $includeZip.FullName -DestinationPath "$mql5\Include" -Force }
       if (Test-Path $sounds) { Copy-Item -Force "$sounds\*.wav" "$mql5\Files\Mapsim_Assistance_Bot\Sounds\" }
-      # The flat copy is dead weight: an older build lying in Experts is still
-      # listed by MetaTrader's Navigator, so a customer can attach the replaced
-      # version by mistake. It is removed once the new one is in place.
-      foreach ($old in @(Get-ChildItem (Join-Path $mql5 'Experts') -Filter "Mapsim_Assistance_Bot*.ex5" -ErrorAction SilentlyContinue)) {
-        if ($old.FullName -eq (Join-Path $eaDir $eaInstallAs)) { continue }
-        Remove-Item -Force $old.FullName -ErrorAction SilentlyContinue
-        if (-not (Test-Path $old.FullName)) { Write-Host "old flat copy removed: $($old.FullName)" }
-      }
       $installedTo += $mql5
+    }
+    New-Item -ItemType Directory -Force $ConfigDir | Out-Null
+    @(
+      "EA_VERSION=$Version",
+      "EA_FILE=$eaInstallAs",
+      "EA_TARGET=$eaTarget",
+      "EA_BUILD_SOURCE=$eaSource",
+      "EA_BUILD_POLICY=$($(if ($policy) { $policy.mode } else { 'portable' }))",
+      "EA_SHA256=$eaSha",
+      "EA_BYTES=$eaBytes",
+      "EA_INSTALLED_AT=$([DateTimeOffset]::Now.ToUnixTimeSeconds())",
+      "EA_SUBFOLDER=$EaSubFolder",
+      "EA_MQL5=$($installedTo -join ';')",
+      "EA_UPDATED=$(Get-Date -Format yyyy-MM-dd)"
+    ) | Set-Content $EaState -Encoding UTF8
+    Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
+    Write-Host "installed: $eaInstallAs ($Version, $eaTarget) -> $($installedTo -join '; ')"
+    if ($eaSha) { Write-Host "build digest     : $($eaSha.Substring(0, 12))  ($eaBytes bytes)" }
+    Write-Host "the Expert is now in its own folder: Experts\$EaSubFolder"
+    Write-Host 'next steps in MetaTrader 5:'
+    Write-Host '  1) restart MetaTrader 5'
+    Write-Host '  2) allow DLL imports in the EA options'
+    Write-Host "  3) attach the Mapsim Assistance Bot Expert to your chart (Navigator - Experts - $EaSubFolder)"
+    Write-Host '  4) activate your serial in the License menu (item 4)'
+    Write-Host '  5) the same serial opens the dashboard (main menu - 2)'
+    # The one check that no installer can skip: MetaTrader already told this machine
+    # whether the file it was given can run. A refusal is reported here instead of
+    # leaving the customer to discover it on an empty chart, and a refusal of an
+    # accelerated build is answered by putting the portable build in its place.
+    $fault = Get-EaLoadFault @($mql5List)
+    if ($fault -and $fault.fresh) {
+      $arch = Get-EaRequiredArch $fault.line
+      if ($arch) { Write-Tag 'FAIL' "this CPU cannot run the $eaTarget build - it needs $arch." }
+      else { Write-Tag 'FAIL' 'MetaTrader refused the installed Expert on this machine.' }
+      if ($fallbackRow -and $fallbackPath -and (Test-Path $fallbackPath) -and $eaTarget -ne [string]$fallbackRow.id) {
+        Write-Host "falling back to the portable build ($($fallbackRow.id)) ..."
+        foreach ($mql5 in @($installedTo)) {
+          $eaDir2 = Join-Path $mql5 "Experts\$EaSubFolder"
+          New-Item -ItemType Directory -Force $eaDir2 | Out-Null
+          Install-EaFile $fallbackPath $mql5 ([string]$fallbackRow.sha256) ([int64]$fallbackRow.bytes)
+          Write-Host "  replaced in $mql5"
+        }
+        $eaTarget = [string]$fallbackRow.id
+        $eaSha = Get-EaFileSha256 $fallbackPath
+        $eaBytes = [int64]$fallbackRow.bytes
+        (Get-Content $EaState) |
+          ForEach-Object { $_ -replace '^EA_TARGET=.*', "EA_TARGET=$eaTarget" -replace '^EA_SHA256=.*', "EA_SHA256=$eaSha" -replace '^EA_BYTES=.*', "EA_BYTES=$eaBytes" } |
+          Set-Content $EaState -Encoding UTF8
+        Write-Tag 'OK' "the portable build is installed instead ($eaTarget)."
+        Write-Hint 'restart MetaTrader 5 and attach the Expert again.'
+      } else {
+        Write-Hint 'the published Expert must be compiled as X64 Regular to run on every 64-bit CPU.'
+      }
+    }
+    elseif ($fault) {
+      Write-Hint 'an earlier Expert build was refused by this CPU - the log still shows that attempt.'
     }
   } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
   }
-  New-Item -ItemType Directory -Force $ConfigDir | Out-Null
-  @(
-    "EA_VERSION=$Version",
-    "EA_FILE=$eaInstallAs",
-    "EA_TARGET=$eaTarget",
-    "EA_BUILD_SOURCE=$eaSource",
-    "EA_BUILD_POLICY=$($(if ($policy) { $policy.mode } else { 'portable' }))",
-    "EA_SHA256=$eaSha",
-    "EA_BYTES=$eaBytes",
-    "EA_INSTALLED_AT=$([DateTimeOffset]::Now.ToUnixTimeSeconds())",
-    "EA_SUBFOLDER=$EaSubFolder",
-    "EA_MQL5=$($installedTo -join ';')",
-    "EA_UPDATED=$(Get-Date -Format yyyy-MM-dd)"
-  ) | Set-Content $EaState -Encoding ASCII
-  Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
-  Write-Host "installed: $eaInstallAs ($Version, $eaTarget) -> $($installedTo -join '; ')"
-  if ($eaSha) { Write-Host "build digest     : $($eaSha.Substring(0, 12))  ($eaBytes bytes)" }
-  Write-Host "the Expert is now in its own folder: Experts\$EaSubFolder"
-  Write-Host 'next steps in MetaTrader 5:'
-  Write-Host '  1) restart MetaTrader 5'
-  Write-Host '  2) allow DLL imports in the EA options'
-  Write-Host "  3) attach the Mapsim Assistance Bot Expert to your chart (Navigator - Experts - $EaSubFolder)"
-  Write-Host '  4) activate your serial in the License menu (item 4)'
-  Write-Host '  5) the same serial opens the dashboard (main menu - 2)'
-  # The one check that no installer can skip: MetaTrader already told this machine
-  # whether the file it was given can run. A refusal is reported here instead of
-  # leaving the customer to discover it on an empty chart, and a refusal of an
-  # accelerated build is answered by putting the portable build in its place.
-  $fault = Get-EaLoadFault @($mql5List)
-  if ($fault -and $fault.fresh) {
-    $arch = Get-EaRequiredArch $fault.line
-    if ($arch) { Write-Tag 'FAIL' "this CPU cannot run the $eaTarget build - it needs $arch." }
-    else { Write-Tag 'FAIL' 'MetaTrader refused the installed Expert on this machine.' }
-    if ($fallbackRow -and $fallbackPath -and (Test-Path $fallbackPath) -and $eaTarget -ne [string]$fallbackRow.id) {
-      Write-Host "falling back to the portable build ($($fallbackRow.id)) ..."
-      foreach ($mql5 in @($installedTo)) {
-        $eaDir2 = Join-Path $mql5 "Experts\$EaSubFolder"
-        New-Item -ItemType Directory -Force $eaDir2 | Out-Null
-        Copy-Item -Force $fallbackPath (Join-Path $eaDir2 ([string]$fallbackRow.install_as))
-        Write-Host "  replaced in $mql5"
-      }
-      $eaTarget = [string]$fallbackRow.id
-      $eaSha = Get-EaFileSha256 $fallbackPath
-      (Get-Content $EaState) |
-        ForEach-Object { $_ -replace '^EA_TARGET=.*', "EA_TARGET=$eaTarget" -replace '^EA_SHA256=.*', "EA_SHA256=$eaSha" } |
-        Set-Content $EaState -Encoding ASCII
-      Write-Tag 'OK' "the portable build is installed instead ($eaTarget)."
-      Write-Hint 'restart MetaTrader 5 and attach the Expert again.'
-    } else {
-      Write-Hint 'the published Expert must be compiled as X64 Regular to run on every 64-bit CPU.'
-    }
-  }
-  elseif ($fault) {
-    Write-Hint 'an earlier Expert build was refused by this CPU - the log still shows that attempt.'
-  }
-  Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 }
 
 function Show-EaStatus {
@@ -4046,8 +4260,8 @@ function Show-EaStatus {
         Write-Hint $pick.why
       }
       if (-not $profile.detectable) {
-        Write-Hint 'Windows cannot read the CPU instruction flags, so the portable build is the default here.'
-        Write-Hint 'Mapsim_BOT -ExpertBuild best installs the most capable build MetaTrader has published.'
+        Write-Hint 'CPU instruction-set detection unavailable; using the portable build'
+        Write-Hint 'Mapsim_BOT -ExpertBuild best installs the best build with verified CPU support.'
       }
     }
     if ($cur -and $cur -ne $latest) {
@@ -4062,7 +4276,7 @@ function Show-EaStatus {
 # policy=auto covers the Expert as well as the dashboard: a build published on
 # GitHub replaces the installed one without anyone opening this menu, so the new
 # Expert is waiting in Experts\Mapsim_Assistance_Bot when MetaTrader starts.
-# It changes no Expert setting and never touches a running terminal's files.
+# It replaces the EA package files, but changes no trading settings or charts.
 function Invoke-EaAutoUpdate {
   $latest = Get-EaLatestVersion -Force
   if (-not $latest) { Write-UpdateLog 'expert check failed (GitHub unreachable or rate limited).'; return }
@@ -4976,7 +5190,7 @@ function Show-InstallationState {
     if ($eaDigest -and $eaDigest.Length -ge 8) { $eaNote += " ($($eaDigest.Substring(0, 8)))" }
     # A version number says which tag was installed; only the terminal knows whether
     # this CPU can run the bytes that came with it.
-    $fault = Get-EaLoadFault @(Find-Mql5Folders)
+    $fault = Get-EaLoadFault @(Get-EaSelectedFolders)
     if ($fault -and $fault.fresh) {
       $arch = Get-EaRequiredArch $fault.line
       if ($arch) { Ui-Status 'Expert' 'FAIL' "this CPU cannot run it - it needs $arch" }

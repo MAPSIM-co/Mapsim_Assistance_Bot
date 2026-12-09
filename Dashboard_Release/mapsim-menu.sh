@@ -31,7 +31,7 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # 1.7.1: the licence reaches the Agent on standard input instead of in its
 # argument list, which is what the Windows menu has done all along. Nothing else
 # in the file moves, because nothing else in the file was wrong.
-MENU_VERSION=1.7.1
+MENU_VERSION=1.7.2
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -3054,10 +3054,9 @@ ea_installed_path() {
 #   packaged|Expert/Meta_trader_5/Experts/.../Mapsim_Assistance_Bot.ex5
 #   id|present|rank|requires|sha256|bytes|install_as|path
 #
-# Both menus read that one format, because it needs no JSON parser and cannot be
-# misread by an old shell. Unlike Windows, macOS and Linux do publish the CPU's
-# instruction flags, so 'best' is decided here from facts and the chosen file is then
-# checked against the digest the catalogue recorded.
+# Both menus read the same format without requiring a JSON parser. Each platform
+# probes usable CPU capabilities; unknown capabilities select the portable build.
+# The chosen file is checked against the digest and size recorded in the catalogue.
 EA_BUILD_REQUEST="${MAPSIM_EA_BUILD:-}"
 
 # ea_state_value KEY -> the last value written for KEY in the install state.
@@ -3078,32 +3077,27 @@ ea_cpu_profile() {
   EA_CPU_WHY=""
   case "$ARCH" in
     aarch64|arm64|armv7*|ppc64*|riscv64|sun4*)
-      # Not x86-64 at all: no AVX build can ever run here, and that is known without
-      # reading a flag register.
-      EA_CPU_WHY="this CPU is not x86-64, so no AVX build can ever run on it"
+      # Native host flags do not prove the instruction set of an x64 emulator.
+      EA_CPU_WHY="non-x86 emulation uses the portable build conservatively"
       return 0
       ;;
   esac
   if [ "$OS" = "Linux" ]; then
     if [ -r /proc/cpuinfo ]; then
-      EA_CPU_FLAGS=$(sed -n 's/^flags[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n 1)
+      # Only instructions available on every logical CPU are safe for migration.
+      EA_CPU_FLAGS=$(awk '/^flags[[:space:]]*:/ { n++; for(i=3;i<=NF;i++) count[$i]++ }
+        END { for(f in count) if(count[f]==n) printf "%s ", f }' /proc/cpuinfo 2>/dev/null)
     fi
     if [ -z "$EA_CPU_FLAGS" ] && command -v lscpu >/dev/null 2>&1; then
-      EA_CPU_FLAGS=$(lscpu 2>/dev/null | sed -n 's/^Flags:[[:space:]]*//p' | head -n 1)
+      EA_CPU_FLAGS=$(LC_ALL=C lscpu 2>/dev/null | sed -n 's/^Flags:[[:space:]]*//p' | head -n 1)
     fi
   elif [ "$OS" = "Darwin" ] && command -v sysctl >/dev/null 2>&1; then
-    for pair in avx:hw.optional.avx1_0 avx2:hw.optional.avx2_0; do
+    for pair in avx:hw.optional.avx1_0 avx2:hw.optional.avx2_0 fma:hw.optional.fma avx512f:hw.optional.avx512f; do
       if [ "$(sysctl -n "${pair##*:}" 2>/dev/null || true)" = "1" ]; then
         EA_CPU_FLAGS="$EA_CPU_FLAGS ${pair%%:*}"
       fi
     done
-    case " $EA_CPU_FLAGS " in
-      # Every CPU that has AVX2 also has FMA3 (Intel Haswell 2013, AMD Excavator
-      # 2015 and later), so the second flag the catalogue asks for is implied.
-      *" avx2 "*) EA_CPU_FLAGS="$EA_CPU_FLAGS fma" ;;
-    esac
-    # macOS publishes nothing about AVX-512, so an avx512 build can never be
-    # confirmed here and the selector stops at the deepest flag it can prove.
+    # Missing sysctl keys never imply support; in particular AVX2 does not prove FMA.
   else
     EA_CPU_DETECTABLE=0
     EA_CPU_WHY="this system publishes no CPU instruction flags"
@@ -3143,11 +3137,11 @@ ea_targets_default() {
 ea_build_policy() {
   r="${1:-$EA_BUILD_REQUEST}"
   r=$(printf '%s' "$r" | tr 'A-Z' 'a-z' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-  EA_POLICY_MODE="portable"
+  EA_POLICY_MODE="best"
   EA_POLICY_PIN=""
   [ -z "$r" ] && return 0
   case "$r" in
-    portable|default|regular|safe) return 0 ;;
+    portable|default|regular|safe) EA_POLICY_MODE="portable"; return 0 ;;
     best|auto|fastest|maximum) EA_POLICY_MODE="best"; return 0 ;;
     pin:*) EA_POLICY_MODE="pin"; EA_POLICY_PIN="${r#pin:}"; return 0 ;;
   esac
@@ -3171,8 +3165,14 @@ ea_build_select() {
   fi
   default=$(ea_targets_default "$file")
   if [ "$EA_POLICY_MODE" = "pin" ]; then
-    row=$(printf '%s\n' "$rows" | grep "^$EA_POLICY_PIN|" | head -n 1 || true)
+    row=$(printf '%s\n' "$rows" | awk -F'|' -v id="$EA_POLICY_PIN" '$1==id {print; exit}')
     if [ -n "$row" ]; then
+      required=$(printf '%s' "$row" | cut -d'|' -f3)
+      if [ -n "$required" ] && { [ "$EA_CPU_DETECTABLE" -ne 1 ] || ! ea_has_flags "$required"; }; then
+        EA_SELECT_WHY="the $EA_POLICY_PIN requirements are not verified on this machine"
+        echo ""
+        return 0
+      fi
       EA_SELECT_WHY="asked for the $EA_POLICY_PIN build"
       printf '%s\n' "$row"
       return 0
@@ -3183,15 +3183,14 @@ ea_build_select() {
     return 0
   fi
   if [ "$EA_POLICY_MODE" = "portable" ]; then
-    row=$(printf '%s\n' "$rows" | grep "^$default|" | head -n 1 || true)
+    row=$(printf '%s\n' "$rows" | awk -F'|' -v id="$default" '$1==id && $3=="" {print; exit}')
     if [ -n "$row" ]; then
       EA_SELECT_WHY="the default build runs on every 64-bit CPU"
       printf '%s\n' "$row"
       return 0
     fi
-    row=$(printf '%s\n' "$rows" | LC_ALL=C sort -t'|' -k2,2n | head -n 1)
-    EA_SELECT_WHY="no $default build is published, so the most portable one available ($(printf '%s' "$row" | cut -d'|' -f1)) was taken"
-    printf '%s\n' "$row"
+    EA_SELECT_WHY="the portable build is missing; no accelerated build can substitute for it"
+    echo ""
     return 0
   fi
   if [ "$EA_CPU_DETECTABLE" -eq 1 ]; then
@@ -3214,17 +3213,68 @@ EOF
       printf '%s\n' "$best"
       return 0
     fi
-    row=$(printf '%s\n' "$rows" | grep "^$default|" | head -n 1 || true)
+    row=$(printf '%s\n' "$rows" | awk -F'|' -v id="$default" '$1==id && $3=="" {print; exit}')
     if [ -n "$row" ]; then
       EA_SELECT_WHY="this CPU reports no accelerated instruction set, so the portable build is the only one it can run"
       printf '%s\n' "$row"
       return 0
     fi
   fi
-  top=$(printf '%s\n' "$rows" | LC_ALL=C sort -t'|' -k2,2nr | head -n 1)
-  EA_SELECT_KIND="best-unverified"
-  EA_SELECT_WHY="${EA_CPU_WHY:-this system reports no usable CPU flags}; the most specific published build ($(printf '%s' "$top" | cut -d'|' -f1)) was tried and MetaTrader's log decides"
-  printf '%s\n' "$top"
+  row=$(printf '%s\n' "$rows" | awk -F'|' -v id="$default" '$1==id && $3=="" {print; exit}')
+  if [ -n "$row" ]; then
+    EA_SELECT_KIND="portable"
+    EA_SELECT_WHY="CPU instruction-set detection unavailable; using the portable build"
+  else
+    EA_SELECT_WHY="no published build has verified support on this machine"
+  fi
+  printf '%s\n' "$row"
+}
+
+ea_validate_build() {
+  (
+    root=$1; row=$2
+    id=$(printf '%s' "$row" | cut -d'|' -f1)
+    sha=$(printf '%s' "$row" | cut -d'|' -f4)
+    bytes=$(printf '%s' "$row" | cut -d'|' -f5)
+    name=$(printf '%s' "$row" | cut -d'|' -f6)
+    path=$(printf '%s' "$row" | cut -d'|' -f7)
+    case "$id" in ''|*[!a-z0-9-]*) return 1 ;; esac
+    case "$sha" in ''|*[!a-f0-9]*) return 1 ;; esac
+    case "$bytes" in ''|*[!0-9]*) return 1 ;; esac
+    [ ${#sha} -eq 64 ] && [ "$bytes" -gt 0 ] || return 1
+    [ "$name" = 'Mapsim_Assistance_Bot.ex5' ] || return 1
+    [ "$path" = "Expert/Builds/$id/$name" ] || return 1
+    [ -f "$root/$path" ] && [ "$(ea_file_sha256 "$root/$path")" = "$sha" ] &&
+      [ "$(wc -c < "$root/$path" | tr -d ' ')" = "$bytes" ]
+  )
+}
+
+ea_install_file() {
+  (
+    source=$1; mql5=$2; sha=$3; bytes=$4
+    case "$sha" in ''|*[!a-f0-9]*) return 1 ;; esac
+    [ ${#sha} -eq 64 ] && [ "$(ea_file_sha256 "$source")" = "$sha" ] &&
+      [ "$(wc -c < "$source" | tr -d ' ')" = "$bytes" ] || return 1
+    dir="$mql5/Experts/$EA_SUBFOLDER"
+    mkdir -p "$dir" "$CONFIG_DIR/ea-backups" || return 1
+    dest="$dir/Mapsim_Assistance_Bot.ex5"
+    stage=$(mktemp "$dir/.mapsim-stage.XXXXXXXX") || return 1
+    trap 'rm -f "$stage"' EXIT
+    cp "$source" "$stage" && [ "$(ea_file_sha256 "$stage")" = "$sha" ] || return 1
+    backup=$(mktemp -d "$CONFIG_DIR/ea-backups/install.XXXXXXXX") || return 1
+    if [ -f "$dest" ]; then cp "$dest" "$backup/previous.ex5" || return 1; fi
+    mv -f "$stage" "$dest" && [ "$(ea_file_sha256 "$dest")" = "$sha" ] || return 1
+    find "$dir" -type f -name '*.ex5' > "$backup/stale.txt" || return 1
+    for old in "$mql5/Experts"/Mapsim_Assistance_Bot*.ex5; do
+      [ ! -f "$old" ] || printf '%s\n' "$old" >> "$backup/stale.txt"
+    done
+    while IFS= read -r old; do
+      [ "$old" != "$dest" ] || continue
+      relative=${old#"$mql5/Experts/"}
+      saved="$backup/$relative"
+      mkdir -p "$(dirname "$saved")" && mv "$old" "$saved" || return 1
+    done < "$backup/stale.txt"
+  )
 }
 
 ea_file_sha256() {
@@ -3258,6 +3308,9 @@ ea_load_fault() {
   today=$(date +%Y%m%d)
   yday=$(date -d yesterday +%Y%m%d 2>/dev/null || date -v-1d +%Y%m%d 2>/dev/null || echo "")
   mql5=$(ea_find_mql5)
+  if [ -s "$CONFIG_DIR/ea-terminals.txt" ]; then
+    mql5=$(printf '%s\n' "$mql5" | grep -Fx -f "$CONFIG_DIR/ea-terminals.txt" || true)
+  fi
   [ -z "$mql5" ] && return 0
   stale=""
   while IFS= read -r base; do
@@ -3269,15 +3322,19 @@ ea_load_fault() {
         "$today"|"$yday") : ;;
         *) continue ;;
       esac
-      line=$(tr -d '\000' < "$f" 2>/dev/null | grep -i 'CPU architecture does not allow' | tail -n 1 || true)
+      line=$(tr -d '\000' < "$f" 2>/dev/null | grep -i 'CPU architecture does not allow' | grep -i 'Mapsim_Assistance_Bot.*\.ex5' | tail -n 1 || true)
       [ -n "$line" ] || continue
-      fresh=1
+      fresh=0
       if [ "$since" -gt 0 ]; then
-        m=$(stat -c %Y "$f" 2>/dev/null || true)
-        [ -z "$m" ] && m=$(stat -f %m "$f" 2>/dev/null || true)
-        case "${m:-}" in
+        clock=$(printf '%s\n' "$line" | sed -n 's/.*\([0-9][0-9]:[0-9][0-9]:[0-9][0-9]\).*/\1/p')
+        day=$(basename "$f" .log | sed 's/^\([0-9]\{4\}\)\([0-9]\{2\}\)\([0-9]\{2\}\)$/\1-\2-\3/')
+        stamp=""
+        if [ -n "$clock" ]; then
+          stamp=$(date -d "$day $clock" +%s 2>/dev/null || date -j -f '%Y-%m-%d %H:%M:%S' "$day $clock" +%s 2>/dev/null || true)
+        fi
+        case "${stamp:-}" in
           ''|*[!0-9]*) : ;;
-          *) [ "$m" -lt "$since" ] && fresh=0 ;;
+          *) [ "$stamp" -lt "$since" ] || fresh=1 ;;
         esac
       fi
       if [ "$fresh" -eq 1 ]; then
@@ -3381,12 +3438,11 @@ ea_tag_drift() {
 }
 
 # ea_install <version> [--auto] [--build portable|best|<target>]
-# --auto is the unattended path used by the update pass: it never asks anything,
-# because no user is there to answer, and it installs into every terminal found
-# on this machine so an open chart can be re-attached to the new build.
+# --auto is the unattended path used by the update pass. It never prompts and
+# revisits saved terminal selections only; newly discovered terminals are excluded.
 # --build chooses which published CPU target lands here, for this run only;
-# MAPSIM_EA_BUILD is the unattended equivalent and the portable build is what
-# happens when nobody asks for anything.
+# MAPSIM_EA_BUILD is the unattended equivalent. The default selects the best
+# verified build, or the portable build when capabilities cannot be established.
 ea_install() {
   if ! command -v unzip >/dev/null 2>&1; then
     echo "error: 'unzip' is required but was not found." >&2
@@ -3448,8 +3504,13 @@ ea_install() {
   IFS=$old_ifs
   total=$((n - 1))
   if [ "$ea_auto" -eq 1 ]; then
-    # The unattended pass installs everywhere: a terminal that is not updated
-    # keeps running the old Expert, which is exactly what an update must avoid.
+    # Revisit only previously selected terminals; never spread to new installs.
+    if [ ! -s "$CONFIG_DIR/ea-terminals.txt" ]; then
+      echo 'error: select MT5 folders once in the Expert menu before automatic updates.' >&2
+      return 1
+    fi
+    mql5_list=$(printf '%s\n' "$mql5_list" | grep -Fx -f "$CONFIG_DIR/ea-terminals.txt" || true)
+    [ -n "$mql5_list" ] || return 1
     sel="a"
   elif [ "$total" -gt 1 ]; then
     while true; do
@@ -3506,10 +3567,16 @@ ea_install() {
   fallback_id=""
   fallback_as=""
   if [ -f "$targets" ]; then
-    row=$(ea_build_select "$targets")
+    ea_build_select "$targets" > "$tmp/selected-row"
+    row=$(cat "$tmp/selected-row")
     if [ -z "$row" ]; then
       rm -rf "$tmp"
       echo "error: cannot choose an Expert build - $EA_SELECT_WHY." >&2
+      return 1
+    fi
+    if ! ea_validate_build "$root" "$row"; then
+      echo 'error: Expert build metadata or integrity verification failed.' >&2
+      rm -rf "$tmp"
       return 1
     fi
     build_id=$(printf '%s' "$row" | cut -d'|' -f1)
@@ -3555,8 +3622,15 @@ ea_install() {
     # waiting for the next install.
     build_default=$(ea_targets_default "$targets")
     if [ -n "$build_default" ] && [ "$build_id" != "$build_default" ]; then
-      frow=$(ea_targets_rows "$targets" | grep "^$build_default|" | head -n 1 || true)
+      frow=$(ea_targets_rows "$targets" | awk -F'|' -v id="$build_default" '$1==id && $3=="" {print; exit}')
       if [ -n "$frow" ]; then
+        if ! ea_validate_build "$root" "$frow"; then
+          echo 'error: portable fallback integrity verification failed.' >&2
+          rm -rf "$tmp"
+          return 1
+        fi
+        fallback_sha=$(printf '%s' "$frow" | cut -d'|' -f4)
+        fallback_bytes=$(printf '%s' "$frow" | cut -d'|' -f5)
         candidate_f="$root/$(printf '%s' "$frow" | cut -d'|' -f7)"
         if [ -f "$candidate_f" ]; then
           fallback="$candidate_f"
@@ -3585,7 +3659,7 @@ ea_install() {
     echo "chosen build       : $install_as  ($build_bytes bytes)"
     echo "hint: this version carries no build catalogue - the packaged Expert is installed as it is."
   fi
-  [ -n "$install_as" ] || install_as=$(basename "$ex5")
+  install_as='Mapsim_Assistance_Bot.ex5'
   include_zip=$(find "$pkg" -path '*/Include/*' -name '*.zip' | head -n 1 || true)
   # Never overwrite an Expert silently: the user may have it on open charts.
   replacing=""
@@ -3642,7 +3716,12 @@ ea_install() {
     mkdir -p "$d/Experts/$EA_SUBFOLDER" "$d/Libraries" "$d/Include" "$d/Files/Mapsim_Assistance_Bot/Sounds"
     # Every CPU target arrives under the one name MetaTrader lists in its
     # Navigator, so choosing a build never changes what the user has to click.
-    cp -f "$ex5" "$d/Experts/$EA_SUBFOLDER/$install_as"
+    if ! ea_install_file "$ex5" "$d" "$build_sha" "$build_bytes"; then
+      IFS=$old_ifs
+      echo 'error: Expert installation failed; success state was not recorded.' >&2
+      rm -rf "$tmp"
+      return 1
+    fi
     [ -f "$pkg/Libraries/sqlite3.dll" ] && cp -f "$pkg/Libraries/sqlite3.dll" "$d/Libraries/"
     if [ -n "$include_zip" ]; then
       unzip -o -q "$include_zip" -d "$d/Include/"
@@ -3650,16 +3729,6 @@ ea_install() {
     if [ -d "$pkg/Sounds/Mapsim_Assistance_Bot/Sounds" ]; then
       cp -f "$pkg/Sounds/Mapsim_Assistance_Bot/Sounds/"*.wav "$d/Files/Mapsim_Assistance_Bot/Sounds/" 2>/dev/null || true
     fi
-    # Once the published version sits in its own folder, the old flat copy has no
-    # purpose left and two copies of one Expert is how a chart ends up running
-    # the wrong one, so the leftover is removed instead of being kept.
-    for old in "$d/Experts"/Mapsim_Assistance_Bot*.ex5; do
-      [ -f "$old" ] || continue
-      rm -f "$old" 2>/dev/null || true
-      if [ ! -f "$old" ]; then
-        echo "old flat copy removed: $old"
-      fi
-    done
     installed_to="$installed_to $d"
     installed_list="$installed_list$d
 "
@@ -3667,6 +3736,7 @@ ea_install() {
   IFS=$old_ifs
 
   mkdir -p "$CONFIG_DIR"
+  printf '%s' "$installed_list" > "$CONFIG_DIR/ea-terminals.txt"
   {
     echo "EA_VERSION=$version"
     echo "EA_FILE=$install_as"
@@ -3713,14 +3783,19 @@ ea_install() {
       for d in $installed_list; do
         [ -n "$d" ] || continue
         mkdir -p "$d/Experts/$EA_SUBFOLDER"
-        if cp -f "$fallback" "$d/Experts/$EA_SUBFOLDER/$fallback_as" 2>/dev/null; then
-          echo "  replaced in $d"
+        if ! ea_install_file "$fallback" "$d" "$fallback_sha" "$fallback_bytes"; then
+          IFS=$old_ifs
+          echo 'error: portable fallback installation failed.' >&2
+          rm -rf "$tmp"
+          return 1
         fi
+        echo "  replaced in $d"
       done
       IFS=$old_ifs
       build_id="$fallback_id"
       build_sha=$(ea_file_sha256 "$fallback")
-      sed -e "s|^EA_TARGET=.*|EA_TARGET=$build_id|" -e "s|^EA_SHA256=.*|EA_SHA256=$build_sha|" "$EA_STATE" > "$EA_STATE.new" &&
+      build_bytes="$fallback_bytes"
+      sed -e "s|^EA_TARGET=.*|EA_TARGET=$build_id|" -e "s|^EA_SHA256=.*|EA_SHA256=$build_sha|" -e "s|^EA_BYTES=.*|EA_BYTES=$build_bytes|" "$EA_STATE" > "$EA_STATE.new" &&
         mv -f "$EA_STATE.new" "$EA_STATE"
       msg_ok "the portable build is installed instead ($build_id)."
       echo "hint: restart MetaTrader 5 and attach the Expert again."

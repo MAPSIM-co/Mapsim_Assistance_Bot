@@ -2,9 +2,12 @@
   "schema": 1,
   "expert": "Mapsim_Assistance_Bot",
   "generated_by": "Tools/ea-builds.ps1",
-  "generated_utc": "2026-12-09T02:41:29Z",
+  "generated_utc": "2026-12-09T06:43:15Z",
   "default_target": "x64-regular",
   "preference": [
+    "avx512",
+    "avx2",
+    "avx",
     "x64-regular"
   ],
   "packaged_copy": "Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5",
@@ -20,8 +23,8 @@
       "install_as": "Mapsim_Assistance_Bot.ex5",
       "present": true,
       "path": "Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5",
-      "sha256": "f6e6cc4b657c9a11f989761413f9891e1196c00b2bea0e42eda3cc774ba56309",
-      "bytes": 773130
+      "sha256": "6022cc784f9a922fd44eda871bddfb5dcbc0335fcea83c14773498b4609112b0",
+      "bytes": 772842
     },
     {
       "id": "avx",
@@ -34,10 +37,10 @@
       "metaeditor": "AVX",
       "mandatory": false,
       "install_as": "Mapsim_Assistance_Bot.ex5",
-      "present": false,
-      "path": "",
-      "sha256": "",
-      "bytes": 0
+      "present": true,
+      "path": "Expert/Builds/avx/Mapsim_Assistance_Bot.ex5",
+      "sha256": "800f12c4ed4d70a8f60bebe071a78fab927fe5779ecba038f91351eeed7d3f5a",
+      "bytes": 777084
     },
     {
       "id": "avx2",
@@ -51,10 +54,10 @@
       "metaeditor": "AVX2 + FMA3",
       "mandatory": false,
       "install_as": "Mapsim_Assistance_Bot.ex5",
-      "present": false,
-      "path": "",
-      "sha256": "",
-      "bytes": 0
+      "present": true,
+      "path": "Expert/Builds/avx2/Mapsim_Assistance_Bot.ex5",
+      "sha256": "a66de89710229582210b68195167922caeb85144f7e133abaf17a45de7442b35",
+      "bytes": 774560
     },
     {
       "id": "avx512",
@@ -68,10 +71,10 @@
       "metaeditor": "AVX512 + FMA3",
       "mandatory": false,
       "install_as": "Mapsim_Assistance_Bot.ex5",
-      "present": false,
-      "path": "",
-      "sha256": "",
-      "bytes": 0
+      "present": true,
+      "path": "Expert/Builds/avx512/Mapsim_Assistance_Bot.ex5",
+      "sha256": "9d7e8f724190a371a17aa77b48841291ad259def6eb1a9de3632fcb143f4ec98",
+      "bytes": 774820
     }
   ]
 }

@@ -247,8 +247,9 @@ reads the snapshot the Expert writes; it does not touch the terminal.
 ## The control centre (`Mapsim_BOT`)
 
 One menu installs, licenses, starts, stops, updates and removes everything, and
-asks only when a decision is genuinely yours to make. It is bilingual: press
-**L** for Persian at any time. The full option list is below, and the numbers have
+asks only when a decision is genuinely yours to make. The Windows menu is bilingual:
+press **L** for Persian; the current POSIX menu uses English. The option list is
+below, and the numbers have
 been stable across releases on purpose.
 
 ---
@@ -277,9 +278,9 @@ what this repository publishes:
 
 | Part | Current line | Where the number is printed |
 |---|---|---|
-| Expert Advisor | `v24.0.48` (tag) | `9) Expert Advisor`, SYSTEM tab, the version banner in the Experts log |
+| Expert package | `v24.0.49` (product tag) | `9) Expert Advisor`, SYSTEM tab; the embedded EA version is separate compiler metadata |
 | Live dashboard | `2.4.0` (`dashboard-v2.4.0`) | masthead, footer, SYSTEM tab |
-| Control centre (Windows · macOS · Linux) | `1.7.1` | menu header, `1) Status`, SYSTEM tab |
+| Control centre (Windows · macOS · Linux) | `1.7.2` | menu header, `1) Status`, SYSTEM tab |
 | Licence Agent | `2.3.5` | `mapsim_license_agent.py --version`, `status` |
 
 The control centre is one program kept in two files, `mapsim-menu.ps1` and
@@ -299,15 +300,20 @@ Nothing here needs the customer to remember a version number:
 1. **The Expert installs into its own folder.** `9) Expert Advisor: install /
    update` puts the compiled Expert in `MQL5\Experts\Mapsim_Assistance_Bot\`,
    together with the SQLite library, the sounds and — when a release carries one —
-   the include archive, and removes the old flat copy once the new one is in place,
-   because a superseded file still listed in MetaTrader's Navigator is a way to
-   attach the wrong build. Identical on Windows and on macOS / Linux.
+   the include archive. Only `Mapsim_Assistance_Bot.ex5` remains in the product's
+   Experts folder. Previous flat and nested variants are moved to `ea-backups`
+   beneath the menu configuration folder, outside MetaTrader's active Experts tree.
 2. **A new release installs itself.** With the update policy on **auto**, the menu
    updates the dashboard, its own file and the Expert at start, and an hourly
    background task does the same on a machine where nobody opens the menu (a
    scheduled task on Windows, a timer on macOS / Linux). A published Expert is
    therefore replaced on the trader's machine without him hunting for it — the only
-   thing left to do is re-attach it to the chart.
+   thing left to do is re-attach it to the chart. Unattended EA updates revisit
+   previously selected terminals only. Older POSIX installs without a saved terminal
+   list need one interactive selection in the Expert menu before automatic updates.
+   Windows menu 1.7.2 also updates the installed Agent, migrates existing renewal
+   actions to the standalone EXE, and reports a retained old version as an incomplete
+   upgrade. Removed schedules stay removed; task settings and identity are preserved.
 3. **One press updates everything.** Press **U** in the menu, or the green
    **Update everything now** button on the dashboard's SYSTEM tab. Both run the
    same code path, so the two entry points cannot drift apart. The button only
@@ -341,43 +347,43 @@ Expert/
     |-- targets.env    the same rows, readable by a shell script
     |-- README.md      where a freshly compiled file goes
     |-- x64-regular/Mapsim_Assistance_Bot.ex5
-    `-- avx/ avx2/ avx512/     present only once that target has been compiled
+    `-- avx/ avx2/ avx512/     all four owner-supplied builds are included
 ```
 
 `Tools/ea-builds.ps1` writes both listings from the real files, and `-Mode Verify`
 fails on any disagreement, so a row cannot claim a build that is not there. The
 repository's own CI (`ea-builds.yml`) runs it on every push.
 
-**How the control centre picks**, from `1.7.0` on — on a machine, where the CPU can
+**How the control centre picks**, from `1.7.2` on — on a machine, where the CPU can
 actually be asked:
 
 | What you do | What is installed |
 |---|---|
-| nothing (default) | the **portable** `x64-regular` build, which loads on every 64-bit CPU |
-| `Mapsim_BOT -ExpertBuild best` | the highest target this CPU reports. Linux reads `/proc/cpuinfo`, macOS reads `sysctl hw.optional.avx*`. Windows gives a script no trustworthy flag set, so `best` installs the deepest published build and lets MetaTrader's own log decide |
+| nothing (default), or `Mapsim_BOT -ExpertBuild best` | the highest published target with verified CPU requirements; unknown capabilities use `x64-regular` |
+| `Mapsim_BOT -ExpertBuild portable` | explicitly select the portable `x64-regular` build; missing portable is an error |
 | `Mapsim_BOT -ExpertBuild avx2` | exactly that target, or a refusal that says why |
-| after any install | the menu reads today's MetaTrader log; if this CPU refused the file, the portable build goes back **in the same run**, and the menu says it did |
+| after an install or on the next menu run | a fresh Mapsim-specific architecture refusal triggers a verified portable fallback; unrelated Experts and old refusals do not |
 
-Every file is compared against the SHA-256 and the byte count in `targets.env` before
-it is copied, and the target that was installed is recorded, so `1) Status` names the
-build on the machine — `Expert ... [x64-regular] (f6e6cc4b)` — instead of a version
-number that says nothing about whether it can load.
+Windows uses documented `IsProcessorFeaturePresent` values 39/40/41 for OS-enabled
+AVX/AVX2/AVX512F and checks CPUID FMA separately. Linux intersects logical-CPU flags;
+macOS queries AVX, AVX2, AVX512F and FMA independently. ARM emulation is conservative.
+An unsupported or unverified accelerated pin is refused before installation.
 
-**Is AVX, AVX2 or AVX512 worth compiling?** Honestly:
+Selected and fallback files must match both SHA-256 and byte count in `targets.env`.
+Each destination is staged, replaced atomically and read back before success is
+reported. State includes the installed target, digest and size. The two menus use
+`-ExpertBuild` (PowerShell) and `--expert-build` (POSIX) respectively.
 
-* **X64 Regular is required.** It is the only build a browser download may serve, and
-  the only one guaranteed to load.
-* **AVX2 + FMA3 is the one optional build worth having**, and only for machines whose
-  CPU reports it.
-* **AVX alone buys nothing.** Any chip with AVX has AVX2 within a generation or two,
-  and this Expert's work is ticks, files and one SQLite query per signal — not a
-  number-crunching kernel. A separate `avx` build would add a file to keep in sync and
-  no customer the other two do not already cover.
-* **AVX512 is out of reach by hardware, not by taste.** Intel dropped it from its
-  current mainstream desktop chips and AMD implements it at reduced width, so the
-  share of trading machines carrying it is far too small to build a default on. The
-  catalogue has the row so a build can be published the day that changes; nothing in
-  the product waits for it.
+All four builds are maintained separately. X64 Regular remains mandatory and is
+what the browser download serves. AVX2 does not prove FMA, and CPU model names are
+not used as capability evidence. No performance improvement is claimed without
+benchmarks. Imported `.ex5` bytes and hashes are verified; the installer cannot
+independently establish which source revision or compiler target produced them.
+
+فارسی: منوی ۱٫۷٫۲ بهترین بیلد با پشتیبانی تأییدشدهٔ پردازنده را انتخاب می‌کند؛ اگر
+تشخیص ممکن نباشد، نسخهٔ قابل‌حمل انتخاب می‌شود. فایل‌های قدیمی خارج از پوشهٔ فعال
+اکسپرت پشتیبان‌گیری می‌شوند و فقط یک فایل با نام ثابت باقی می‌ماند. «اجرای خودکار
+داشبورد» با «زمان‌بند تمدید Agent» متفاوت است؛ وضعیت Ready اثبات تمدید موفق نیست.
 
 **A tag is what is served.** Both the shop and the menu read the newest `v*` **tag**,
 never the newest commit: an Expert pushed to `main` without a tag stays invisible to
@@ -488,15 +494,27 @@ Flags work without opening the menu, for unattended setups and for support:
 
 ## The licence Agent
 
-`Agent/mapsim_license_agent.py` is the small program the control centre installs
-and the dashboard relies on. One script, standard Python, three platforms:
+`Agent/mapsim_license_agent.py` is the source for the license Agent. Published
+standalone builds package its runtime for Windows x64, macOS arm64/x64 and Linux
+x64. The CLI provides:
 
 `activate` · `refresh` · `verify` · `status` · `link-terminal` · `uninstall` ·
 `device-info`
 
-It writes the lease and the guard files the Expert verifies, binds the serial to
-this machine and this terminal, and keeps itself current: installing a new menu
-replaces an older published Agent file instead of leaving it behind.
+It writes the lease and guard files the Expert verifies and binds the license to
+this machine and its registered terminals. Serial activation uses stdin, not argv
+or a saved environment variable.
+
+Windows menu 1.7.2 verifies standalone downloads and updates the installed Agent.
+A failed post-install digest/version check restores the previous EXE; a failed
+first install does not leave the rejected binary active. Update outcomes distinguish
+a current/updated version from a retained old copy or Python fallback.
+
+The current POSIX menu uses a standalone binary if already installed; otherwise
+it downloads the Python script, which requires Python 3. POSIX standalone delivery,
+native scheduling acceptance, unified installation state and the site's standalone
+Agent delivery remain separate unfinished work. Isolated menu tests do not prove
+live renewal or a successful owner-machine upgrade.
 
 ---
 

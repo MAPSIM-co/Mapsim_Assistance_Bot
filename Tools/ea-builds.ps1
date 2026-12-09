@@ -39,6 +39,9 @@ param(
   # The repository root. Defaults to the folder that holds Tools\, so the tool
   # works from a checkout, from CI and from a tag archive alike.
   [string]$Root = '',
+  # Optional owner drop-in tree: <target>/Mapsim_Assistance_Bot.ex5.
+  # All four files are validated before importing; the originals are preserved.
+  [string]$ImportFrom = '',
   [switch]$Quiet,
   # Keep the timestamp the manifest already carries. CI regenerates the catalogue
   # and then asks git whether anything changed; without this switch the answer is
@@ -101,6 +104,27 @@ $IndexPath = Join-Path $Root $IndexRel
 $TargetsPath = Join-Path $Root $TargetsRel
 $CanonicalPath = Join-Path $Root $CanonicalRel
 
+if ($ImportFrom) {
+  if ($Mode -ne 'Sync') { throw '-ImportFrom requires -Mode Sync.' }
+  $sourceRoot = (Resolve-Path -LiteralPath $ImportFrom -ErrorAction Stop).Path
+  $imports = @()
+  foreach ($target in $Targets) {
+    $folder = Join-Path $sourceRoot $target.id
+    $files = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.ex5' -ErrorAction Stop)
+    if ($files.Count -ne 1 -or $files[0].Name -cne "$ExpertName.ex5" -or $files[0].Length -le 0) {
+      throw "The $($target.id) folder must contain exactly one nonempty $ExpertName.ex5."
+    }
+    $imports += [pscustomobject]@{ source = $files[0].FullName; id = $target.id; sha = (Get-FileHash $files[0].FullName -Algorithm SHA256).Hash }
+  }
+  foreach ($item in $imports) {
+    $folder = Join-Path $BuildsDir $item.id
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    $destination = Join-Path $folder "$ExpertName.ex5"
+    Copy-Item -LiteralPath $item.source -Destination $destination -Force -ErrorAction Stop
+    if ((Get-FileHash $destination -Algorithm SHA256).Hash -ne $item.sha) { throw "Import verification failed: $($item.id)." }
+  }
+}
+
 $script:fails = 0
 $script:warns = 0
 
@@ -132,12 +156,9 @@ function Read-TargetFolder([string]$Id) {
   if (-not (Test-Path $dir)) { return [pscustomobject]$row }
   $files = @(Get-ChildItem $dir -Filter '*.ex5' -File -ErrorAction SilentlyContinue | Sort-Object Name)
   if ($files.Count -eq 0) { return [pscustomobject]$row }
-  $wanted = @($files | Where-Object { $_.Name -eq "$ExpertName.ex5" })
-  $pick = if ($wanted.Count -gt 0) { $wanted[0] } elseif ($files.Count -eq 1) { $files[0] } else { $null }
+  $pick = if ($files.Count -eq 1) { $files[0] } else { $null }
   if (-not $pick) {
-    $row['name'] = ($files | ForEach-Object { $_.Name }) -join ', '
-    $row['path'] = "<ambiguous>"
-    return [pscustomobject]$row
+    throw "${Id}: multiple .ex5 files are ambiguous; keep exactly one build per target folder."
   }
   if ($pick.Name -ne "$ExpertName.ex5") {
     Warn "${Id}: the build is named '$($pick.Name)'; the packaged name is '$ExpertName.ex5' (Sync renames it)."
@@ -372,7 +393,17 @@ switch ($Mode) {
       if ([int]$index.schema -ne $Schema) { Fail "schema $($index.schema) is not what this tool writes ($Schema)." }
       $ids = @($index.targets | ForEach-Object { $_.id })
       foreach ($t in $Targets) {
-        $row = @($index.targets | Where-Object { $_.id -eq $t.id })[0]
+        $diskRow = Read-TargetFolder $t.id
+        $matches = @($index.targets | Where-Object { $_.id -eq $t.id })
+        if ($matches.Count -ne 1) { Fail "$($t.id) must occur exactly once in the manifest."; continue }
+        $row = $matches[0]
+        if ([bool]$row.present -ne [bool]$diskRow.present) { Fail "$($t.id) presence differs from the target folder." }
+        if ($row.present -and ($row.path -cne $diskRow.path -or [int64]$row.bytes -le 0 -or [string]$row.sha256 -notmatch '^[a-f0-9]{64}$')) {
+          Fail "$($t.id) has invalid path, size or digest metadata."
+        }
+        if ([int]$row.rank -ne $t.rank -or (@($row.requires) -join '+') -cne (@($t.requires) -join '+') -or $row.install_as -cne "$ExpertName.ex5") {
+          Fail "$($t.id) has incorrect CPU requirements, rank or installed filename."
+        }
         if (-not $row) {
           if ($t.mandatory) { Fail "$($t.id) is missing from the manifest." }
           else { Say "  --      $($t.id) : not listed (optional)" }
@@ -391,6 +422,7 @@ switch ($Mode) {
         elseif ($sha -ne [string]$row.sha256) { Fail "$($t.id) : the manifest digest is not the file's digest." }
         else { Pass "$($t.id) : $bytes B  $(Short $sha)" }
       }
+      if ([string]$index.default_target -cne 'x64-regular') { Fail 'default_target must be x64-regular.' }
       if ([string]$index.default_target -notin $ids) { Fail "default_target '$($index.default_target)' is not in the manifest." }
       else {
         $dflt = @($index.targets | Where-Object { $_.id -eq [string]$index.default_target })[0]

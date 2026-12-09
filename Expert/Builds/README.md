@@ -18,22 +18,26 @@ one that belongs on the machine they are running on.
 Expert/Builds/
     index.json                                  <- generated, do not edit by hand
     targets.env                                 <- generated, what both menus read
-    x64-regular/Mapsim_Assistance_Bot.ex5       <- mandatory
-    avx/Mapsim_Assistance_Bot.ex5               <- optional
-    avx2/Mapsim_Assistance_Bot.ex5              <- optional
-    avx512/Mapsim_Assistance_Bot.ex5            <- optional
+    x64-regular/Mapsim_Assistance_Bot.ex5         <- portable fallback
+    avx/Mapsim_Assistance_Bot.ex5                 <- AVX
+    avx2/Mapsim_Assistance_Bot.ex5                <- AVX2 + FMA
+    avx512/Mapsim_Assistance_Bot.ex5              <- AVX512F + FMA
 ```
 
 One folder per target, one file per folder, always named
 `Mapsim_Assistance_Bot.ex5`. The version is not part of the path: a tag is the
 version, and the tag archive carries this folder as it stood at that tag.
 
-| folder id | MetaEditor CPU target | runs on | needed? |
-|---|---|---|---|
-| `x64-regular` | **X64 Regular** | every 64-bit CPU MetaTrader 5 runs on | **yes - the product cannot ship without it** |
-| `avx` | AVX | Intel 2011+ (Sandy Bridge), AMD 2011+ (Bulldozer) | no |
-| `avx2` | AVX2 + FMA3 | Intel 2013+ (Haswell), AMD 2015+ (Excavator); hidden by most VMs and by Wine | no |
-| `avx512` | AVX512 + FMA3 | a small minority: Intel server/HEDT 2017-2020, AMD Zen 4+; dropped on Intel Core since 2021 | no |
+| Folder id | Compiler target supplied by the owner | Required detected capabilities |
+|---|---|---|
+| `x64-regular` | X64 Regular | no accelerated instructions; mandatory fallback |
+| `avx` | AVX | `avx` |
+| `avx2` | AVX2 + FMA3 | `avx2` and independently verified `fma` |
+| `avx512` | AVX512 + FMA3 | `avx512f` and independently verified `fma` |
+
+All four targets are included in this release. CPU model names and generation dates
+are not capability evidence. The catalogue records the owner's target labels;
+it verifies file integrity, not the compiler settings embedded in an `.ex5`.
 
 ## How to add a build
 
@@ -57,23 +61,43 @@ version, and the tag archive carries this folder as it stood at that tag.
 5. `pwsh -File Tools\ea-builds.ps1 -Mode Verify` says what is wrong, and CI runs
    it on every push that touches `Expert/`.
 
+To import the owner's complete four-folder compilation directory in one operation:
+
+```powershell
+powershell -NoProfile -File Tools\ea-builds.ps1 -Mode Sync -ImportFrom 'D:\path\to\Mapsim_Assistance_Bot'
+powershell -NoProfile -File Tools\ea-builds.ps1 -Mode Verify
+```
+
+All four source folders must each contain exactly one nonempty canonical `.ex5`.
+The import validates all source folders before copying and preserves the originals.
+`Verify` checks canonical paths, required flags, ranks, hashes, sizes and the packaged
+portable copy. It cannot establish the source revision or benchmark performance.
+
 ## What the menus do with it
 
 `mapsim-menu.ps1` and `mapsim-menu.sh` (menu item *Expert Advisor*) read
 `Expert/Builds/targets.env` from the tag they are about to install, then:
 
-- verify the downloaded file against the recorded SHA-256, and refuse it if the
-  digest does not match;
-- pick a target according to the customer's CPU and the builds that actually
-  exist. On Linux and macOS the CPU's own flags are readable, so the most capable
-  supported build is chosen. On Windows a script cannot read SIMD flags through
-  any documented API, so **the portable build is the default**; `best` is opt-in
-  and an accelerated build that the terminal then refuses is replaced by the
-  portable one automatically, because the terminal's log is the only honest
-  answer on that platform;
-- install it under the one name MetaTrader expects, and record the target, the
-  digest and the size in `ea-state.env` so the state screen and a support ticket
-  can say what is actually on the disk.
+- Menu 1.7.2 defaults to the highest published target whose requirements are verified.
+  Windows reads OS-enabled AVX/AVX2/AVX512F with documented
+  `IsProcessorFeaturePresent` values 39/40/41 (Windows 10 2004+), and checks CPUID FMA
+  separately. Linux intersects logical-CPU flags; macOS reads each capability with
+  `sysctl`. Unknown capabilities and ARM/emulation paths use the portable target.
+- `best` follows that same safe policy; `portable` requests X64 Regular. An accelerated
+  pin is refused unless all its requirements are verified. Missing portable is an
+  error, not permission to guess a more demanding target.
+- Selected and fallback files must match the catalogue's SHA-256, byte count and
+  canonical path. Each destination is staged, replaced and read back.
+- The active file is always
+  `MQL5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5`. Old nested variants
+  and flat Mapsim copies are backed up under the menu configuration directory's
+  `ea-backups`, outside the active Experts tree. Unrelated Experts are not moved.
+- Target, digest and size are recorded in `ea-state.env`. Automatic updates revisit
+  saved terminal selections only; older POSIX installs need one interactive selection
+  to create `ea-terminals.txt`.
+- A fresh Mapsim-specific CPU refusal triggers a verified portable fallback during
+  installation or the next menu check. Old log lines and unrelated Experts do not.
+  An installation success is not proof that MT5 has loaded the EA.
 
 The shop serves `x64-regular` and only `x64-regular`: a web page is not allowed to
 look at the visitor's CPU, so it can do no better than hand out the build that
@@ -81,11 +105,12 @@ runs everywhere.
 
 ## Checking it
 
-Three commands, all offline, all runnable from a checkout:
+Offline checks, runnable from a checkout without touching a live terminal:
 
 ```powershell
 pwsh -File Tools\ea-builds.ps1 -Mode Verify   # the catalogue matches the files on disk
-pwsh -File Tools\test_menu_170.ps1            # the Windows menu: selection, digest, fallback, Persian
+powershell -NoProfile -File Tools\test_menu_170.ps1  # Windows selection, installation and Persian
+powershell -NoProfile -File Tools\test_menu_agent.ps1 # isolated Windows Agent/task upgrade
 ```
 
 ```sh
@@ -97,14 +122,10 @@ install, so they can answer what the menu would decide for a CPU that reports AV
 one that reports nothing, a digest that disagrees and a MetaTrader log that refused
 the file yesterday - without touching a terminal.
 
-## What is worth compiling
+## Release boundaries
 
-`x64-regular` always. `avx2` is the only optional build with any real case for it,
-and it is a small one: the speed difference between CPU targets shows up in
-tight numeric loops - strategy-tester optimisation, heavy indicator maths, machine
-learning - while this Expert spends its time on order logic, files, alerts and
-web requests. `avx` sits between two eras nobody is buying any more, and
-`avx512` is a build that will not load on most machines sold this year, including
-the one this product is developed on. Every extra target is one more file that can
-be published in the wrong slot, so the folders are here for them and the
-recommendation is not to fill them.
+Maintain all four owner-supplied targets in separate folders. Keep X64 Regular as
+the browser/legacy package and fallback. Do not claim a speed improvement without
+benchmarks or infer compiler/source identity from a checksum. A new product tag is
+required to deliver changed EA bytes; updating `main` alone does not update the tag
+archive customers download. Agent and dashboard tags are separate release channels.
