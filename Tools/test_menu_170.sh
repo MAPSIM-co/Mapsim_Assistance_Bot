@@ -1,6 +1,6 @@
 #!/bin/sh
-# Offline harness for mapsim-menu.sh 1.7.3: the Expert build catalogue
-# and the way the licence is handed to the Agent.
+# Offline harness for mapsim-menu.sh 1.7.5: the Expert build catalogue,
+# the licence handoff and the uninstall submenu parity.
 #
 # The functions are lifted out of the menu file by name, so nothing here installs,
 # downloads or touches an installed product. Each one is then asked the questions a
@@ -46,13 +46,38 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.7\.3' "$SRC"
-check $? "menu version is 1.7.3"
+grep -q '^MENU_VERSION=1\.7\.5' "$SRC"
+check $? "menu version is 1.7.5"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.7\.3'" "$PS1_SRC"
+grep -q "'1\.7\.5'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
+# Menu box graphics regression (1.7.4): the group heading pads to the full frame
+# (it used to be 79 - 3, one column short) and ui_row clamps over-wide values.
+grep -Fq 'pad=$((79 - 2 - ${#1}))' "$SRC"
+check $? "ui_head pads to the full 79-column frame"
+grep -Fq 'cut -c1-' "$SRC"
+check $? "ui_row clamps over-wide values to the frame"
+
+# Uninstall submenu regression (1.7.5): item 8 now opens a granular submenu with
+# the same keep-data standard as the Windows menu - the database and the licence
+# survive unless the clean path (which backs up first) is chosen, and the Expert
+# is removed only with MetaTrader closed. The snapshot option (12) already existed.
+# Match the source directly (the extract() helper is defined further down).
+for f in uninstall_dashboard uninstall_agent uninstall_ea uninstall_menu uninstall_keep_data \
+         uninstall_clean remove_all_keep_data backup_user_data user_data_paths uninstall_ea_silent; do
+  grep -qE "^$f\(\) \{" "$SRC"
+  check $? "$f is defined"
+done
+grep -qF 'Uninstall - what stays and what goes' "$SRC"
+check $? "menu_uninstall draws the keep/clean submenu header"
+grep -qF 'ui_item "8" "Uninstall / remove (menu, dashboard, agent, Expert)"' "$SRC"
+check $? "item 8 advertises the granular uninstall"
+grep -qF 'if [ "${MENU_REMOVED:-0}" = "1" ]' "$SRC"
+check $? "removing the control center exits the menu loop"
+grep -qF 'mapsim-uninstall-' "$SRC"
+check $? "the clean uninstall writes a timestamped backup archive"
 
 # ---------------------------------------------------------------- 1b. handoff
 # A serial that reaches the Agent as an argument is readable by every other

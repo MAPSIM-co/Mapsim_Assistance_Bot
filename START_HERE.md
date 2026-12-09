@@ -241,18 +241,21 @@ Main menu, Windows:
 | 5 | Service management (start/stop/restart/enable/disable) |
 | 6 | Remove auto-start service |
 | 7 | Access mode (local / internet) |
-| 8 | Uninstall everything |
+| 8 | Uninstall (submenu: menu / dashboard / agent / Expert, or all) |
 | 9 | Expert Advisor: install / update |
 | 10 | Expert Advisor: version check |
 | 11 | Disk space / server storage |
 | 12 | License (one serial: Expert + dashboard) |
 | 13 | Update policy (notify / auto / off) |
 | 14 | Exit |
+| S | Snapshot file / data source |
 | L | Language: English / Persian |
 
-On macOS / Linux the list has one extra item in the middle (`12) Snapshot file /
-data source`), so **License is 13** and **Exit is 15**. Every other number is the
-same.
+On macOS / Linux the snapshot control is a numbered item in the middle of the
+list (`12) Snapshot file / data source`), so **License is 13** and **Exit is 15**.
+On Windows that control is reached with the letter **S** instead, so **License
+stays 12** and **Exit stays 14** - no number a guide already quotes ever moves.
+Every other item is the same.
 
 Inside **License**:
 
@@ -297,9 +300,12 @@ Inside **License**:
   automatically.
 * **Move to another computer** - `License → 11` on the old machine, then activate
   the same serial on the new one (or ask support to rebind it).
-* **Remove everything** - `8) Uninstall everything`. To keep the licence files,
-  remove only the dashboard with `6) Remove auto-start service` and `3) Stop
-  dashboard`.
+* **Remove everything** - `8) Uninstall` opens a submenu: remove the dashboard,
+  the License Agent, the Expert Advisor, the control-centre menu or logs/caches
+  on their own, or all at once. It **keeps** your analysis history and licence so
+  a reinstall reuses this device; only the clean option removes them, after
+  writing a backup archive first. MetaTrader and your charts are never touched.
+  To keep everything and only pause the app, use `3) Stop dashboard`.
 
 Support: <https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/issues> · Telegram
 @Tarantula_trade
@@ -521,17 +527,20 @@ lease را بررسی کنید. بروزرسانی ویندوز زمان‌بن�
 | ۵ | مدیریت سرویس (اجرا/توقف/ری‌استارت/فعال/غیرفعال) |
 | ۶ | حذف سرویس اجرای خودکار |
 | ۷ | حالت دسترسی (محلی / اینترنت) |
-| ۸ | حذف کامل |
+| ۸ | حذف (زیرمنو: منو / داشبورد / ایجنت / اکسپرت، یا همه) |
 | ۹ | اکسپرت: نصب / بروزرسانی |
 | ۱۰ | اکسپرت: بررسی نسخه |
 | ۱۱ | فضای دیسک |
 | ۱۲ | لایسنس (یک سریال: اکسپرت + داشبورد) |
 | ۱۳ | روش بروزرسانی (اطلاع / خودکار / خاموش) |
 | ۱۴ | خروج |
+| S | فایل snapshot / منبع داده |
 | L | زبان: انگلیسی / فارسی |
 
-در مک و لینوکس یک گزینه اضافه در میانه فهرست هست (`12) Snapshot file / data
-source`)، پس **License شماره ۱۳** و **Exit شماره ۱۵** است؛ بقیه شماره‌ها یکی است.
+در مک و لینوکس کنترل snapshot یک گزینه شماره‌گذاری‌شده در میانه فهرست است
+(`12) Snapshot file / data source`)، پس **License شماره ۱۳** و **Exit شماره ۱۵**.
+در ویندوز همان کنترل با حرف **S** باز می‌شود، پس **License همان ۱۲** و **Exit همان
+۱۴** می‌ماند و هیچ شماره‌ای که راهنماها به آن ارجاع داده‌اند جابه‌جا نمی‌شود.
 
 داخل **License**:
 
@@ -575,8 +584,11 @@ source`)، پس **License شماره ۱۳** و **Exit شماره ۱۵** است؛
   `License → 7) Refresh the licence now`. ورود داشبورد خودش بروز می‌شود.
 * **انتقال به رایانه دیگر** — روی دستگاه قدیمی `License → 11`، سپس همان سریال
   روی دستگاه جدید (یا از پشتیبانی بخواهید rebind کند).
-* **حذف کامل** — `8) Uninstall everything`. اگر می‌خواهید فایل‌های لایسنس بمانند،
-  فقط با `6` و `3` داشبورد را بردارید.
+* **حذف کامل** — با `8) Uninstall` یک زیرمنو باز می‌شود: داشبورد، ایجنت لایسنس،
+  اکسپرت، منوی کنترل‌سنتر یا لاگ/کَش را جدا یا همه با هم حذف کنید. به‌طور
+  پیش‌فرض تاریخچه تحلیل و لایسنس **می‌مانند** تا در نصب دوباره همان دستگاه
+  استفاده شود؛ فقط گزینه clean آن‌ها را حذف می‌کند و پیش از آن یک archive پشتیبان
+  می‌سازد. متاتریدر و چارت‌ها هرگز دست نمی‌خورند.
 
 پشتیبانی: <https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/issues> ·
 تلگرام @Tarantula_trade

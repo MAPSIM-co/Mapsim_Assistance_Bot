@@ -42,7 +42,24 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # 1.7.1: nothing in this file changed - it has piped the serial to the Agent for
 # a long time - but the two menu files are one program and carry one version, so
 # the handoff fix in mapsim-menu.sh moves this number with it.
-$MapsimMenuVersion = '1.7.3'
+# 1.7.4: menu box graphics. The "Versions & updates" heading was one column short
+# of its own frame, and the Agent renewal row printed locale-dependent DateTimes
+# (with year and seconds) that overflowed the fixed 79-column box on some
+# machines. The heading width is corrected, the timestamps are formatted
+# compactly and locale-independently, and the row renderer now clamps any
+# over-wide value so the frame can never break on any computer.
+# 1.7.5: uninstall is now a submenu. The old item 8 could only wipe the whole
+# install and never touched the Expert. It now removes each component separately
+# (dashboard, Agent, Expert, menu) or all at once, and follows a product standard:
+# the analysis database and the licence are kept unless the customer chooses the
+# clean uninstall, which writes a timestamped backup first. MetaTrader itself and
+# the user's charts are never removed, and the Expert is only taken out with MT5
+# closed. The snapshot / data source picker the Linux and macOS menus have always
+# had is now here too: it was not broken on Windows, only left out, because a
+# single terminal is auto-detected from a predictable %APPDATA% path. The frozen
+# dashboard already honours a MAPSIM_SNAPSHOT / --file override, so with several
+# terminals or a custom MT5 data folder the customer can now pin the file here.
+$MapsimMenuVersion = '1.7.5'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -206,9 +223,25 @@ $script:FaText = @{
   'Remove auto-start service'         = 'حذف اجرای خودکار'
   'Access mode (local / internet)'    = 'حالت دسترسی (فقط این رایانه / اینترنت)'
   'Uninstall everything'              = 'حذف کامل برنامه'
+  'Uninstall / remove (menu, dashboard, agent, Expert)' = 'حذف / پاک کردن (منو، داشبورد، Agent، اکسپرت)'
+  # --- uninstall submenu (1.7.5) -----------------------------------------
+  'Uninstall - what stays and what goes' = 'حذف - چه چیزی می‌ماند و چه چیزی پاک می‌شود'
+  'Database'                          = 'دیتابیس'
+  'present (kept unless clean uninstall)' = 'موجود (حفظ می‌شود مگر در حذف کامل)'
+  'none yet'                          = 'هنوز نیست'
+  'active (kept unless clean uninstall)' = 'فعال (حفظ می‌شود مگر در حذف کامل)'
+  'none'                              = 'هیچ'
+  'Uninstall the dashboard (keeps licence and database)' = 'حذف داشبورد (لایسنس و دیتابیس می‌مانند)'
+  'Uninstall the License Agent'        = 'حذف Agent لایسنس'
+  'Uninstall the Expert Advisor (from MetaTrader 5)' = 'حذف اکسپرت (از متاتریدر ۵)'
+  'Uninstall the control center menu'  = 'حذف منوی کنترل'
+  'Remove logs and caches only (safe housekeeping)' = 'فقط حذف لاگ‌ها و کش‌ها (نگهداری بی‌خطر)'
+  'Uninstall everything - KEEP licence and database' = 'حذف همه - لایسنس و دیتابیس بمانند'
+  'Clean uninstall - BACK UP, then remove everything' = 'حذف کامل - اول پشتیبان، سپس پاک کردن همه'
   'Expert Advisor: install / update'  = 'اکسپرت: نصب / بروزرسانی'
   'Expert Advisor: version check'     = 'اکسپرت: بررسی نسخه'
   'Disk space / server storage'       = 'فضای دیسک / ذخیره‌سازی'
+  'Snapshot file / data source'        = 'فایل snapshot / منبع داده'
   'License (one serial: Expert + dashboard)' = 'لایسنس (یک سریال: اکسپرت + داشبورد)'
   'ready'                             = 'آماده'
   'not built'                         = 'ساخته نشده'
@@ -405,9 +438,6 @@ $script:FaText = @{
   'saved: internet access on 0.0.0.0.' = 'ذخیره شد: دسترسی اینترنت روی 0.0.0.0.'
   'saved: local only.'                = 'ذخیره شد: فقط این رایانه.'
   'restart the dashboard now? (y/n)'  = 'داشبورد همین حالا ری‌استارت شود؟ (y/N)'
-  'this removes the dashboard app, config, service, task and shortcuts.' = 'با این کار برنامه، تنظیمات، اجرای خودکار و میان‌برهای داشبورد حذف می‌شوند.'
-  'nothing is changed in MetaTrader 5 or in the Expert Advisor.' = 'به MetaTrader 5 و اکسپرت هیچ تغییری داده نمی‌شود.'
-  'are you sure? type y to confirm'   = 'مطمئن هستید؟ برای تأیید y را بزنید'
   'stop it and restart with the new settings? (y/n)' = 'متوقف شود و با تنظیمات جدید اجرا شود؟ (y/N)'
   'error: could not reach GitHub to find the latest Expert version.' = 'خطا: برای یافتن آخرین نسخه اکسپرت به GitHub دسترسی نبود.'
 
@@ -904,9 +934,65 @@ function Get-CurrentPort {
   return 8765
 }
 
-function Write-EnvFile([string]$Bind) {
+# Write-EnvFile <bind> [snapshot]
+# snapshot omitted -> keep the stored path or auto-detect it; '' -> no override,
+# so the dashboard searches by itself. A chosen path is stored quoted because MT5
+# folders contain spaces; the menu reads it back with Get-CurrentSnapshot and
+# hands it to the dashboard with --file on every start.
+function Write-EnvFile([string]$Bind, [string]$Snapshot = '__auto__') {
   New-Item -ItemType Directory -Force $ConfigDir | Out-Null
-  @("MAPSIM_DASHBOARD_BIND=$Bind") | Set-Content $EnvFile -Encoding ASCII
+  if ($Snapshot -eq '__auto__') {
+    $snap = Get-CurrentSnapshot
+    if (-not $snap -or -not (Test-Path -LiteralPath $snap)) { $snap = Find-Snapshot }
+  } else { $snap = $Snapshot }
+  $lines = @("MAPSIM_DASHBOARD_BIND=$Bind")
+  if ($snap) { $lines += "MAPSIM_SNAPSHOT='$snap'" }
+  $lines | Set-Content $EnvFile -Encoding ASCII
+}
+
+# The stored data source override, or '' when the dashboard should search itself.
+function Get-CurrentSnapshot {
+  if (Test-Path $EnvFile) {
+    $line = Get-Content $EnvFile | Where-Object { $_ -match '^MAPSIM_SNAPSHOT=' } | Select-Object -Last 1
+    if ($line) {
+      $v = $line -replace '^MAPSIM_SNAPSHOT=', ''
+      if ($v -match "^'(.*)'$") { return $Matches[1] }
+      return $v
+    }
+  }
+  return ''
+}
+
+# Newest MapsimLive\snapshot.json across the MT5 data folders on this machine.
+function Find-Snapshot {
+  $best = ''
+  $bestT = [DateTime]::MinValue
+  foreach ($m in @(Find-Mql5Folders)) {
+    $cand = Join-Path $m 'Files\MapsimLive\snapshot.json'
+    if (Test-Path -LiteralPath $cand) {
+      $item = Get-Item -LiteralPath $cand -ErrorAction SilentlyContinue
+      if ($item -and $item.LastWriteTime -gt $bestT) { $best = $cand; $bestT = $item.LastWriteTime }
+    }
+  }
+  return $best
+}
+
+# Turn what the customer typed into a snapshot.json path: the file itself, an
+# MQL5 folder, or the MetaTrader 5 folder (which may hold one or more MQL5 trees).
+function Resolve-SnapshotInput([string]$Raw) {
+  $p = ([string]$Raw).Trim().Trim('"', "'")
+  if (-not $p) { return '' }
+  if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+  if (Test-Path -LiteralPath $p -PathType Container) {
+    $hit = @(Get-ChildItem -LiteralPath $p -Recurse -Filter 'snapshot.json' -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -match '\\MapsimLive\\snapshot\.json$' } |
+      Sort-Object LastWriteTime -Descending) |
+      Select-Object -First 1
+    if ($hit) { return $hit.FullName }
+    if (((Split-Path $p -Leaf) -eq 'MQL5')) { return (Join-Path $p 'Files\MapsimLive\snapshot.json') }
+    return (Join-Path $p 'MQL5\Files\MapsimLive\snapshot.json')
+  }
+  return $p
 }
 
 # ---------------------------------------------------------------- license
@@ -2302,7 +2388,15 @@ function Install-Service {
     $null = New-AccessKey
     Open-FirewallPort $servicePort
   }
-  $action = New-ScheduledTaskAction -Execute $Binary -Argument "--no-browser --port $servicePort --bind $serviceBind" -WorkingDirectory $AppDir
+  # The task runs the binary directly (no wrapper to source the env file), so the
+  # stored data source is passed with --file, exactly like Start-Dashboard, so an
+  # auto-started dashboard reads the same snapshot the customer pinned in menu S.
+  $serviceArgs = "--no-browser --port $servicePort --bind $serviceBind"
+  $serviceSnap = Get-CurrentSnapshot
+  if ($serviceSnap -and (Test-Path -LiteralPath $serviceSnap)) {
+    $serviceArgs += ' --file "' + $serviceSnap + '"'
+  }
+  $action = New-ScheduledTaskAction -Execute $Binary -Argument $serviceArgs -WorkingDirectory $AppDir
   $trigger = New-ScheduledTaskTrigger -AtLogOn
   # 1.3.7: 'LeastPrivilege' is the .NET name; Windows PowerShell 5.1 generates
   # its own enum for this parameter and only accepts Limited/Highest, so the old
@@ -2489,6 +2583,17 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
   }
   Write-EnvFile $Bind
   $env:MAPSIM_DASHBOARD_BIND = $Bind
+  # Apply the stored data source, if any: set the environment (the app reads
+  # MAPSIM_SNAPSHOT) and pass --file so the override holds even for the frozen
+  # build, whose entry wrapper only auto-detects when launched with no arguments.
+  $snapEff = Get-CurrentSnapshot
+  $dashArgs = @('--no-browser', "--port", "$Port", '--bind', $Bind)
+  if ($snapEff -and (Test-Path -LiteralPath $snapEff)) {
+    $env:MAPSIM_SNAPSHOT = $snapEff
+    $dashArgs += @('--file', ('"' + $snapEff + '"'))
+  } else {
+    Remove-Item Env:MAPSIM_SNAPSHOT -ErrorAction SilentlyContinue
+  }
   if ($Bind -ne '127.0.0.1') {
     # Fail-closed on the server side: a public bind without a key of at least
     # 12 characters refuses to start, so the key is created before the process.
@@ -2499,7 +2604,7 @@ function Start-Dashboard([string]$Bind, [int]$Port) {
   Trim-Logs
   # --bind is passed for real since 1.5.0: the env file alone never moved the
   # listener, which is why internet mode printed a remote URL nobody could open.
-  $proc = Start-Process -FilePath $Binary -ArgumentList '--no-browser', "--port", "$Port", "--bind", $Bind -WorkingDirectory $AppDir -WindowStyle Hidden -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err" -PassThru
+  $proc = Start-Process -FilePath $Binary -ArgumentList $dashArgs -WorkingDirectory $AppDir -WindowStyle Hidden -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err" -PassThru
   Set-Content $PidFile $proc.Id
   for ($i = 0; $i -lt 20; $i++) {
     if ((Get-DashboardPid) -and (Test-DashboardUp $Port)) {
@@ -3084,6 +3189,19 @@ function Ui-Row([string]$Label, [string]$Plain, [string]$Colored) {
     Write-Host ('  ' + $Cyan + $faLabel + $NoColor + ': ' + $valueText)
     return
   }
+  # The frame is fixed at 79 columns. A value wider than the cell (a long task
+  # state, a timestamp rendered in another locale, a future field) used to push
+  # the right border off the line and break the box. This is the only place that
+  # knows the real width, so it clamps the plain text here; the colour codes are
+  # dropped (plain is shown instead) only when a truncation actually happens.
+  $lab = [Math]::Max(10, $Label.Length)
+  $max = 77 - $lab - 2
+  if ($Plain.Length -gt $max) {
+    if ($max -gt 3) { $Plain = $Plain.Substring(0, $max - 3) + '...' }
+    elseif ($max -gt 0) { $Plain = $Plain.Substring(0, $max) }
+    else { $Plain = '' }
+    $Colored = $Plain
+  }
   $body = '{0,-10}: {1}' -f $Label, $Colored
   $plainBody = '{0,-10}: {1}' -f $Label, $Plain
   $pad = 79 - 2 - $plainBody.Length
@@ -3117,7 +3235,11 @@ function Ui-Item([string]$Num, [string]$Text) {
 function Ui-Head([string]$Text) {
   $faText = Find-FaText $Text
   if (Test-PlainUi) { Write-Host ('  ' + $Yellow + $faText + $NoColor); return }
-  $pad = 79 - 3 - $Text.Length
+  # Two leading spaces, then the title, then the pad to the 79-column right
+  # border. It was "79 - 3", which left the title line one column short of the
+  # separators above and below it - the "Versions & updates" bar visibly did not
+  # meet its own frame.
+  $pad = 79 - 2 - $Text.Length
   if ($pad -lt 0) { $pad = 0 }
   Write-Host ($Cyan + $BoxV + $NoColor + '  ' + $Yellow + $Text + $NoColor + (' ' * $pad) + $Cyan + $BoxV + $NoColor)
 }
@@ -3394,7 +3516,19 @@ function Show-Menu {
     if ($renewTask) {
       $renewText = [string]$renewTask.State
       $renewInfo = Get-ScheduledTaskInfo -TaskName $AgentTaskName -ErrorAction SilentlyContinue
-      if ($renewInfo) { $renewText += " | result=$($renewInfo.LastTaskResult) | last=$($renewInfo.LastRunTime) | next=$($renewInfo.NextRunTime)" }
+      if ($renewInfo) {
+        # LastRunTime / NextRunTime are DateTime objects. Their default text
+        # follows the machine's locale (12/09/2026 vs 2026-09-12 vs 12/09/26,
+        # with or without AM/PM) and carries seconds, so the very same task
+        # produced rows of different width on different computers - and the
+        # longest form overflowed the fixed 79-column frame. A fixed,
+        # locale-independent, year-less, minute-precision format keeps the row
+        # identical and inside the box everywhere.
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        $last = if ($renewInfo.LastRunTime -and $renewInfo.LastRunTime.Year -gt 1601) { $renewInfo.LastRunTime.ToString('MM-dd HH:mm', $inv) } else { '-' }
+        $next = if ($renewInfo.NextRunTime -and $renewInfo.NextRunTime.Year -gt 1601) { $renewInfo.NextRunTime.ToString('MM-dd HH:mm', $inv) } else { '-' }
+        $renewText += " | res $($renewInfo.LastTaskResult) | last $last | next $next"
+      }
     }
     Ui-Row 'Agent renewal task' $renewText ($Cyan + $renewText + $NoColor)
     # The Expert's own licence: taken from the Agent, which reads it locally.
@@ -3445,7 +3579,7 @@ function Show-Menu {
     Ui-Item '5' 'Service management (start/stop/restart/enable/disable)'
     Ui-Item '6' 'Remove auto-start service'
     Ui-Item '7' 'Access mode (local / internet)'
-    Ui-Item '8' 'Uninstall everything'
+    Ui-Item '8' 'Uninstall / remove (menu, dashboard, agent, Expert)'
     Ui-Item '9' 'Expert Advisor: install / update'
     Ui-Item '10' 'Expert Advisor: version check'
     Ui-Item '11' 'Disk space / server storage'
@@ -3456,6 +3590,9 @@ function Show-Menu {
     # A letter, not a fifteenth number: pressing it must never move any of the
     # items a customer has memorised, and old guides keep pointing at 1-14.
     Ui-Item 'U' 'Update everything now'
+    # Snapshot / data source is the Linux option 12. It stays a letter here so the
+    # Windows numbers (12 = License in every guide on this machine) never shift.
+    Ui-Item 'S' 'Snapshot file / data source'
     Ui-Bottom
     $c = Read-Host "`nEnter Number Of List"
     switch ($c) {
@@ -3510,12 +3647,7 @@ function Show-Menu {
           }
         }
       }
-      '8' {
-        Write-Host 'this removes the dashboard app, config, service, task and shortcuts.'
-        Write-Host 'nothing is changed in MetaTrader 5 or in the Expert Advisor.'
-        $a = Read-Default 'are you sure? type y to confirm' 'n'
-        if ($a -eq 'y') { Uninstall-Everything } else { Write-Host 'cancelled.' }
-      }
+      '8' { Show-UninstallMenu; if ($script:MenuRemoved) { return } }
       '9' {
         $latest = Get-EaLatestVersion
         if (-not $latest) { Write-Host 'error: could not reach GitHub to find the latest Expert version.'; continue }
@@ -3532,6 +3664,7 @@ function Show-Menu {
       '13' { Show-UpdatePolicyMenu }
       '14' { Write-Host 'bye.'; return }
       'u' { Update-EverythingNow }
+      's' { Show-SnapshotMenu }
       'l' {
         if ($script:MapsimLang -eq 'fa') { $script:MapsimLang = 'en' } else { $script:MapsimLang = 'fa' }
         New-Item -ItemType Directory -Force $ConfigDir | Out-Null
@@ -3551,7 +3684,7 @@ function Show-Menu {
         }
         continue
       }
-      default { Write-Host 'please choose 1-14, U or L.' }
+      default { Write-Host 'please choose 1-14, U, S or L.' }
     }
     $null = Read-Host "`nPress Enter to continue"
   }
@@ -4421,21 +4554,291 @@ function Invoke-EaAutoUpdate {
   }
 }
 
-function Uninstall-Everything {
+# ------------------------------------------------------------------ uninstall model
+# A professional uninstall never silently destroys what a customer cannot get
+# back. Two things are treated as the customer's own data:
+#   - the analysis database   (AppDir\MapsimReports\analyzer_history.db)
+#   - the licence / device identity  (LicenseDir: .mapsim)
+# Removing one component, or the ordinary uninstall, KEEPS both, so a reinstall
+# reuses the same device and spends no new licence rebind. Only the explicitly
+# confirmed clean uninstall deletes them, and even then a timestamped backup
+# archive is written first and its path is reported. MetaTrader itself is never
+# touched - only the Mapsim-named Expert artefacts, and only with MT5 closed.
+
+function Remove-DesktopShortcuts {
+  $desktop = [Environment]::GetFolderPath('Desktop')
+  foreach ($ln in @('Mapsim BOT.lnk', 'MapsimDashboard.lnk', 'Mapsim Live Dashboard.lnk')) {
+    Remove-Item (Join-Path $desktop $ln) -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Test-Mt5Running {
+  return [bool](Get-Process -Name 'terminal', 'terminal64' -ErrorAction SilentlyContinue)
+}
+
+function Get-UserDataPaths {
+  return @((Join-Path $AppDir 'MapsimReports'), $ConfigDir, $LicenseDir)
+}
+
+function Backup-UserData {
+  # Writes Documents\Mapsim\mapsim-uninstall-<ts>.zip from whatever exists and
+  # returns its path, or '' when there is nothing to keep or the zip failed.
+  $paths = @(Get-UserDataPaths | Where-Object { Test-Path -LiteralPath $_ })
+  if ($paths.Count -eq 0) { return '' }
+  $dest = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Mapsim'
+  try {
+    New-Item -ItemType Directory -Force $dest | Out-Null
+    $zip = Join-Path $dest ('mapsim-uninstall-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip')
+    Compress-Archive -Path $paths -DestinationPath $zip -CompressionLevel Optimal -Force
+    return $zip
+  } catch {
+    Write-MapsimError ('the backup archive could not be created: ' + $_.Exception.Message) 'WARN'
+    return ''
+  }
+}
+
+# The Expert half, without a prompt: used by the all-in-one paths. Leaves shared
+# generically-named files (Libraries\sqlite3.dll, Include headers) in place, because
+# deleting a file another tool may also use is worse than a harmless leftover.
+function Uninstall-EaSilent {
+  if (-not (Test-Path $EaState)) { Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue; return }
+  if (Test-Mt5Running) { Write-Tag 'WARN' 'MetaTrader 5 is running; the Expert was left in place. Close MT5 and use item 3.'; return }
+  $folders = @(Get-EaSelectedFolders)
+  if ($folders.Count -eq 0) { $folders = @(Find-Mql5Folders) }
+  foreach ($mql5 in $folders) {
+    foreach ($rel in @("Experts\$EaSubFolder", "Files\Mapsim_Assistance_Bot")) {
+      $p = Join-Path $mql5 $rel
+      if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    $flat = Join-Path $mql5 "Experts\$EaSubFolder.ex5"
+    if (Test-Path -LiteralPath $flat) { Remove-Item -LiteralPath $flat -Force -ErrorAction SilentlyContinue }
+  }
+  Remove-Item $EaState -Force -ErrorAction SilentlyContinue
+  Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
+}
+
+# The work behind both "all" paths and the -Uninstall switch, with no prompt so it
+# is safe to call from a script. Keeps the analysis database, the licence and the
+# settings so a later reinstall reuses this exact device.
+function Remove-AllKeepData {
   Remove-AgentInstall
   Remove-UpdateTask
   Remove-LegacyPieces
   Remove-Service
   Stop-Dashboard | Out-Null
-  if (Test-Path $AppDir) { Remove-Item -Recurse -Force $AppDir }
-  if (Test-Path $MenuDir) { Remove-Item -Recurse -Force $MenuDir }
-  if (Test-Path $ConfigDir) { Remove-Item -Recurse -Force $ConfigDir }
-  if (Test-Path $LicenseDir) { Remove-Item -Recurse -Force $LicenseDir }
-  $desktop = [Environment]::GetFolderPath('Desktop')
-  Remove-Item (Join-Path $desktop 'Mapsim BOT.lnk') -ErrorAction SilentlyContinue
-  Remove-Item (Join-Path $desktop 'MapsimDashboard.lnk') -ErrorAction SilentlyContinue
-  Remove-Item (Join-Path $desktop 'Mapsim Live Dashboard.lnk') -ErrorAction SilentlyContinue
-  Write-Host 'Mapsim Live Dashboard removed completely (MT5 and the EA were not touched).'
+  Uninstall-EaSilent
+  Remove-DesktopShortcuts
+  Remove-Item $ShimPath -Force -ErrorAction SilentlyContinue
+  if (Test-Path $AppDir) {
+    Get-ChildItem -LiteralPath $AppDir -Force | Where-Object { $_.Name -ne 'MapsimReports' } |
+      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  Remove-Item $MenuPath -Force -ErrorAction SilentlyContinue
+  if ((Test-Path $MenuDir) -and -not (Test-Path $AgentDir)) { Remove-Item -LiteralPath $MenuDir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Uninstall-Everything {
+  # CLI -Uninstall: full removal that never destroys data silently.
+  Remove-AllKeepData
+  Write-Host 'Mapsim uninstalled. Your licence (.mapsim) and analysis database were kept, so a reinstall reuses this device.'
+  Write-Host 'use the clean option in the menu to also remove them (a backup is written first). MT5 and your charts were not touched.'
+}
+
+function Uninstall-Dashboard {
+  if (-not (Test-Path $AppDir) -and -not (Test-ServiceInstalled)) { Write-Tag 'INFO' 'the dashboard is not installed.'; return }
+  Stop-Dashboard | Out-Null
+  Remove-Service
+  Remove-UpdateTask
+  if (Test-Path $AppDir) {
+    Get-ChildItem -LiteralPath $AppDir -Force | Where-Object { $_.Name -ne 'MapsimReports' } |
+      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  Write-Tag 'OK' 'dashboard removed (your analysis database and licence were kept).'
+  Write-Hint 'item 4 installs it again; nothing was lost.'
+}
+
+function Uninstall-Agent {
+  $null = & schtasks.exe /Query /TN $AgentTaskName 2>&1
+  $hasTask = ($LASTEXITCODE -eq 0)
+  if (-not $hasTask -and -not (Test-Path $AgentDir)) { Write-Tag 'INFO' 'the Agent is not installed.'; return }
+  $revoke = Read-Default 'revoke this device licence (lease) too? type n to keep it so a quick reinstall reactivates for free (y/n)' 'n'
+  if ($revoke -eq 'y') { $null = Invoke-Agent @('uninstall') }
+  Remove-AgentInstall
+  Write-Tag 'OK' 'Agent and its renewal task removed.'
+  if ($revoke -eq 'y') { Write-Host 'the licence lease was revoked on this machine.' }
+  else { Write-Hint 'the licence was kept in .mapsim, so the Agent reinstalls and reactivates without a new serial.' }
+}
+
+function Uninstall-Ea {
+  if (-not (Test-Path $EaState)) {
+    Write-Tag 'INFO' 'no Expert is recorded as installed on this machine.'
+    Remove-Item $EaCacheFile -Force -ErrorAction SilentlyContinue
+    return
+  }
+  if (Test-Mt5Running) {
+    Write-Tag 'WARN' 'MetaTrader 5 is running and locks the Expert files.'
+    Write-Hint 'close MetaTrader 5 completely, then choose this again. Nothing was changed.'
+    return
+  }
+  $folders = @(Get-EaSelectedFolders)
+  if ($folders.Count -eq 0) { $folders = @(Find-Mql5Folders) }
+  Write-Host 'Expert will be removed from these MetaTrader folders:'
+  foreach ($mql5 in $folders) { Write-Host "  $mql5" }
+  $a = Read-Default 'remove the Expert Advisor? your charts and settings are kept (y/n)' 'n'
+  if ($a -ne 'y') { Write-Host 'cancelled.'; return }
+  Uninstall-EaSilent
+  Write-Tag 'OK' 'Expert Advisor removed from MetaTrader.'
+  Write-Hint 'shared files were left on purpose: Libraries\sqlite3.dll and any Include headers other tools may use.'
+  Write-Hint 'restart MetaTrader 5 to refresh its Navigator list.'
+}
+
+function Uninstall-Menu {
+  $a = Read-Default 'remove the Mapsim_BOT control center itself (its file, command and shortcut)? (y/n)' 'n'
+  if ($a -ne 'y') { Write-Host 'cancelled.'; return }
+  Remove-DesktopShortcuts
+  Remove-Item $ShimPath -Force -ErrorAction SilentlyContinue
+  Remove-Item $MenuPath -Force -ErrorAction SilentlyContinue
+  if (-not (Test-Path $AgentDir)) { Remove-Item $MenuDir -Recurse -Force -ErrorAction SilentlyContinue }
+  Write-Tag 'OK' 'the control center was removed; this window can now be closed.'
+  Write-Hint 'install it again from the dashboard website at any time.'
+  $script:MenuRemoved = $true
+}
+
+function Clear-LogsCaches {
+  $targets = @(
+    (Join-Path $ConfigDir 'update.log'), (Join-Path $ConfigDir 'dashboard.log'),
+    (Join-Path $ConfigDir 'dashboard.log.err'), (Join-Path $ConfigDir 'update-cache.json'),
+    $EaCacheFile, (Join-Path $LicenseDir 'agent.log'), (Join-Path $MenuDir 'agent\__pycache__')
+  )
+  $n = 0
+  foreach ($t in $targets) { if ($t -and (Test-Path -LiteralPath $t)) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue; $n++ } }
+  foreach ($j in @(Get-ChildItem $LicenseDir -Filter 'snapshot.before-*.json' -ErrorAction SilentlyContinue)) {
+    Remove-Item -LiteralPath $j.FullName -Force -ErrorAction SilentlyContinue; $n++
+  }
+  Write-Tag 'OK' "cleared $n log/cache item(s); everything keeps working."
+}
+
+function Uninstall-KeepData {
+  $a = Read-Default 'uninstall the dashboard, Agent, menu and Expert but KEEP your licence and database? (y/n)' 'n'
+  if ($a -ne 'y') { Write-Host 'cancelled.'; return }
+  Remove-AllKeepData
+  Write-Tag 'OK' 'Mapsim uninstalled. Licence and analysis database were kept.'
+  Write-Hint 'install again from the website and the same licence is reused (no new rebind).'
+}
+
+function Uninstall-Clean {
+  $a = Read-Default 'the clean uninstall removes EVERYTHING including your licence and analysis database (a backup is written first). Continue? (y/n)' 'n'
+  if ($a -ne 'y') { Write-Host 'cancelled.'; return }
+  $zip = Backup-UserData
+  if ($zip) { Write-Tag 'OK' "backup written: $zip" } else { Write-Host 'no user data was found to back up.' }
+  if ((Test-Path $AgentExe) -or (Test-Path $AgentPy)) { $null = Invoke-Agent @('uninstall') }
+  Remove-AgentInstall
+  Remove-UpdateTask
+  Remove-LegacyPieces
+  Remove-Service
+  Stop-Dashboard | Out-Null
+  Uninstall-EaSilent
+  Remove-DesktopShortcuts
+  foreach ($d in @($AppDir, $MenuDir, $ConfigDir, $LicenseDir)) {
+    if (Test-Path $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+  Write-Tag 'OK' 'Mapsim removed completely (MT5 itself and your charts were not touched).'
+  $script:MenuRemoved = $true
+}
+
+function Show-UninstallMenu {
+  while ($true) {
+    Clear-Host
+    Write-MenuVersionLine
+    Ui-Top
+    Ui-Head 'Uninstall - what stays and what goes'
+    $dbRow = if (Test-Path (Join-Path $AppDir 'MapsimReports')) { 'present (kept unless clean uninstall)' } else { 'none yet' }
+    $licRow = if (Test-Path $AgentLeaseFile) { 'active (kept unless clean uninstall)' } else { 'none' }
+    Ui-Row 'Database' $dbRow
+    Ui-Row 'Licence' $licRow
+    Ui-Sep
+    Ui-Item '1' 'Uninstall the dashboard (keeps licence and database)'
+    Ui-Item '2' 'Uninstall the License Agent'
+    Ui-Item '3' 'Uninstall the Expert Advisor (from MetaTrader 5)'
+    Ui-Item '4' 'Uninstall the control center menu'
+    Ui-Item '5' 'Remove logs and caches only (safe housekeeping)'
+    Ui-Sep
+    Ui-Item '6' 'Uninstall everything - KEEP licence and database'
+    Ui-Item '7' 'Clean uninstall - BACK UP, then remove everything'
+    Ui-Sep
+    Ui-Item '0' 'Back to the main menu'
+    Ui-Bottom
+    $c = Read-Host "`nEnter Number Of List"
+    switch ($c) {
+      '0' { return }
+      '1' { Uninstall-Dashboard }
+      '2' { Uninstall-Agent }
+      '3' { Uninstall-Ea }
+      '4' { Uninstall-Menu }
+      '5' { Clear-LogsCaches }
+      '6' { Uninstall-KeepData }
+      '7' { Uninstall-Clean }
+      default { Write-Host 'please choose 0-7.' }
+    }
+    if ($script:MenuRemoved) { Write-Host 'the control center was removed; press Enter to exit.'; $null = Read-Host ''; return }
+    $null = Read-Host "`nPress Enter to continue"
+  }
+}
+
+# ---------------------------------------------------------------- snapshot menu
+# The Linux/macOS menu has had this as option 12 for a long time. Windows kept the
+# same dashboard capability but never exposed a picker, because a single terminal
+# is found on its own under %APPDATA%. This makes the override reachable for the
+# real Windows cases that auto-detect cannot settle: several terminals, or an MT5
+# using a custom data folder.
+function Show-SnapshotMenu {
+  if (-not (Test-Installed)) { Write-Host 'not installed yet - use menu 4.'; return }
+  $cur = Get-CurrentSnapshot
+  $det = Find-Snapshot
+  if ($cur) {
+    if (Test-Path -LiteralPath $cur) { Write-Host "saved snapshot : $cur" }
+    else { Write-Host "saved snapshot : $cur (missing)" }
+  } else { Write-Host 'saved snapshot : not set (auto-detect is used)' }
+  if ($det) { Write-Host "detected       : $det" }
+  else { Write-Host 'detected       : nothing (no MQL5\Files\MapsimLive\snapshot.json yet)' }
+  Write-Host '  1) use the detected file'
+  Write-Host '  2) enter a path (snapshot.json, MQL5 folder, or the MetaTrader 5 folder)'
+  Write-Host '  3) clear (let the dashboard search by itself)'
+  $m = Read-Default 'choose 1, 2 or 3 (0 = back)' '1'
+  if ($m -eq '0') { Write-Host 'back to the main menu.'; return }
+  $new = $null
+  switch ($m) {
+    '1' {
+      if (-not $det) { Write-Host 'nothing was detected - the saved value was not changed.'; return }
+      $new = $det
+    }
+    '2' {
+      $typed = Read-Default 'path (0 = back)' ''
+      if ($typed -eq '0') { Write-Host 'back to the main menu.'; return }
+      if (-not $typed) { Write-Host 'cancelled.'; return }
+      $new = Resolve-SnapshotInput $typed
+      if ($new -and -not (Test-Path -LiteralPath $new)) {
+        Write-Host "not found yet: $new"
+        $a = Read-Default 'save this path anyway? (y/n, 0 = back)' 'y'
+        if ($a -eq '0') { Write-Host 'back to the main menu.'; return }
+        if ($a -ne 'y') { Write-Host 'cancelled.'; return }
+      }
+    }
+    '3' { $new = '' }
+    default { Write-Host 'cancelled.'; return }
+  }
+  $bind = Get-CurrentBind
+  Write-EnvFile $bind $new
+  if ($new) { Write-Host "saved: snapshot = $new" } else { Write-Host 'saved: snapshot = auto-detect' }
+  if (Get-DashboardPid) {
+    $a = Read-Default 'restart the dashboard now? (y/n)' 'y'
+    if ($a -eq 'y') {
+      $port = Choose-Port
+      if (-not (Confirm-License)) { Write-Host 'the dashboard was not restarted.'; return }
+      Stop-Dashboard
+      Start-Dashboard $bind $port
+    }
+  }
 }
 
 # ---------------------------------------------------------------- window host

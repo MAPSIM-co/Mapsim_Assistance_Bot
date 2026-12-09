@@ -1,5 +1,5 @@
-# Offline harness for menu 1.7.3: the Expert build catalogue and the
-# licence handoff.
+# Offline harness for menu 1.7.5: the Expert build catalogue, the licence handoff,
+# the uninstall submenu and the Windows snapshot / data source parity.
 #
 # Nothing here touches an installed product. The functions are lifted out of the
 # menu file by the parser, given the script-level variables they read, and asked the
@@ -61,7 +61,47 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.7\.3'") "menu version is 1.7.3 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.7\.5'") "menu version is 1.7.5 ($($versionLine.Trim()))"
+# Menu box graphics regression (1.7.4): the group heading must pad to the full
+# 79-column frame (it used to use "79 - 3", leaving the bar one column short),
+# the Agent renewal row must format its timestamps locale-independently (a raw
+# DateTime changed width per machine and overflowed the box), and the row
+# renderer must clamp any over-wide value so the frame can never break.
+$menuRaw = Get-Content $Menu -Raw
+Assert ($menuRaw -notmatch '\$pad = 79 - 3 - \$Text\.Length') 'Ui-Head pads to the full 79-column frame'
+Assert ($menuRaw -match 'MM-dd HH:mm') 'Agent renewal row uses a locale-independent timestamp'
+Assert ($menuRaw -match '\$max = 77 - \$lab - 2') 'Ui-Row clamps over-wide values to the frame'
+
+# Uninstall submenu regression (1.7.5): item 8 must open a granular submenu, not
+# wipe everything, and it must follow the keep-data standard - the analysis
+# database and the licence survive unless the clean path (which backs up first)
+# is chosen, and the Expert is removed only with MetaTrader closed.
+Assert ($menuRaw -match 'function Show-UninstallMenu') 'item 8 opens a dedicated uninstall submenu'
+foreach ($uf in @('Uninstall-Dashboard','Uninstall-Agent','Uninstall-Ea','Uninstall-Menu','Clear-LogsCaches','Uninstall-KeepData','Uninstall-Clean','Backup-UserData','Test-Mt5Running')) {
+  Assert (@($funcs | Where-Object { $_.Name -eq $uf }).Count -eq 1) "$uf is defined once"
+}
+Assert ($menuRaw -match "'8'\s*\{\s*Show-UninstallMenu") 'the main menu wires 8 to the submenu'
+$keepBody = (@($funcs | Where-Object { $_.Name -eq 'Remove-AllKeepData' }))[0].Extent.Text
+Assert ($keepBody -notmatch 'Remove-Item .*\$ConfigDir' -and $keepBody -notmatch 'Remove-Item .*\$LicenseDir') 'the keep-data path never deletes the config or licence folder'
+$cleanBody = (@($funcs | Where-Object { $_.Name -eq 'Uninstall-Clean' }))[0].Extent.Text
+Assert ($cleanBody -match 'Backup-UserData') 'the clean uninstall writes a backup before it deletes'
+$eaSilent = (@($funcs | Where-Object { $_.Name -eq 'Uninstall-EaSilent' }))[0].Extent.Text
+Assert ($eaSilent -match 'Test-Mt5Running') 'the Expert is only removed with MetaTrader closed'
+
+# Snapshot / data source parity (1.7.5): the option the Linux menu has had as 12.
+# Windows now stores MAPSIM_SNAPSHOT, auto-detects the newest snapshot.json, and
+# hands it to the dashboard on both the manual start and the auto-start task.
+foreach ($sf in @('Show-SnapshotMenu','Get-CurrentSnapshot','Find-Snapshot','Resolve-SnapshotInput')) {
+  Assert (@($funcs | Where-Object { $_.Name -eq $sf }).Count -eq 1) "$sf is defined once"
+}
+$envBody = (@($funcs | Where-Object { $_.Name -eq 'Write-EnvFile' }))[0].Extent.Text
+Assert ($envBody -match 'MAPSIM_SNAPSHOT') 'Write-EnvFile persists the data source'
+Assert ($menuRaw -match '\[string\]\$Snapshot') 'Write-EnvFile takes a snapshot parameter'
+$startBody = (@($funcs | Where-Object { $_.Name -eq 'Start-Dashboard' }))[0].Extent.Text
+Assert ($startBody -match "'--file'") 'Start-Dashboard passes the snapshot with --file'
+$svcBody = (@($funcs | Where-Object { $_.Name -eq 'Install-Service' }))[0].Extent.Text
+Assert ($svcBody -match '--file') 'the auto-start task passes the snapshot with --file'
+Assert ($menuRaw -match "Ui-Item 'S' 'Snapshot file / data source'") 'the snapshot option is shown in the menu'
 
 # The licence handoff. An argument list is not a private channel: every process on
 # the machine can read a command line, and Windows copies it into the log of
@@ -88,6 +128,7 @@ foreach ($a in $assigns) { Invoke-Expression $a.Extent.Text }
 Invoke-Expression (($funcs | ForEach-Object { $_.Extent.Text }) -join "`n")
 Assert ($script:FaText.Count -gt 10) "the Persian dictionary loaded ($($script:FaText.Count) entries)"
 Assert ($script:FaRules.Count -gt 10) "the Persian rules loaded ($($script:FaRules.Count))"
+Assert ($script:FaText.ContainsKey('Snapshot file / data source')) 'the snapshot option is translated into Persian'
 
 Write-Host '--- 2. the catalogue the repository writes'
 $cat = Read-EaBuildCatalogue (Join-Path $RepoDir 'Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot')

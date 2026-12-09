@@ -134,7 +134,7 @@ try {
   $script:AgentVersionProbe = $null
   Assert ((Get-AgentBinaryVersion) -eq '2.3.5') 'stale version sidecar is not trusted'
   Assert ((Get-AgentInstalledVersion) -eq '2.3.5') 'standalone identity wins over old Python source'
-  $MapsimMenuVersion = '1.7.3'
+  $MapsimMenuVersion = '1.7.5'
   $header = (Write-MenuVersionLine 6>&1 | Out-String)
   Assert ($header -match 'licence agent 2.3.5') 'real header includes standalone Agent version'
   $script:FailInstalledVersion = $true; $script:AgentVersionProbe = $null

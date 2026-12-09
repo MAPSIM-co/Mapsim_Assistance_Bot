@@ -4,6 +4,31 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.52] - 2026-12-09
+
+### Changed
+- Turn the control-centre item 8 `Uninstall everything` into an **uninstall submenu** on both menus (menu **1.7.5**). The old item could only wipe the whole install and never touched the Expert. It now removes each component on its own - dashboard, License Agent, Expert Advisor, control-centre menu, and logs/caches - or all at once, following one product standard: the analysis database and the licence (`.mapsim`) are **kept** by default so a reinstall reuses the same device and spends no new rebind. Only the explicit **clean uninstall** deletes them, and it writes a timestamped backup archive first. MetaTrader itself and the user's charts are never removed, and the Expert is only taken out with MT5 closed.
+- Bring the **snapshot file / data source** option to the Windows menu, closing the parity gap with the Linux/macOS menu (which has had it as option 12). It was never broken on Windows - a single terminal is auto-detected from a predictable `%APPDATA%` path - but with several terminals or a custom MT5 data folder the override is just as useful here. Windows now stores `MAPSIM_SNAPSHOT`, auto-detects the newest `MQL5\Files\MapsimLive\snapshot.json`, and hands the chosen file to the dashboard with `--file` on both the manual start and the auto-start task. It is reached with the letter **S** so the memorised Windows numbers (12 = License) never shift.
+- Bump `mapsim-menu.ps1` and `mapsim-menu.sh` to **1.7.5** together so the silent menu self-update delivers both changes.
+
+### Verified locally
+- `mapsim-menu.ps1` parses clean; `mapsim-menu.sh` passes `sh -n`.
+- `test_menu_170.ps1`, `test_menu_agent.ps1` and `test_menu_170.sh` (Git Bash) all pass, now with uninstall-submenu and snapshot-parity regression assertions; the Windows harness asserts the keep-data path never deletes the config/licence folder, the clean path backs up first, and the Expert is only removed with MT5 closed.
+- No MT5, license, trading setting or owner scheduled task was touched.
+
+## [v24.0.51] - 2026-12-09
+
+### Changed
+- Correct the Windows/macOS/Linux control-centre box graphics (menu **1.7.4**). The `Versions & updates` group heading was one column short of its own frame (`pad = 79 - 3`); it now pads to the full 79-column border.
+- The Windows `Agent renewal task` row printed raw `DateTime` objects whose text follows the machine locale (with year and seconds), so the same task rendered at different widths and overflowed the fixed box on some computers. It now uses a compact, locale-independent `MM-dd HH:mm` format.
+- Harden both row renderers with a width clamp so any over-wide value is truncated with an ellipsis instead of breaking the frame on any machine.
+- Bump `mapsim-menu.ps1` and `mapsim-menu.sh` to **1.7.4** together so the silent menu self-update delivers the fix; extend the offline harnesses with graphics regression assertions.
+
+### Verified locally
+- `mapsim-menu.ps1` parses clean; `mapsim-menu.sh` passes `sh -n`. All rows measured at exactly 81 columns (2 borders + 79 inner); header inner width now 79.
+- `test_menu_170.ps1` (exit 0), `test_menu_agent.ps1` and `test_menu_170.sh` (Git Bash) all pass, including the new clamp/heading/timestamp assertions.
+- No MT5, license, trading setting or owner scheduled task was touched.
+
 ## [v24.0.50] - 2026-12-09
 
 ### Changed

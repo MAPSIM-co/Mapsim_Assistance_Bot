@@ -278,10 +278,10 @@ what this repository publishes:
 
 | Part | Current line | Where the number is printed |
 |---|---|---|
-| Product delivery change set | `v24.0.50` | Git tag/changelog; not the EA code version |
+| Product delivery change set | `v24.0.52` | Git tag/changelog; not the EA code version |
 | Expert code | `24.0.47` | owner-confirmed source identity recorded in the build catalogue; hash proves bytes, not compiler metadata |
 | Live dashboard | `2.4.0` (`dashboard-v2.4.0`) | masthead, footer, SYSTEM tab |
-| Control centre (Windows · macOS · Linux) | `1.7.3` | menu header, `1) Status`, SYSTEM tab |
+| Control centre (Windows · macOS · Linux) | `1.7.5` | menu header, `1) Status`, SYSTEM tab |
 | Licence Agent | `2.3.5` | `mapsim_license_agent.py --version`, `status` |
 
 The control centre is one program kept in two files, `mapsim-menu.ps1` and
@@ -476,7 +476,7 @@ boxes); `License → 1` shows it again at any time.
 | 5 | Service management (auto-start at boot) | Service management |
 | 6 | Remove auto-start service | Remove auto-start service |
 | 7 | Access mode (this computer / internet) | Access mode |
-| 8 | Uninstall everything | Uninstall everything |
+| 8 | Uninstall (submenu: menu / dashboard / agent / Expert, or all) | Uninstall (submenu: menu / dashboard / agent / Expert, or all) |
 | 9 | **Expert Advisor: install / update** | **Expert Advisor: install / update** |
 | 10 | Expert Advisor: version check | Expert Advisor: version check |
 | 11 | Disk space / server storage | Disk space / server storage |
@@ -484,12 +484,14 @@ boxes); `License → 1` shows it again at any time.
 | 13 | Update policy (notify / auto / off) | License (one serial) |
 | 14 | Exit | Update policy (notify / auto / off) |
 | 15 | — | Exit |
+| **S** | **Snapshot file / data source** | (Linux/macOS use item 12) |
 | **U** | **Update everything now** | **Update everything now** |
 | **L** | Language: فارسی / English | Language: فارسی / English |
 
 Inside any option, `0` (or `b` / `back` / `q`) returns to the menu without
-changing anything. Numbers are stable across releases: **U** was added as a letter
-so no existing number ever moved.
+changing anything. Numbers are stable across releases: **U** and **S** were added
+as letters so no existing number ever moved (Windows keeps License at 12, so the
+snapshot control - item 12 on macOS/Linux - is reached with **S** on Windows).
 
 Flags work without opening the menu, for unattended setups and for support:
 `Mapsim_BOT --auto-update` (the pass the timer runs) and `Mapsim_BOT --update-now`

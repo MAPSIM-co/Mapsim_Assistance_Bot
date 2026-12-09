@@ -31,7 +31,19 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # 1.7.1: the licence reaches the Agent on standard input instead of in its
 # argument list, which is what the Windows menu has done all along. Nothing else
 # in the file moves, because nothing else in the file was wrong.
-MENU_VERSION=1.7.3
+# 1.7.4: menu box graphics, kept in lockstep with the Windows menu. The group
+# heading ("Versions & updates") was one column short of its own frame, and the
+# row renderer now clamps any over-wide value so the fixed 79-column box can
+# never break on any machine or locale.
+# 1.7.5: uninstall is now a submenu, matching the Windows menu. The old item 8
+# could only wipe the whole install and never touched the Expert. It now removes
+# each component separately (dashboard, Agent, Expert, menu) or all at once, and
+# follows the same product standard: the analysis database and the licence are
+# kept unless the customer chooses the clean uninstall, which writes a timestamped
+# archive first. MetaTrader itself and the user's charts are never removed, and
+# the Expert is only taken out with MT5 closed. (The snapshot / data source picker
+# at option 12 already existed here; the Windows menu has now gained it too.)
+MENU_VERSION=1.7.5
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -202,6 +214,24 @@ ui_row() {
   label=$1
   plain=$2
   colored=${3:-"$2"}
+  # The frame is fixed at 79 columns. A value wider than the cell would push the
+  # right border off the line and break the box, so the renderer clamps the
+  # colour-stripped text to the real width; colour is dropped only when a value
+  # actually overflows. Keeps the menu aligned on every machine and locale.
+  lab=${#label}
+  [ "$lab" -lt 10 ] && lab=10
+  max=$((77 - lab - 2))
+  if [ ${#plain} -gt "$max" ]; then
+    if [ "$max" -gt 3 ]; then
+      plain=$(printf '%s' "$plain" | cut -c1-$((max - 3)))
+      plain="${plain}..."
+    elif [ "$max" -gt 0 ]; then
+      plain=$(printf '%s' "$plain" | cut -c1-$max)
+    else
+      plain=''
+    fi
+    colored="$plain"
+  fi
   body=$(printf '%-10s: %s' "$label" "$colored")
   plainbody=$(printf '%-10s: %s' "$label" "$plain")
   pad=$((79 - 2 - ${#plainbody}))
@@ -245,7 +275,9 @@ ui_status() {
 # A group title inside the box, so twelve numbered lines are three blocks and
 # not one wall.
 ui_head() {
-  pad=$((79 - 3 - ${#1}))
+  # Two leading spaces + title + pad to the 79-column border. It was "79 - 3",
+  # which left the title one column short of the separators around it.
+  pad=$((79 - 2 - ${#1}))
   [ "$pad" -lt 0 ] && pad=0
   printf '%s│%s  %s%s%*s%s│%s\n' "$CYAN" "$NC" "$YELLOW" "$1" "$pad" '' "$NC" "$CYAN" "$NC"
 }
@@ -4035,33 +4067,240 @@ update_all_now() {
 
 # ---------------------------------------------------------------- uninstall
 
-uninstall_everything() {
-  service_remove
-  # A removed dashboard must not leave a licence agent and its hourly refresh
-  # behind.
-  agent_remove_install
-  # The update timer runs this file every hour; without removing it here an
-  # uninstall would leave a scheduled job pointing at a deleted script.
-  update_timer_remove
-  remove_command_link
-  stop_dashboard --force >/dev/null 2>&1 || true
+# ---------------------------------------------------------------- uninstall model
+# Kept in lockstep with the Windows menu. A professional uninstall never silently
+# destroys what a customer cannot get back, so two things are treated as the
+# customer's own data:
+#   - the analysis database   (<app data>/MapsimReports/analyzer_history.db)
+#   - the licence / device identity  (~/.mapsim)
+# Removing one component, or the ordinary uninstall, KEEPS both, so a reinstall
+# reuses the same device and spends no new licence rebind. Only the explicitly
+# confirmed clean uninstall deletes them, and even then a timestamped archive is
+# written first and its path is reported. MetaTrader itself is never touched -
+# only the Mapsim-named Expert artefacts, and only with MT5 closed.
+
+# The app's per-user data folder, exactly where the frozen dashboard looks for
+# snapshot.json and the analysis database when started with no arguments.
+app_data_dir() {
   case "$OS" in
-    Darwin)
-      rm -rf "$APP_ROOT"
-      rm -rf "$HOME/Library/Application Support/MapsimDashboard"
-      ;;
-    Linux)
-      rm -rf "$APP_ROOT"
-      rm -f "$HOME/.local/share/applications/mapsim-dashboard.desktop"
-      ;;
+    Darwin) printf '%s\n' "$HOME/Library/Application Support/MapsimDashboard" ;;
+    *)      printf '%s\n' "$HOME/.local/share/MapsimDashboard" ;;
+  esac
+}
+
+# The three paths a clean uninstall backs up before it deletes them.
+user_data_paths() {
+  printf '%s\n' "$(app_data_dir)/MapsimReports" "$CONFIG_DIR" "$LICENSE_DIR"
+}
+
+# Writes ~/Documents (or ~/)/mapsim-uninstall-<ts>.tar.gz from whatever user data
+# exists, prints its path, or '' when there is nothing to keep or tar failed.
+backup_user_data() {
+  list=$(mktemp 2>/dev/null) || { printf ''; return; }
+  found=0
+  old_ifs=$IFS
+  IFS='
+'
+  for p in $(user_data_paths); do
+    [ -e "$p" ] || continue
+    printf '%s\n' "${p#"$HOME"/}" >> "$list"
+    found=1
+  done
+  IFS=$old_ifs
+  if [ "$found" -eq 0 ]; then rm -f "$list"; printf ''; return; fi
+  dest="$HOME/Documents"; [ -d "$dest" ] || dest="$HOME"
+  out="$dest/mapsim-uninstall-$(date +%Y%m%d-%H%M%S).tar.gz"
+  # -C "$HOME" -T list keeps relative names in the archive and survives paths
+  # with spaces (GNU tar and macOS bsdtar both read -T one name per line).
+  if tar -czf "$out" -C "$HOME" -T "$list" 2>/dev/null; then
+    rm -f "$list"; printf '%s\n' "$out"
+  else
+    rm -f "$out" "$list" 2>/dev/null || true
+    printf ''
+  fi
+}
+
+# Deletes everything inside a data folder except the MapsimReports database dir,
+# so the analysis history survives an ordinary uninstall in place.
+_wipe_app_keep_reports() {
+  d=$1
+  [ -d "$d" ] || return 0
+  for e in "$d"/* "$d"/.[!.]*; do
+    [ -e "$e" ] || continue
+    [ "$(basename "$e")" = "MapsimReports" ] && continue
+    rm -rf "$e"
+  done
+}
+
+# Is MetaTrader 5 running under Wine? Only its Windows process name is matched,
+# so this never fires on the menu's own command line.
+mt5_running() {
+  ps -eo args 2>/dev/null | grep -iE 'terminal64\.exe|terminal\.exe' | grep -v grep >/dev/null 2>&1
+}
+
+# The Expert half, no prompt (used by the all-in-one paths). Leaves the shared,
+# generically-named files (Libraries/sqlite3.dll, Include headers) in place, and
+# refuses to run while MetaTrader is open, because MT5 locks the .ex5.
+uninstall_ea_silent() {
+  if [ ! -f "$EA_STATE" ]; then rm -f "$EA_CACHE_FILE" 2>/dev/null || true; return; fi
+  if mt5_running; then
+    msg_warn "MetaTrader 5 is running; the Expert was left in place. Close MT5 and use item 3."
+    return
+  fi
+  folders=$(ea_state_value EA_MQL5)
+  if [ -z "$folders" ] && [ -f "$CONFIG_DIR/ea-terminals.txt" ]; then
+    folders=$(tr '\n' ' ' < "$CONFIG_DIR/ea-terminals.txt")
+  fi
+  [ -z "$folders" ] && folders=$(ea_find_mql5 2>/dev/null | tr '\n' ' ')
+  old_ifs=$IFS
+  IFS=' '
+  for d in $folders; do
+    [ -n "$d" ] || continue
+    rm -rf "$d/Experts/$EA_SUBFOLDER" "$d/Files/Mapsim_Assistance_Bot"
+    rm -f "$d/Experts/$EA_SUBFOLDER.ex5"
+  done
+  IFS=$old_ifs
+  rm -f "$EA_STATE" "$CONFIG_DIR/ea-terminals.txt" "$EA_CACHE_FILE" 2>/dev/null || true
+}
+
+# The work behind both "all" paths and the --uninstall switch, with no prompt so
+# it is safe to call from a script. Keeps the analysis database, the licence and
+# the settings so a later reinstall reuses this exact device.
+remove_all_keep_data() {
+  agent_remove_install
+  update_timer_remove
+  service_remove
+  stop_dashboard --force >/dev/null 2>&1 || true
+  uninstall_ea_silent
+  remove_command_link
+  _wipe_app_keep_reports "$APP_ROOT"
+  if [ "$OS" = Darwin ]; then
+    _wipe_app_keep_reports "$HOME/Library/Application Support/MapsimDashboard"
+  fi
+  case "$OS" in
+    Linux) rm -f "$HOME/.local/share/applications/mapsim-dashboard.desktop" ;;
   esac
   rm -f "$WRAPPER"
   rm -f "$MENU_DEST" "$LEGACY_MENU_DEST"
   rmdir "$HOME/.local/share/MapsimBOT" 2>/dev/null || true
-  rmdir "$HOME/.local/share/MapsimDashboard" 2>/dev/null || true
-  rm -rf "$CONFIG_DIR"
-  rm -rf "$LICENSE_DIR"
-  echo "Mapsim Live Dashboard removed completely (MT5 and the EA were not touched)."
+}
+
+uninstall_everything() {
+  # CLI --uninstall: full removal that never destroys data silently.
+  remove_all_keep_data
+  echo "Mapsim uninstalled. Your licence (~/.mapsim) and analysis database were kept, so a reinstall reuses this device."
+  echo "use the clean option in the menu (item 7) to also remove them (a backup is written first). MT5 and your charts were not touched."
+}
+
+uninstall_dashboard() {
+  if [ ! -d "$APP_ROOT" ] && ! service_installed; then
+    msg_info "the dashboard is not installed."
+    return
+  fi
+  stop_dashboard --force >/dev/null 2>&1 || true
+  service_remove
+  update_timer_remove
+  _wipe_app_keep_reports "$APP_ROOT"
+  if [ "$OS" = Darwin ]; then _wipe_app_keep_reports "$HOME/Library/Application Support/MapsimDashboard"; fi
+  case "$OS" in
+    Linux) rm -f "$HOME/.local/share/applications/mapsim-dashboard.desktop" ;;
+  esac
+  msg_ok "dashboard removed (your analysis database and licence were kept)."
+  echo "hint: item 4 installs it again; nothing was lost."
+}
+
+uninstall_agent() {
+  if [ ! -d "$AGENT_DIR" ] && [ ! -f "$AGENT_LEASE" ]; then
+    msg_info "the Agent is not installed."
+    return
+  fi
+  revoke=$(ask_default "n" "revoke this device licence (lease) too? type n to keep it so a quick reinstall reactivates for free (y/n)")
+  if wants_back "$revoke"; then echo "back to the main menu."; return; fi
+  if [ "$revoke" = "y" ] || [ "$revoke" = "Y" ]; then agent_invoke uninstall || true; fi
+  agent_remove_install
+  msg_ok "Agent and its renewal task removed."
+  if [ "$revoke" = "y" ] || [ "$revoke" = "Y" ]; then
+    echo "the licence lease was revoked on this machine."
+  else
+    echo "hint: the licence was kept in ~/.mapsim, so the Agent reinstalls and reactivates without a new serial."
+  fi
+}
+
+uninstall_ea() {
+  if [ ! -f "$EA_STATE" ]; then
+    msg_info "no Expert is recorded as installed on this machine."
+    rm -f "$EA_CACHE_FILE" 2>/dev/null || true
+    return
+  fi
+  if mt5_running; then
+    msg_warn "MetaTrader 5 is running and locks the Expert files."
+    echo "hint: close MetaTrader 5 completely, then choose this again. Nothing was changed."
+    return
+  fi
+  folders=$(ea_state_value EA_MQL5)
+  [ -z "$folders" ] && folders=$(ea_find_mql5 2>/dev/null | tr '\n' ' ')
+  echo "Expert will be removed from these MetaTrader folders:"
+  old_ifs=$IFS
+  IFS=' '
+  for d in $folders; do [ -n "$d" ] && echo "  $d"; done
+  IFS=$old_ifs
+  a=$(ask_default "n" "remove the Expert Advisor? your charts and settings are kept (y/n, 0 = back)")
+  if wants_back "$a"; then echo "back to the main menu."; return; fi
+  if [ "$a" != "y" ] && [ "$a" != "Y" ]; then echo "cancelled."; return; fi
+  uninstall_ea_silent
+  msg_ok "Expert Advisor removed from MetaTrader."
+  echo "hint: shared files were left on purpose: Libraries/sqlite3.dll and any Include headers other tools may use."
+  echo "hint: restart MetaTrader 5 to refresh its Navigator list."
+}
+
+uninstall_menu() {
+  a=$(ask_default "n" "remove the Mapsim_BOT control center itself (its file and command)? (y/n, 0 = back)")
+  if wants_back "$a"; then echo "back to the main menu."; return; fi
+  if [ "$a" != "y" ] && [ "$a" != "Y" ]; then echo "cancelled."; return; fi
+  remove_command_link
+  rm -f "$MENU_DEST" "$LEGACY_MENU_DEST"
+  if [ ! -d "$AGENT_DIR" ]; then rmdir "$HOME/.local/share/MapsimBOT" 2>/dev/null || true; fi
+  msg_ok "the control center was removed; you can now close this window."
+  echo "hint: install it again from the dashboard website at any time."
+  MENU_REMOVED=1
+}
+
+clear_logs_caches() {
+  n=0
+  for t in "$UPDATE_LOG_FILE" "$LOG_FILE" "$LOG_FILE.err" "$UPDATE_CACHE_FILE" "$EA_CACHE_FILE" \
+           "$LICENSE_DIR/agent.log" "$AGENT_DIR/__pycache__"; do
+    if [ -e "$t" ]; then rm -rf "$t" 2>/dev/null || true; n=$((n + 1)); fi
+  done
+  for j in "$LICENSE_DIR"/snapshot.before-*.json; do
+    [ -e "$j" ] || continue
+    rm -f "$j" 2>/dev/null || true
+    n=$((n + 1))
+  done
+  msg_ok "cleared $n log/cache item(s); everything keeps working."
+}
+
+uninstall_keep_data() {
+  a=$(ask_default "n" "uninstall the dashboard, Agent, menu and Expert but KEEP your licence and database? (y/n, 0 = back)")
+  if wants_back "$a"; then echo "back to the main menu."; return; fi
+  if [ "$a" != "y" ] && [ "$a" != "Y" ]; then echo "cancelled."; return; fi
+  remove_all_keep_data
+  msg_ok "Mapsim uninstalled. Licence and analysis database were kept."
+  echo "hint: install again from the website and the same licence is reused (no new rebind)."
+}
+
+uninstall_clean() {
+  a=$(ask_default "n" "the clean uninstall removes EVERYTHING including your licence and analysis database (a backup is written first). Continue? (y/n, 0 = back)")
+  if wants_back "$a"; then echo "back to the main menu."; return; fi
+  if [ "$a" != "y" ] && [ "$a" != "Y" ]; then echo "cancelled."; return; fi
+  zip=$(backup_user_data)
+  if [ -n "$zip" ]; then msg_ok "backup written: $zip"; else echo "no user data was found to back up."; fi
+  if [ -f "$AGENT_BIN" ] || [ -f "$AGENT_PY" ]; then agent_invoke uninstall || true; fi
+  remove_all_keep_data
+  rm -rf "$APP_ROOT" 2>/dev/null || true
+  if [ "$OS" = Darwin ]; then rm -rf "$HOME/Library/Application Support/MapsimDashboard" 2>/dev/null || true; fi
+  rm -rf "$CONFIG_DIR" "$LICENSE_DIR" 2>/dev/null || true
+  msg_ok "Mapsim removed completely (MT5 itself and your charts were not touched)."
+  MENU_REMOVED=1
 }
 
 # ---------------------------------------------------------------- interactive
@@ -4506,18 +4745,55 @@ menu_service_remove() {
 }
 
 menu_uninstall() {
-  echo "this removes the dashboard app, config, service and commands."
-  echo "nothing is changed in MetaTrader 5 or in the Expert Advisor."
-  a=$(ask_default "n" "are you sure? type y to confirm (0 = back)")
-  if wants_back "$a"; then
-    echo "back to the main menu."
-    return
-  fi
-  if [ "$a" = "y" ] || [ "$a" = "Y" ]; then
-    uninstall_everything
-  else
-    echo "cancelled."
-  fi
+  while true; do
+    if [ -t 1 ]; then clear; fi
+    show_title
+    ui_top
+    ui_head "Uninstall - what stays and what goes"
+    if [ -d "$(app_data_dir)/MapsimReports" ]; then
+      db_row="present (kept unless clean uninstall)"
+    else
+      db_row="none yet"
+    fi
+    if [ -f "$AGENT_LEASE" ]; then
+      lic_row="active (kept unless clean uninstall)"
+    else
+      lic_row="none"
+    fi
+    ui_row "Database" "$db_row"
+    ui_row "Licence" "$lic_row"
+    ui_sep
+    ui_item 1 "Uninstall the dashboard (keeps licence and database)"
+    ui_item 2 "Uninstall the License Agent"
+    ui_item 3 "Uninstall the Expert Advisor (from MetaTrader 5)"
+    ui_item 4 "Uninstall the control center menu"
+    ui_item 5 "Remove logs and caches only (safe housekeeping)"
+    ui_sep
+    ui_item 6 "Uninstall everything - KEEP licence and database"
+    ui_item 7 "Clean uninstall - BACK UP, then remove everything"
+    ui_sep
+    ui_item 0 "Back to the main menu"
+    ui_bottom
+    printf '\n%s' "${CYAN}Enter Number Of List:${NC} "
+    if ! IFS= read -r c; then echo ""; exit 0; fi
+    case "$c" in
+      0) return ;;
+      1) uninstall_dashboard ;;
+      2) uninstall_agent ;;
+      3) uninstall_ea ;;
+      4) uninstall_menu ;;
+      5) clear_logs_caches ;;
+      6) uninstall_keep_data ;;
+      7) uninstall_clean ;;
+      *) msg_warn "please choose 0-7." ;;
+    esac
+    if [ "${MENU_REMOVED:-0}" = "1" ]; then
+      echo "the control center was removed; you can close this window."
+      return
+    fi
+    printf '%s' "${CYAN}Press Enter to continue...${NC}"
+    IFS= read -r _ || { echo ""; exit 0; }
+  done
 }
 
 menu_main() {
@@ -4665,7 +4941,7 @@ menu_main() {
     ui_item "5" "Service management (start/stop/restart/enable/disable)"
     ui_item "6" "Remove auto-start service"
     ui_item "7" "Access mode (local / internet)"
-    ui_item "8" "Uninstall everything"
+    ui_item "8" "Uninstall / remove (menu, dashboard, agent, Expert)"
     ui_item "9" "Expert Advisor: install / update"
     ui_item "10" "Expert Advisor: version check"
     ui_item "11" "Disk space / server storage"
@@ -4701,6 +4977,10 @@ menu_main() {
       15) echo "bye."; exit 0 ;;
       *) msg_warn "please choose 1-15 or U." ;;
     esac
+    if [ "${MENU_REMOVED:-0}" = "1" ]; then
+      echo "the control center was removed; you can close this window."
+      break
+    fi
     printf '%s' "${CYAN}Press Enter to continue...${NC}"
     IFS= read -r _ || { echo ""; exit 0; }
   done

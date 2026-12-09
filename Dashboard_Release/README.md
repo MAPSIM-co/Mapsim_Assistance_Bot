@@ -127,7 +127,15 @@ you can copy it), whether the live snapshot file is being read
                                      opens with nothing to type, internet needs
                                      a short access key (the menu prints the
                                      ready-to-open link with the key in it)
-  8) Uninstall everything          - full removal, asks for confirmation first
+  8) Uninstall / remove            - submenu: remove the dashboard, the License
+                                     Agent, the Expert Advisor, the control-centre
+                                     menu, or logs/caches on their own, or all at
+                                     once. The analysis database and the licence
+                                     are kept so a reinstall reuses this device;
+                                     the clean option backs them up first, then
+                                     removes everything. MT5 and your charts are
+                                     never touched, and the Expert is only removed
+                                     with MT5 closed.
   9) Expert Advisor: install/update- downloads the newest EA from the newest v*
                                      release tag, copies it (OS-matched .ex5,
                                      Include, Libraries, Sounds) into the detected
@@ -144,6 +152,17 @@ you can copy it), whether the live snapshot file is being read
                                      `C:` and other drive letters are mapped to the
                                      detected Wine prefix and `MQL5/Files/MapsimLive/
                                      snapshot.json` is derived from it
+
+                                     On Windows the same option is reached with the
+                                     letter `S` (item 12 stays License there, so the
+                                     numbers customer guides already use never
+                                     shift). A single terminal is auto-detected from
+                                     `%APPDATA%\MetaQuotes\Terminal\...\MQL5\Files\MapsimLive`;
+                                     the picker matters when several terminals exist
+                                     or MT5 uses a custom data folder. The chosen
+                                     path is stored as `MAPSIM_SNAPSHOT` and passed
+                                     to the dashboard with `--file` on every start
+                                     (manual and auto-start task alike).
  13) License (one serial: Expert  - one licence for both halves. The submenu:
      + dashboard)
                                       1  activate the Expert with a serial
@@ -256,7 +275,9 @@ asks you to choose one - so the same key and the same items work for both.
 - The Agent (`mapsim_license_agent.py`) is downloaded on first use into
   `~/.local/share/MapsimBOT/agent` (`%LOCALAPPDATA%\MapsimBOT\agent` on
   Windows), so a customer never installs a second program and never opens a
-  second menu. Uninstall everything removes it, its job and its lease.
+  second menu. The uninstall submenu (item 8) removes the Agent and its renewal
+  task; the device licence stays in `.mapsim` unless you choose to revoke it, so a
+  quick reinstall reactivates for free.
 
 ### Dashboard updates
 
@@ -356,6 +377,17 @@ into the right `drive_c` folder. The chosen path is stored in
 `~/.config/mapsim-dashboard/mapsim-dashboard.env` as `MAPSIM_SNAPSHOT` and
 passed to the dashboard at every start; option 3 clears it again so the
 dashboard searches by itself.
+
+**Windows has the same control, reached with the letter `S`.** Item 12 stays
+License on Windows, so the numbers already printed in customer guides never
+shift. A single terminal is auto-detected from
+`%APPDATA%\MetaQuotes\Terminal\<id>\MQL5\Files\MapsimLive\snapshot.json`; the
+picker matters when several terminals or a custom MT5 data folder exist. Option
+1 takes the newest detected file, option 2 lets you type the snapshot file, the
+MQL5 folder or the MT5 folder, and option 3 clears the override so the dashboard
+searches by itself again. The chosen path is stored in
+`%APPDATA%\MapsimDashboard\dashboard-access.env` as `MAPSIM_SNAPSHOT` and handed
+to the dashboard with `--file` on both a manual start and the auto-start task.
 
 ### Expert Advisor management
 
@@ -685,6 +717,17 @@ sh install.sh --remove-service
 ---
 
 ## Remove everything (uninstall)
+
+> Prefer the control-centre menu? **Item 8** is now an uninstall submenu on both
+> Windows (`Mapsim_BOT`) and macOS/Linux (`Mapsim_BOT` / `mapsim-menu.sh`). It
+> removes each component on its own - dashboard, License Agent, Expert Advisor,
+> the control-centre menu, or logs/caches - or all at once. It **keeps** the
+> analysis database and the licence (`.mapsim`) by default so a reinstall reuses
+> the same device and spends no new rebind; only the explicit **clean** option
+> deletes them, and it writes a timestamped backup archive first. MetaTrader and
+> your charts are never touched, and the Expert is only removed with MT5 closed.
+> The commands below are the equivalent all-at-once clean removal run without
+> opening the menu.
 
 To stop the dashboard and delete every file it installed:
 
