@@ -398,9 +398,22 @@ jobs:
 
       # No pip install on purpose. The suite and the Agent are stdlib-only, and a
       # test run that needs a wheel would hide that the ground rule broke.
+      # The full log needs a signed-in session to open, and the person fixing a
+      # red job is not always signed in. unittest's own summary is short enough to
+      # publish, so every failing test name and every assertion message also
+      # reaches the run page as an annotation, which is readable by anyone.
       - name: Run the Agent suite
         shell: bash
-        run: python -m unittest discover -s tests -t tests -v
+        run: |
+          code=0
+          python -m unittest discover -s tests -t tests -v > agent-tests.log 2>&1 || code=$?
+          cat agent-tests.log
+          if [ "$code" -ne 0 ]; then
+            grep -E '^(FAIL|ERROR): ' agent-tests.log | cut -c1-180 | sed 's/^/::error::/' || true
+            grep -E '^[A-Za-z_.]*(Error|AssertionError): ' agent-tests.log | cut -c1-180 | sed 's/^/::error::/' | head -n 8 || true
+            tail -n 1 agent-tests.log | sed 's/^/::error::/' || true
+          fi
+          exit "$code"
 
   agent-build:
     name: agent build ${{ matrix.label }}

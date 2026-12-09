@@ -14,13 +14,14 @@ things, and each one is checked here rather than assumed:
     never left worse off than it was.
 """
 
+import argparse
 import base64
 import os
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import AgentTestCase, agent, xor_dpapi
+from support import AGENT_PATH, AgentTestCase, agent, xor_dpapi
 
 CODE = "MAPSIM-3Q7F-HJKM-NPQR-STVW"
 
@@ -391,7 +392,84 @@ class DeviceKeyProviderTests(AgentTestCase):
         self.assertNotEqual(key, store.get())
 
 
+class ArgvSerialTests(AgentTestCase):
+    """The escape hatch stays, and it is no longer silent."""
+
+    def test_an_argument_serial_is_recorded_as_exposed(self):
+        agent._note_argv_serial(argparse.Namespace(serial=CODE))
+        text = (self.state / agent.LOG_NAME).read_text(encoding="utf-8")
+        self.assertIn("SERIAL_VIA_ARGV", text)
+        self.assertNotIn(CODE, text, "the warning quoted the licence it was warning about")
+
+    def test_a_serial_read_from_stdin_writes_no_such_line(self):
+        agent._note_argv_serial(argparse.Namespace(serial=""))
+        log = self.state / agent.LOG_NAME
+        text = log.read_text(encoding="utf-8") if log.exists() else ""
+        self.assertNotIn("SERIAL_VIA_ARGV", text)
+
+    def test_activate_and_refresh_both_go_through_the_note(self):
+        source = AGENT_PATH.read_text(encoding="utf-8")
+        self.assertEqual(2, source.count("_note_argv_serial(args)"),
+                         "one of the two commands can take a serial without leaving a trace")
+
+
 class StateFileTests(AgentTestCase):
+    """The mode a file carries, and the mode it was *created* with.
+
+    The mode bits a file ends with can only be seen on a machine that has them,
+    so these tests are skipped on Windows and run on the three POSIX CI jobs.
+    What they found in 2.3.3 is provable from the code alone: ``write_atomic``
+    created its temporary file at the process umask, ``os.replace`` carried that
+    mode to the final name, and the ``chmod`` landed afterwards - an interval in
+    which any other account could read the licence. The spies below check the
+    creation call itself, so a later ``chmod`` can no longer hide a permissive
+    ``open``.
+    """
+
+    def test_the_temporary_file_is_private_before_it_is_renamed(self):
+        if os.name == "nt":
+            self.skipTest("mode bits are a POSIX idea")
+        seen: dict = {}
+        real_replace = os.replace
+
+        def spy(src, dst):
+            seen["tmp"] = Path(src).stat().st_mode & 0o777
+            return real_replace(src, dst)
+
+        path = self.state / agent.DEVICE_NAME
+        with mock.patch.object(agent.os, "replace", side_effect=spy):
+            agent.write_atomic(path, b"{}")
+        self.assertEqual(0o600, seen["tmp"], "the record was world-readable while it was being written")
+        self.assertEqual(0o600, path.stat().st_mode & 0o777)
+
+    def test_the_log_is_created_owner_only(self):
+        if os.name == "nt":
+            self.skipTest("mode bits are a POSIX idea")
+        modes: list = []
+        real_open = os.open
+
+        def spy(file, flags, mode=0o777, *args):
+            modes.append((str(file), mode))
+            return real_open(file, flags, mode, *args)
+
+        with mock.patch.object(agent.os, "open", side_effect=spy):
+            agent.log_line("PROBE=first line")
+        log = self.state / agent.LOG_NAME
+        asked = [mode for name, mode in modes if name.endswith(agent.LOG_NAME)]
+        self.assertEqual([0o600], asked, "the log was opened without an owner-only creation mode")
+        self.assertEqual(0o600, log.stat().st_mode & 0o777)
+
+    def test_an_older_world_readable_log_is_tightened(self):
+        """An installation keeps its log across versions; the mode should not."""
+        if os.name == "nt":
+            self.skipTest("mode bits are a POSIX idea")
+        log = self.state / agent.LOG_NAME
+        log.write_text("written by an older agent\n", encoding="utf-8")
+        os.chmod(log, 0o644)
+        agent.log_line("PROBE=next line")
+        self.assertEqual(0o600, log.stat().st_mode & 0o777)
+        self.assertIn("PROBE=next line", log.read_text(encoding="utf-8"))
+
     def test_device_json_holds_a_token_and_never_the_serial(self):
         agent.remember(self.state, serial=CODE)
         text = (self.state / agent.DEVICE_NAME).read_text(encoding="utf-8")
@@ -412,6 +490,9 @@ class StateFileTests(AgentTestCase):
             mode = path.stat().st_mode & 0o777
             self.assertEqual(0o600, mode, f"{name} is readable beyond its owner ({oct(mode)})")
         self.assertEqual(0o700, self.state.stat().st_mode & 0o777)
+        lock = self.state / agent.LOCK_NAME
+        with agent.LeaseLock(self.state):
+            self.assertEqual(0o600, lock.stat().st_mode & 0o777, "the lock is created at the umask default")
 
 
 if __name__ == "__main__":  # pragma: no cover

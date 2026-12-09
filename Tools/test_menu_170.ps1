@@ -1,4 +1,5 @@
-# Offline harness for menu 1.7.0: the Expert build catalogue.
+# Offline harness for menu 1.7.0 / 1.7.1: the Expert build catalogue and the
+# licence handoff.
 #
 # Nothing here touches an installed product. The functions are lifted out of the
 # menu file by the parser, given the script-level variables they read, and asked the
@@ -59,7 +60,17 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.7\.0'") "menu version is 1.7.0 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.7\.1'") "menu version is 1.7.1 ($($versionLine.Trim()))"
+
+# The licence handoff. An argument list is not a private channel: every process on
+# the machine can read a command line, and Windows copies it into the log of
+# process creation, so a bought serial would survive the installation there too.
+$handoff = @(Get-Content $Menu | Where-Object { $_.TrimStart() -notmatch '^#' } |
+  Where-Object { $_ -match "(activate|refresh).*--serial" })
+Assert ($handoff.Count -eq 0) "the serial is never an argument ($($handoff.Count) line(s) left)"
+Assert ((Get-Content $Menu -Raw) -match "Invoke-Agent @\('activate'\) -Stdin") 'activate is handed the serial on stdin'
+Assert ((Get-Content $Menu -Raw) -notmatch 'MAPSIM_SERIAL') 'the serial is not parked in the environment'
+Assert ((Get-Content $Menu -Raw) -match '\$serial = \$null') 'the local copy of the serial is dropped afterwards'
 
 # The script-level variables the functions read, then the functions themselves and
 # the two translation tables, so the Persian screen can be tested too.

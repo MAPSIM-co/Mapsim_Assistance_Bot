@@ -55,7 +55,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-AGENT_VERSION = "2.3.3"
+AGENT_VERSION = "2.3.4"
 AGENT_NAME = "mapsim-license-agent"
 
 # Architecture 3.3 / 5.5: the EA enforces the span, the Agent writes inside it.
@@ -173,10 +173,16 @@ def write_atomic(path: Path, payload: bytes) -> None:
     """``.tmp`` in the same directory, fsync, then replace (9.7)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as handle:
-        handle.write(payload)
-        handle.flush()
-        os.fsync(handle.fileno())
+    # The mode is asked for at creation instead of being left to the process
+    # umask, because os.replace carries the mode across: a record written through
+    # open() sits in its final folder 0644 - the umask on a default Linux or
+    # macOS install - until the chmod below lands, and on a shared box that
+    # interval is long enough to read a licence out of.
+    handle = os.open(str(tmp), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "wb") as stream:
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
     os.replace(tmp, path)
     _secure_file(path)
 
@@ -200,8 +206,13 @@ def log_line(message: str) -> None:
         _secure_dir(directory)
         path = directory / LOG_NAME
         line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {message}\n"
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(line)
+        # The log is written the same way the records are. It is also the one
+        # state file that outlives a re-install, so an agent.log created by an
+        # older version at 0644 is tightened here rather than left as it was.
+        handle = os.open(str(path), os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+        with os.fdopen(handle, "a", encoding="utf-8") as stream:
+            stream.write(line)
+        _secure_file(path)
         if path.stat().st_size > 256 * 1024:
             kept = path.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]
             write_atomic(path, ("\n".join(kept) + "\n").encode("utf-8"))
@@ -447,9 +458,10 @@ def _run_secret(command: list[str], stdin_text: str | None = None) -> tuple[int,
 def _harden(path: Path) -> None:
     """Restrict a state file to the current user.
 
-    POSIX needs nothing: ``write_atomic`` already creates it 0600 and the folder is
-    0700. On Windows a file inherits its folder's permissions, and that folder is
-    not as private as everyone assumes - so the explicit grant is added before
+    POSIX needs nothing: ``write_atomic`` creates every file 0600 from the first
+    byte and the folder is 0700. On Windows a file inherits its folder's
+    permissions, and that folder is not as private as everyone assumes - so the
+    explicit grant is added before
     inheritance is dropped, because in the other order a failed grant would leave
     the file unreadable to everybody including its owner.
     """
@@ -1651,7 +1663,7 @@ class LeaseLock:
         _secure_dir(self.path.parent)
         for _ in range(2):
             try:
-                handle = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                handle = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             except FileExistsError:
                 if not self._stale():
                     raise AgentError("another refresh is already running", code="LOCKED", exit_code=EXIT_OK) from None
@@ -1840,8 +1852,24 @@ def terminal_account(directory: Path) -> tuple[str, str, str]:
     return login, broker, kind
 
 
+def _note_argv_serial(args: argparse.Namespace) -> None:
+    """Record the moment a licence was carried in the open, without quoting it.
+
+    ``--serial`` stays because a technician in recovery has to be able to type it,
+    and removing it would break the documented path. It is not private: every other
+    account on this machine can read the argument vector of a running process, the
+    operating systems keep it in their process logs, and a serial written into a log
+    outlives the installation that used it. So the log says that it happened, which
+    is the only way support can later decide the serial should be rotated.
+    """
+    if getattr(args, "serial", ""):
+        log_line("SERIAL_VIA_ARGV=the licence was passed as an argument and is readable "
+                 "on this machine; prefer piping it on standard input")
+
+
 def cmd_activate(args: argparse.Namespace) -> int:
     directory = _secure_dir(state_dir())
+    _note_argv_serial(args)
     serial = args.serial or (sys.stdin.readline().strip() if not sys.stdin.isatty() else "")
     if not serial_ok(serial):
         print("error=serial_invalid")
@@ -1906,6 +1934,7 @@ def refresh_due(payload: dict, verdict, *, force: bool, now: int | None = None) 
 
 def cmd_refresh(args: argparse.Namespace) -> int:
     directory = state_dir()
+    _note_argv_serial(args)
     serial = args.serial or stored_serial(directory)
     if not serial:
         print("error=not_activated")

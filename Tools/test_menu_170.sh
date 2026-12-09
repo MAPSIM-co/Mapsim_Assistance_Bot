@@ -1,5 +1,6 @@
 #!/bin/sh
-# Offline harness for mapsim-menu.sh 1.7.0: the Expert build catalogue.
+# Offline harness for mapsim-menu.sh 1.7.0 / 1.7.1: the Expert build catalogue
+# and the way the licence is handed to the Agent.
 #
 # The functions are lifted out of the menu file by name, so nothing here installs,
 # downloads or touches an installed product. Each one is then asked the questions a
@@ -45,11 +46,30 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.7\.0' "$SRC"
-check $? "menu version is 1.7.0"
-grep -q "MENU_VERSION=1\.7\.0" "/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1" ||
-  grep -q "'1\.7\.0'" "/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
+grep -q '^MENU_VERSION=1\.7\.1' "$SRC"
+check $? "menu version is 1.7.1"
+def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
+[ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
+PS1_SRC=${3:-$def_ps1}
+grep -q "'1\.7\.1'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
+
+# ---------------------------------------------------------------- 1b. handoff
+# A serial that reaches the Agent as an argument is readable by every other
+# account on the machine - /proc/<pid>/cmdline on Linux, ps on macOS, the
+# process-creation log wherever auditing is switched on - and it outlives the
+# installation that used it. Comments may name the old form; live code may not.
+live=$(sed 's/#.*//' "$SRC")
+bad=$(printf '%s\n' "$live" | grep -cE '(activate|refresh) +--serial')
+check $([ "$bad" = "0" ] && echo 0 || echo 1) "the serial is never an argument ($bad line(s) left)"
+bad=$(printf '%s\n' "$live" | grep -c 'MAPSIM_SERIAL')
+check $([ "$bad" = "0" ] && echo 0 || echo 1) "the serial is never parked in the environment ($bad left)"
+printf '%s\n' "$live" | grep -qF 'agent_invoke activate'
+check $? "the menu still calls activate"
+printf '%s\n' "$live" | grep -qF '| agent_invoke activate'
+check $? "the serial is piped to the Agent on stdin"
+grep -qF 'serial=""' "$SRC"
+check $? "the shell drops its own copy of the serial afterwards"
 
 # A name cannot state an instruction set; no live line may claim otherwise.
 left=$(sed 's/#.*//' "$SRC" | grep -c '32-bit Windows build\|no Windows build found')

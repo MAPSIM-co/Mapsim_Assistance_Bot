@@ -27,7 +27,11 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # when the published value is greater. It is the one number the control centre
 # uses: the Windows file carries the same value and both are bumped together, so
 # a customer reads the same version on every platform.
-MENU_VERSION=1.7.0
+#
+# 1.7.1: the licence reaches the Agent on standard input instead of in its
+# argument list, which is what the Windows menu has done all along. Nothing else
+# in the file moves, because nothing else in the file was wrong.
+MENU_VERSION=1.7.1
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -1450,8 +1454,16 @@ agent_activate() {
   fi
   # No --product: the serial decides which product was bought (D-68), so this
   # one menu activates the assistant and the full licence alike.
-  agent_invoke activate --serial "$serial"
+  #
+  # The serial is piped in, never passed as an argument. A command line is not
+  # private: every other process on the machine can read /proc/<pid>/cmdline (or
+  # ps, or the Windows process-audit and Sysmon logs), and a licence string that
+  # reaches them survives the installation that used it. cmd_activate reads
+  # standard input whenever --serial is absent, so nothing is lost by asking the
+  # way the Agent already answers.
+  printf '%s\n' "$serial" | agent_invoke activate
   code=$?
+  serial=""
   AGENT_SUMMARY=""
   case "$code" in
     0) echo "activated."

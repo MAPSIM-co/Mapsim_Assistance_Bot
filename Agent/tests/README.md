@@ -1,10 +1,12 @@
 # Licence Agent tests
 
 These tests belong to `Agent/mapsim_license_agent.py` and to that file only.
-They were rewritten for **Agent 2.3.2** and extended for **Agent 2.3.3**, whose
-secret providers are covered by ``test_secret_providers.py``. The older suite that
-was written for Agent 2.2.5 tested a decision order, a key store and a lease format
-that no longer exist, so it is not reused here and must not be brought back.
+They were rewritten for **Agent 2.3.2**, extended for **Agent 2.3.3** (whose
+secret providers are covered by ``test_secret_providers.py``) and hardened for
+**Agent 2.3.4**, which added the file-mode and command-line checks that CI runs on
+Linux and macOS. The older suite that was written for Agent 2.2.5 tested a decision
+order, a key store and a lease format that no longer exist, so it is not reused here
+and must not be brought back.
 
 ## Running them
 
@@ -23,12 +25,20 @@ touches a real `~/.mapsim`, writes to a MetaTrader folder or contacts
 3.10 or newer, because one test reads `sys.stdlib_module_names`; the Agent
 itself is written to a lower bar because it is frozen into an executable.
 
-Expected output today: `Ran 220 tests`, `OK (skipped=3)`, about five seconds. All
-three skips are the same kind of thing - a capability the operating system running
-the suite does not have: `os.kill(pid, 0)` for lock liveness, and twice the `0600`
-and `0700` mode bits a POSIX file carries. They are skipped on Windows rather than
-faked, and the Linux and macOS CI jobs are where they actually run. Under
-`pytest tests -q` the same suite reports 217 passed, 3 skipped, 50 subtests.
+Expected output today, measured on Windows: `Ran 226 tests`, `OK (skipped=6)`,
+about five seconds. Under `pytest tests -q` the same suite reports 220 passed,
+6 skipped, 50 subtests. All six skips are the same kind of thing - a capability the
+operating system running the suite does not have: `os.kill(pid, 0)` for lock
+liveness, and five times the `0600` and `0700` mode bits a POSIX file carries. They
+are skipped on Windows rather than faked, and the Linux and macOS CI jobs are where
+they actually run.
+
+That distinction has already paid for itself. Agent 2.3.3 was green on Windows and
+red on all three POSIX jobs, and the tests that run only there are the mode-bit
+ones. They were right: the Agent created its files at the process umask (0644 on a
+default Linux install), chmodded them afterwards, and left `agent.log` at 0644
+permanently. A skipped test is a question the machine you are sitting on cannot
+answer, which is why the suite runs on four operating systems instead of one.
 
 ## Layout
 
@@ -36,7 +46,7 @@ faked, and the Linux and macOS CI jobs are where they actually run. Under
 |---|---|
 | `support.py` | How the Agent is imported by path, an RFC 8032 signer, lease fixtures, a scripted licence server, the per-test isolated state directory |
 | `test_agent.py` | Unit layer: serial form, Ed25519 verification, canonical JSON and the HMAC stamp, atomic writes and log rotation, the key store, device identity, the key ring, the lease store, the full 5.7 decision order, verdict semantics, the refusal table, locking, terminal folder resolution, terminal discovery, EA distribution, the shape of every outbound API request |
-| `test_secret_providers.py` | Where a secret lives on each platform: the macOS Keychain, the freedesktop Secret Service, entropy-bound DPAPI, the headless seal, the ACL ordering, and the migration of anything an older Agent wrote |
+| `test_secret_providers.py` | Where a secret lives on each platform: the macOS Keychain, the freedesktop Secret Service, entropy-bound DPAPI, the headless seal, the ACL ordering, the mode a state file is created with, what the Agent logs when a serial is typed as an argument, and the migration of anything an older Agent wrote |
 | `test_agent_commands.py` | Command layer: `main()` driven end to end for `activate`, `refresh`, `verify`, `status`, `terminals`, `link-terminal`, `device-info`, `dashboard-login`, `uninstall`, plus the CLI plumbing |
 
 ## Two design decisions worth knowing before you edit anything

@@ -39,7 +39,10 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # One control centre, one number: the macOS/Linux file (mapsim-menu.sh) carries
 # the same value and the two are bumped together, so the version a customer reads
 # is the version of the product, not the version of one platform's script.
-$MapsimMenuVersion = '1.7.0'
+# 1.7.1: nothing in this file changed - it has piped the serial to the Agent for
+# a long time - but the two menu files are one program and carry one version, so
+# the handoff fix in mapsim-menu.sh moves this number with it.
+$MapsimMenuVersion = '1.7.1'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
