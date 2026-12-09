@@ -46,12 +46,12 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.7\.5' "$SRC"
-check $? "menu version is 1.7.5"
+grep -q '^MENU_VERSION=1\.7\.6' "$SRC"
+check $? "menu version is 1.7.6"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.7\.5'" "$PS1_SRC"
+grep -q "'1\.7\.6'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
 # Menu box graphics regression (1.7.4): the group heading pads to the full frame
 # (it used to be 79 - 3, one column short) and ui_row clamps over-wide values.

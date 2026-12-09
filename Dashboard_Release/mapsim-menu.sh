@@ -43,7 +43,11 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # archive first. MetaTrader itself and the user's charts are never removed, and
 # the Expert is only taken out with MT5 closed. (The snapshot / data source picker
 # at option 12 already existed here; the Windows menu has now gained it too.)
-MENU_VERSION=1.7.5
+# 1.7.6: the two menu files are one program on one counter, so this number moves
+# with the Windows file. The fix is Windows-side - a clean uninstall now stops the
+# Agent process and removes the folder that holds the running script, which POSIX
+# has always been able to do inline. Nothing here changes behaviour.
+MENU_VERSION=1.7.6
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"

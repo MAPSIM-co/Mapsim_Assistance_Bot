@@ -59,7 +59,15 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # single terminal is auto-detected from a predictable %APPDATA% path. The frozen
 # dashboard already honours a MAPSIM_SNAPSHOT / --file override, so with several
 # terminals or a custom MT5 data folder the customer can now pin the file here.
-$MapsimMenuVersion = '1.7.5'
+# 1.7.6: the clean uninstall (and the menu / everything paths) now really finishes
+# on Windows. The old code only stopped the dashboard, so a licence renewal running
+# as mapsim-license-agent.exe stayed in Task Manager and locked its folder, and it
+# tried to delete mapsim-menu.ps1 from the very process executing it - which Windows
+# never allows - so the AppData folders survived. Every Mapsim process is stopped
+# first, the folder that holds the running script is removed by a detached helper
+# once this window exits, and the desktop shortcut is cleared from the real,
+# OneDrive-redirected and public desktops (a renamed icon included).
+$MapsimMenuVersion = '1.7.6'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -4566,9 +4574,98 @@ function Invoke-EaAutoUpdate {
 # touched - only the Mapsim-named Expert artefacts, and only with MT5 closed.
 
 function Remove-DesktopShortcuts {
-  $desktop = [Environment]::GetFolderPath('Desktop')
-  foreach ($ln in @('Mapsim BOT.lnk', 'MapsimDashboard.lnk', 'Mapsim Live Dashboard.lnk')) {
-    Remove-Item (Join-Path $desktop $ln) -Force -ErrorAction SilentlyContinue
+  # A shortcut can live on the real desktop, the OneDrive-redirected desktop, or
+  # the public desktop. [Environment]::GetFolderPath('Desktop') does not always
+  # follow a OneDrive known-folder move, which is why an icon survived the
+  # uninstall (the owner's report): it was removed from a path that was not the
+  # one Explorer showed. Every location the shell may use is collected, and on top
+  # of the three known names any .lnk that still points at the shim, the menu or
+  # the dashboard executable is taken out, so a renamed icon goes too.
+  $desktops = New-Object System.Collections.Generic.List[string]
+  try { $desktops.Add([Environment]::GetFolderPath('Desktop')) } catch { }
+  try { $desktops.Add([Environment]::GetFolderPath('CommonDesktopDirectory')) } catch { }
+  $reg = (Get-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -Name Desktop -ErrorAction SilentlyContinue).Desktop
+  if ($reg) { $desktops.Add([Environment]::ExpandEnvironmentVariables([string]$reg)) }
+  foreach ($od in @($env:OneDrive, $env:OneDriveCommercial)) {
+    if ($od) { $desktops.Add((Join-Path $od 'Desktop')) }
+  }
+  $names = @('Mapsim BOT.lnk', 'MapsimDashboard.lnk', 'Mapsim Live Dashboard.lnk')
+  $wsh = $null
+  foreach ($d in ($desktops | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)) {
+    foreach ($ln in $names) { Remove-Item -LiteralPath (Join-Path $d $ln) -Force -ErrorAction SilentlyContinue }
+    if (-not $wsh) { try { $wsh = New-Object -ComObject WScript.Shell } catch { $wsh = $null } }
+    if (-not $wsh) { continue }
+    foreach ($lnk in @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -ErrorAction SilentlyContinue)) {
+      try {
+        $target = $wsh.CreateShortcut($lnk.FullName).TargetPath
+        if ($target -and ($target -ieq $ShimPath -or $target -ieq $Binary -or ($target -like '*mapsim-menu.*'))) {
+          Remove-Item -LiteralPath $lnk.FullName -Force -ErrorAction SilentlyContinue
+        }
+      } catch { }
+    }
+  }
+}
+
+# Everything that can hold a Mapsim file open, not just the dashboard. The clean
+# uninstall used to rely on Stop-Dashboard alone, which only ever looked at the
+# dashboard exe; a licence renewal in flight (mapsim-license-agent.exe, or a
+# python run of the Agent script) stayed alive in Task Manager and kept its folder
+# locked, so the subsequent Remove-Item -ErrorAction SilentlyContinue deleted
+# nothing and the AppData folders survived. Names first, then anything running
+# from inside our own folders, then a python command line naming the Agent.
+function Stop-MapsimProcesses {
+  foreach ($n in @('MapsimDashboard', 'mapsim-license-agent')) {
+    foreach ($proc in @(Get-Process -Name $n -ErrorAction SilentlyContinue)) {
+      if ($proc.Id -ne $PID) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    }
+  }
+  foreach ($proc in @(Get-Process -ErrorAction SilentlyContinue)) {
+    if ($proc.Id -eq $PID) { continue }
+    $procPath = $null
+    try { $procPath = $proc.Path } catch { continue }
+    if (-not $procPath) { continue }
+    foreach ($root in @($AppDir, $MenuDir)) {
+      if ($procPath -like ($root + '\*')) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; break }
+    }
+  }
+  foreach ($proc in @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='py.exe'" -ErrorAction SilentlyContinue)) {
+    if ($proc.ProcessId -eq $PID) { continue }
+    if ($proc.CommandLine -and ($proc.CommandLine -like ('*' + $AgentPy + '*') -or $proc.CommandLine -like '*mapsim_license_agent.py*')) {
+      Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+  }
+  # Give the kernel a moment to release the exe handles before the delete runs.
+  Start-Sleep -Milliseconds 700
+}
+
+# Windows refuses to delete a file a live process is executing, so the control
+# centre can never remove its own running mapsim-menu.ps1 (nor the folder holding
+# it) from inside itself. This spawns a hidden helper that waits for this process
+# to exit and then deletes what is left. Detached and best-effort: it removes
+# itself last, and a run that never happens leaves only harmless leftovers.
+function Schedule-DeferredCleanup {
+  param([string[]]$Paths)
+  $pathsList = ($Paths | Where-Object { $_ } | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ', '
+  if (-not $pathsList) { return }
+  $mine = $PID
+  $body = @"
+`$mine = $mine
+foreach (`$p in @($pathsList)) {
+  for (`$i = 0; `$i -lt 120; `$i++) {
+    if (-not (Get-Process -Id `$mine -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  Start-Sleep -Milliseconds 500
+  if (Test-Path -LiteralPath `$p) { Remove-Item -LiteralPath `$p -Recurse -Force -ErrorAction SilentlyContinue }
+}
+Remove-Item -LiteralPath `$PSCommandPath -Force -ErrorAction SilentlyContinue
+"@
+  $helper = Join-Path $env:TEMP ('mapsim-cleanup-' + $mine + '.ps1')
+  try {
+    Set-Content -Path $helper -Value $body -Encoding UTF8
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ('& ''' + $helper + '''')) | Out-Null
+  } catch {
+    Write-MapsimError ('the deferred cleanup helper could not be started: ' + $_.Exception.Message) 'WARN'
   }
 }
 
@@ -4626,6 +4723,7 @@ function Remove-AllKeepData {
   Remove-LegacyPieces
   Remove-Service
   Stop-Dashboard | Out-Null
+  Stop-MapsimProcesses
   Uninstall-EaSilent
   Remove-DesktopShortcuts
   Remove-Item $ShimPath -Force -ErrorAction SilentlyContinue
@@ -4635,6 +4733,10 @@ function Remove-AllKeepData {
   }
   Remove-Item $MenuPath -Force -ErrorAction SilentlyContinue
   if ((Test-Path $MenuDir) -and -not (Test-Path $AgentDir)) { Remove-Item -LiteralPath $MenuDir -Recurse -Force -ErrorAction SilentlyContinue }
+  # The menu runs from $MenuDir, so the folder above usually cannot finish its own
+  # delete; the detached helper clears it (and the still-locked script file) after
+  # exit. The licence and analysis database are deliberately left untouched here.
+  if (Test-Path $MenuDir) { Schedule-DeferredCleanup @($MenuDir) }
 }
 
 function Uninstall-Everything {
@@ -4697,8 +4799,12 @@ function Uninstall-Menu {
   if ($a -ne 'y') { Write-Host 'cancelled.'; return }
   Remove-DesktopShortcuts
   Remove-Item $ShimPath -Force -ErrorAction SilentlyContinue
+  Stop-MapsimProcesses
   Remove-Item $MenuPath -Force -ErrorAction SilentlyContinue
-  if (-not (Test-Path $AgentDir)) { Remove-Item $MenuDir -Recurse -Force -ErrorAction SilentlyContinue }
+  if (-not (Test-Path $AgentDir)) {
+    Remove-Item $MenuDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path $MenuDir) { Schedule-DeferredCleanup @($MenuDir) }
+  }
   Write-Tag 'OK' 'the control center was removed; this window can now be closed.'
   Write-Hint 'install it again from the dashboard website at any time.'
   $script:MenuRemoved = $true
@@ -4737,11 +4843,17 @@ function Uninstall-Clean {
   Remove-LegacyPieces
   Remove-Service
   Stop-Dashboard | Out-Null
+  Stop-MapsimProcesses
   Uninstall-EaSilent
   Remove-DesktopShortcuts
   foreach ($d in @($AppDir, $MenuDir, $ConfigDir, $LicenseDir)) {
     if (Test-Path $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
   }
+  # The running mapsim-menu.ps1 sits inside $MenuDir, so Windows will not let this
+  # process delete its own folder; the detached helper finishes $MenuDir (and
+  # re-attempts the rest once the killed processes release their handles) the
+  # moment this window exits. MetaTrader and the user's charts are never touched.
+  Schedule-DeferredCleanup @($AppDir, $MenuDir, $ConfigDir, $LicenseDir)
   Write-Tag 'OK' 'Mapsim removed completely (MT5 itself and your charts were not touched).'
   $script:MenuRemoved = $true
 }

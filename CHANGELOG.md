@@ -4,6 +4,23 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.53] - 2026-12-09
+
+### Fixed
+- Make the Windows **clean uninstall** (uninstall submenu item 7) actually finish (menu **1.7.6**). The owner reported that choosing it left a Mapsim process running in Task Manager, kept the `%LOCALAPPDATA%\MapsimDashboard` / `MapsimBOT` / `%APPDATA%\MapsimDashboard` folders, and left the desktop icon. Three independent Windows-only causes:
+  - Only the dashboard process was stopped. A License Agent renewal in flight (`mapsim-license-agent.exe`, or a `python` run of the Agent script) stayed alive and **locked its own folder**, so the following `Remove-Item -ErrorAction SilentlyContinue` deleted nothing.
+  - The uninstall ran **inside** `mapsim-menu.ps1`, which lives in `%LOCALAPPDATA%\MapsimBOT`. Windows will not delete a file a live process is executing, so that folder could never be removed from the same process - on Linux/macOS the same code works because POSIX allows deleting a running file.
+  - `[Environment]::GetFolderPath('Desktop')` does not always follow a OneDrive known-folder move, so an icon on the redirected desktop survived.
+- Add `Stop-MapsimProcesses` (kills the dashboard, the Agent binary and any Agent/python process whose command line or image lives inside our folders, then waits for handles to release), and `Schedule-DeferredCleanup` (a detached hidden helper that deletes the locked folders the moment the menu process exits). Wire both into the clean path, the keep-data `everything` path and the menu-only removal.
+- Rewrite `Remove-DesktopShortcuts` to sweep the real, OneDrive-redirected and public desktops, and to remove any `.lnk` (including a renamed one) whose target points at the shim, the menu or the dashboard executable.
+- Bump `mapsim-menu.ps1` to **1.7.6** and `mapsim-menu.sh` to **1.7.6** together (the shell needs no code change - POSIX already deletes the running file - but the two files are one product on one counter).
+
+### Verified locally
+- `mapsim-menu.ps1` parses clean (AST, 0 errors); `mapsim-menu.sh` passes `sh -n`.
+- `test_menu_170.ps1`, `test_menu_agent.ps1` and `test_menu_170.sh` (Git Bash) all pass, with new regression assertions that the clean and keep-data paths stop every process and schedule the deferred folder removal, and that the desktop sweep covers OneDrive, the public desktop and a target-matched renamed icon.
+- What option 7 deletes is unchanged in scope (backup archive first, then Agent + renewal task + update task + auto-start task + dashboard + Expert artefacts + desktop icon + `%LOCALAPPDATA%\MapsimDashboard`, `%LOCALAPPDATA%\MapsimBOT`, `%APPDATA%\MapsimDashboard` and `~\.mapsim`); MetaTrader itself, the user's charts and shared `sqlite3.dll` / `Include` headers are still never touched.
+- No MT5, license, trading setting or owner scheduled task was modified.
+
 ## [v24.0.52] - 2026-12-09
 
 ### Changed
