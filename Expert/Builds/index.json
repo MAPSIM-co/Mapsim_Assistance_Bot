@@ -1,79 +1,77 @@
 {
-    "schema":  1,
-    "expert":  "Mapsim_Assistance_Bot",
-    "generated_by":  "Tools/ea-builds.ps1",
-    "generated_utc":  "2026-12-08T17:16:41Z",
-    "default_target":  "x64-regular",
-    "preference":  [
-                       "x64-regular"
-                   ],
-    "packaged_copy":  "Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5",
-    "targets":  [
-                    {
-                        "id":  "x64-regular",
-                        "label":  "X64 Regular",
-                        "rank":  10,
-                        "requires":  [
-
-                                     ],
-                        "runs_on":  "every 64-bit CPU MetaTrader 5 runs on (x86-64 baseline)",
-                        "metaeditor":  "X64 Regular",
-                        "mandatory":  true,
-                        "install_as":  "Mapsim_Assistance_Bot.ex5",
-                        "present":  true,
-                        "path":  "Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5",
-                        "sha256":  "f6e6cc4b657c9a11f989761413f9891e1196c00b2bea0e42eda3cc774ba56309",
-                        "bytes":  773130
-                    },
-                    {
-                        "id":  "avx",
-                        "label":  "AVX",
-                        "rank":  20,
-                        "requires":  [
-                                         "avx"
-                                     ],
-                        "runs_on":  "Intel from 2011 (Sandy Bridge), AMD from 2011 (Bulldozer)",
-                        "metaeditor":  "AVX",
-                        "mandatory":  false,
-                        "install_as":  "Mapsim_Assistance_Bot.ex5",
-                        "present":  false,
-                        "path":  "",
-                        "sha256":  "",
-                        "bytes":  0
-                    },
-                    {
-                        "id":  "avx2",
-                        "label":  "AVX2 + FMA3",
-                        "rank":  30,
-                        "requires":  [
-                                         "avx2",
-                                         "fma"
-                                     ],
-                        "runs_on":  "Intel from 2013 (Haswell), AMD from 2015 (Excavator); hidden by many VMs and by Wine",
-                        "metaeditor":  "AVX2 + FMA3",
-                        "mandatory":  false,
-                        "install_as":  "Mapsim_Assistance_Bot.ex5",
-                        "present":  false,
-                        "path":  "",
-                        "sha256":  "",
-                        "bytes":  0
-                    },
-                    {
-                        "id":  "avx512",
-                        "label":  "AVX512 + FMA3",
-                        "rank":  40,
-                        "requires":  [
-                                         "avx512f",
-                                         "fma"
-                                     ],
-                        "runs_on":  "a minority only: Intel server/HEDT 2017-2020, AMD Zen 4 and later; dropped on Intel Core since 2021",
-                        "metaeditor":  "AVX512 + FMA3",
-                        "mandatory":  false,
-                        "install_as":  "Mapsim_Assistance_Bot.ex5",
-                        "present":  false,
-                        "path":  "",
-                        "sha256":  "",
-                        "bytes":  0
-                    }
-                ]
+  "schema": 1,
+  "expert": "Mapsim_Assistance_Bot",
+  "generated_by": "Tools/ea-builds.ps1",
+  "generated_utc": "2026-12-09T02:41:29Z",
+  "default_target": "x64-regular",
+  "preference": [
+    "x64-regular"
+  ],
+  "packaged_copy": "Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5",
+  "targets": [
+    {
+      "id": "x64-regular",
+      "label": "X64 Regular",
+      "rank": 10,
+      "requires": [],
+      "runs_on": "every 64-bit CPU MetaTrader 5 runs on (x86-64 baseline)",
+      "metaeditor": "X64 Regular",
+      "mandatory": true,
+      "install_as": "Mapsim_Assistance_Bot.ex5",
+      "present": true,
+      "path": "Expert/Builds/x64-regular/Mapsim_Assistance_Bot.ex5",
+      "sha256": "f6e6cc4b657c9a11f989761413f9891e1196c00b2bea0e42eda3cc774ba56309",
+      "bytes": 773130
+    },
+    {
+      "id": "avx",
+      "label": "AVX",
+      "rank": 20,
+      "requires": [
+        "avx"
+      ],
+      "runs_on": "Intel from 2011 (Sandy Bridge), AMD from 2011 (Bulldozer)",
+      "metaeditor": "AVX",
+      "mandatory": false,
+      "install_as": "Mapsim_Assistance_Bot.ex5",
+      "present": false,
+      "path": "",
+      "sha256": "",
+      "bytes": 0
+    },
+    {
+      "id": "avx2",
+      "label": "AVX2 + FMA3",
+      "rank": 30,
+      "requires": [
+        "avx2",
+        "fma"
+      ],
+      "runs_on": "Intel from 2013 (Haswell), AMD from 2015 (Excavator); hidden by many VMs and by Wine",
+      "metaeditor": "AVX2 + FMA3",
+      "mandatory": false,
+      "install_as": "Mapsim_Assistance_Bot.ex5",
+      "present": false,
+      "path": "",
+      "sha256": "",
+      "bytes": 0
+    },
+    {
+      "id": "avx512",
+      "label": "AVX512 + FMA3",
+      "rank": 40,
+      "requires": [
+        "avx512f",
+        "fma"
+      ],
+      "runs_on": "a minority only: Intel server/HEDT 2017-2020, AMD Zen 4 and later; dropped on Intel Core since 2021",
+      "metaeditor": "AVX512 + FMA3",
+      "mandatory": false,
+      "install_as": "Mapsim_Assistance_Bot.ex5",
+      "present": false,
+      "path": "",
+      "sha256": "",
+      "bytes": 0
+    }
+  ]
 }

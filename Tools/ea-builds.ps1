@@ -184,7 +184,11 @@ function New-Index {
     $entries += [pscustomobject]$entry
   }
   $present = @($entries | Where-Object { $_.present })
-  $stamp = ([DateTime]::UtcNow).ToString('yyyy-MM-ddTHH:mm:ssZ')
+  # InvariantCulture, because the maintainer's Windows speaks fa-IR: a plain
+  # ToString() there would write a Jalali year in Persian digits into a file the
+  # menus parse, and the CI comparison would fail for the wrong reason.
+  $stamp = ([DateTime]::UtcNow).ToString('yyyy-MM-ddTHH:mm:ssZ',
+    [Globalization.CultureInfo]::InvariantCulture)
   if ($NoStamp) {
     $old = Read-IndexFile
     if ($old -and $old -ne 'broken' -and $old.generated_utc) { $stamp = [string]$old.generated_utc }
@@ -209,12 +213,75 @@ function New-Index {
   return [pscustomobject]$index
 }
 
+# A JSON writer whose bytes belong to this script and to no PowerShell version.
+# ConvertTo-Json is not stable across shells: Windows PowerShell 5.1 emits
+# '"key":  value' with four-space indents, PowerShell 7 emits '"key": value' with
+# two, and a catalogue committed from one machine then regenerated on the CI runner
+# differs by formatting alone. The file is parsed by Verify, by the shop and by
+# people, never by a shell (the menus read targets.env), so the layout is free to be
+# chosen once, here: two-space indents, one space after the colon, {} and [] for
+# empty containers, LF, trailing newline.
+function Format-JsonString([string]$Value) {
+  $sb = New-Object Text.StringBuilder
+  foreach ($ch in $Value.ToCharArray()) {
+    if ($ch -eq '"') { [void]$sb.Append('\"') }
+    elseif ($ch -eq '\') { [void]$sb.Append('\\') }
+    elseif ($ch -eq "`n") { [void]$sb.Append('\n') }
+    elseif ($ch -eq "`r") { [void]$sb.Append('\r') }
+    elseif ($ch -eq "`t") { [void]$sb.Append('\t') }
+    elseif ([int]$ch -lt 32) { [void]$sb.Append('\u' + ([int]$ch).ToString('x4', [Globalization.CultureInfo]::InvariantInfo)) }
+    else { [void]$sb.Append($ch) }
+  }
+  return '"' + $sb.ToString() + '"'
+}
+
+function Format-Json($Value, [int]$Depth) {
+  $pad = ''.PadLeft($Depth * 2)
+  $inner = ''.PadLeft(($Depth + 1) * 2)
+  if ($null -eq $Value) { return 'null' }
+  if ($Value -is [bool]) { return $(if ($Value) { 'true' } else { 'false' }) }
+  if ($Value -is [string]) { return Format-JsonString $Value }
+  if ($Value -is [System.Collections.IDictionary]) {
+    $parts = @()
+    foreach ($key in @($Value.Keys)) {
+      $parts += ($inner + (Format-JsonString ([string]$key)) + ': ' + (Format-Json $Value[$key] ($Depth + 1)))
+    }
+    if ($parts.Count -eq 0) { return '{}' }
+    return "{`n" + ($parts -join ",`n") + "`n$pad}"
+  }
+  if ($Value -is [System.Array]) {
+    # Built by index, never through the pipeline: PowerShell unwraps a
+    # single-element array on the way out and one row would stop being a list.
+    $items = @($Value)
+    $parts = @()
+    for ($i = 0; $i -lt $items.Count; $i++) {
+      $parts += ($inner + (Format-Json $items[$i] ($Depth + 1)))
+    }
+    if ($parts.Count -eq 0) { return '[]' }
+    return "[`n" + ($parts -join ",`n") + "`n$pad]"
+  }
+  if ($Value -is [Management.Automation.PSCustomObject]) {
+    $props = @($Value.PSObject.Properties)
+    if ($props.Count -eq 0) { return '{}' }
+    $parts = @()
+    foreach ($p in $props) {
+      $parts += ($inner + (Format-JsonString $p.Name) + ': ' + (Format-Json $p.Value ($Depth + 1)))
+    }
+    return "{`n" + ($parts -join ",`n") + "`n$pad}"
+  }
+  if ($Value -is [double] -or $Value -is [single] -or $Value -is [decimal]) {
+    return $Value.ToString([Globalization.CultureInfo]::InvariantInfo)
+  }
+  return [string]$Value
+}
+
 function Write-IndexFile($index) {
   New-Item -ItemType Directory -Force $BuildsDir | Out-Null
-  $json = ConvertTo-Json -InputObject $index -Depth 6
-  # LF and no BOM: this file is read by a bash menu as well as by PowerShell, and
-  # a byte-order mark on the first line breaks the first key for a plain parser.
-  [IO.File]::WriteAllText($IndexPath, ($json -replace "`r`n", "`n"), (New-Object Text.UTF8Encoding($false)))
+  # LF and no BOM, and a final newline: a text file without one shows up in git as
+  # "\ No newline at end of file", which is a difference no parser cares about and
+  # every reviewer has to look at.
+  $json = (Format-Json $index 0) -replace "`r`n", "`n"
+  [IO.File]::WriteAllText($IndexPath, $json + "`n", (New-Object Text.UTF8Encoding($false)))
   Say "  wrote $IndexRel"
 }
 
