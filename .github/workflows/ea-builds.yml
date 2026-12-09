@@ -33,10 +33,21 @@ jobs:
 
       - name: the manifest is the one this folder produces
         run: |
+          head_index=$(git show HEAD:Expert/Builds/index.json | md5sum | cut -d' ' -f1)
+          head_targets=$(git show HEAD:Expert/Builds/targets.env | md5sum | cut -d' ' -f1)
           pwsh -NoProfile -File Tools/ea-builds.ps1 -Mode Update -NoStamp -Quiet
+          wt_index=$(md5sum < Expert/Builds/index.json | cut -d' ' -f1)
+          wt_targets=$(md5sum < Expert/Builds/targets.env | cut -d' ' -f1)
+          pwsh_version=$(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')
+          # The log of a public repository is behind a sign-in, and a check nobody
+          # can read is a check nobody can fix. The digests say which file moved and
+          # whether the checkout itself moved it; the diff says how.
+          echo "::warning::catalogue digests - index committed=$head_index regenerated=$wt_index; targets committed=$head_targets regenerated=$wt_targets; pwsh=$pwsh_version"
           if ! git diff --exit-code -- Expert/Builds/index.json Expert/Builds/targets.env; then
             echo "::error::the catalogue files are stale - run Tools/ea-builds.ps1 -Mode Update (or Sync) and commit the result."
             git --no-pager diff -- Expert/Builds/index.json Expert/Builds/targets.env
+            diff_lines=$(git --no-pager diff -U0 -- Expert/Builds/index.json Expert/Builds/targets.env | head -n 40 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error::$diff_lines"
             exit 1
           fi
 
