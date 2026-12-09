@@ -58,7 +58,13 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # problems stop sharing the words "This licence is locked". The same distinction is
 # carried here: a rolled back clock is an operating-system setting, a revoked or
 # suspended serial is support's to lift, and the next-step rows say which is which.
-MENU_VERSION=1.7.9
+# 1.8.0: the licence screen now asks both halves of one licence. An installed
+# dashboard judges the lease with the copy of the agent frozen inside its own build,
+# so a build older than the licence files on the machine can refuse a licence the
+# agent on that same machine calls ACTIVE. The control center is the part that
+# updates itself, so it is the place that can still tell a customer which of the two
+# programs to update - and that nothing on the licence server is locked.
+MENU_VERSION=1.8.0
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -1874,6 +1880,27 @@ license_rows() {
     ui_status "Dashboard" OK "ready - ends $lend"
   fi
 
+  # 1.8.0: one licence, two verdicts. The agent above answered for the serial; the
+  # installed build answers for itself, and it adjudicates with the copy of the agent
+  # frozen inside its own bundle. When it refuses what the agent accepts, the build is
+  # older than the files on this machine - a thing to update, not a thing to report to
+  # support. Only ask when the agent is happy, so a genuinely broken licence costs no
+  # extra process start.
+  lskew=""
+  case "$lstate" in
+    ACTIVE|GRACE)
+      ldout=$(license_check_saved 2>/dev/null) || true
+      ldcode=$(license_field "$ldout" status)
+      if [ -n "$ldcode" ] && [ "$(license_field "$ldout" ok)" != "yes" ] &&
+         [ "$ldcode" != "$lstate" ]; then
+        lskew="$ldcode"
+      fi
+      ;;
+  esac
+  if [ -n "$lskew" ]; then
+    ui_status "Dashboard" WARN "this build refuses a licence the agent accepts - update it (main menu item 4)"
+  fi
+
   if [ "$lterms" -gt 0 ]; then
     ui_status "Terminal" OK "linked: $lterms MetaTrader folder(s)"
   else
@@ -1899,8 +1926,16 @@ license_rows() {
     ui_status "Next step" FAIL "the licence server closed this serial (revoked, suspended or banned) - only support can open it again; send the device identity shown under device information"
   elif [ "$lstate" = LEASE_TAMPERED ] || [ "$lstate" = LEASE_MALFORMED ] || [ "$lstate" = UNSUPPORTED_LEASE ] || [ "$lstate" = LEASE_SPAN_VIOLATION ]; then
     ui_status "Next step" FAIL "the licence FILE on this machine is damaged or stale - the licence itself is still active on the website. Refresh it (item 7) to rebuild the local file; this is not a server lock and needs no support"
+  elif [ "$lstate" = KEYSTORE_UNREADABLE ]; then
+    # Agent 2.3.7's own word: a device key is stored here that this build cannot open,
+    # because another build sealed it. Nothing is damaged and nothing is locked.
+    ui_status "Next step" WARN "the device key here was sealed by another licence agent build - update the dashboard (main menu item 4), then refresh the licence (item 7); the serial is active on your account page and nothing is locked"
   elif [ "$lstate" != ACTIVE ]; then
     ui_status "Next step" FAIL "the licence is not active - refresh it (item 7), then contact support if it stays red"
+  elif [ -n "$lskew" ]; then
+    # 1.8.0: agent says ACTIVE, the installed build says otherwise. The build is the
+    # older half, so the next step is an update and not a repair of the licence.
+    ui_status "Next step" WARN "the installed dashboard answers $lskew while the agent on this machine says ACTIVE - the build is older than the licence files here, so update it (main menu item 4) and start it again; nothing on the licence server is locked"
   elif [ "$lterms" -le 0 ]; then
     ui_status "Next step" WARN "register the MetaTrader folder (item 6) or the Expert reads no licence"
   elif ! license_saved; then

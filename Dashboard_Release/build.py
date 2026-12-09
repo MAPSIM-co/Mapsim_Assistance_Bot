@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,6 +28,15 @@ LICENSE_FILE = "lease_gate.py"
 # packaged build verifies leases with the Agent's own verifier, offline.
 AGENT_FILE = "mapsim_license_agent.py"
 AGENT_SOURCE = HERE.parent / "Agent" / AGENT_FILE
+# The oldest Agent copy a dashboard release may carry. 2.3.3 is the first that
+# opens both shapes of the device key: the plain DPAPI seal older builds wrote and
+# the entropy-bound seal newer ones write. Bundle anything older and the packaged
+# verifier reads a healthy machine's key as missing, answers LEASE_TAMPERED and
+# locks a paying customer out of a licence the server reports as ACTIVE - which is
+# exactly what happened on a laptop running dashboard 2.4.0 beside Agent 2.3.5. It
+# is a packaging mistake, not a licence state, so the build refuses to make it.
+AGENT_FORMAT_FLOOR = "2.3.3"
+DEFAULT_REPO = "MAPSIM-co/Mapsim_Assistance_Bot"
 SOURCE_DIRS = ("web", "Logo")
 SOURCE_EXTRA = ("runtime/candles_sampled.json",)
 # The detective analyzer is a stdlib-only package imported by live_dashboard;
@@ -83,6 +94,71 @@ def validate_source(source: Path, license_free: bool = False) -> None:
         )
     if not license_free and not AGENT_SOURCE.is_file():
         raise BuildError(f"licence Agent module not found: {AGENT_SOURCE}")
+
+
+def agent_version_of(path: Path) -> str:
+    """The AGENT_VERSION constant in a source file, read as text (no interpreter)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return ""
+    match = re.search(r'^\s*AGENT_VERSION\s*=\s*"([0-9][0-9.]*)"', text, re.MULTILINE)
+    return match.group(1) if match else ""
+
+
+def as_version(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", text or "")) or (0,)
+
+
+def published_agent_version() -> str:
+    """Newest published Agent release, or '' when GitHub cannot be answered.
+
+    A runner that is offline or rate limited must not lose the build over this
+    lookup; the format floor below is enforced either way.
+    """
+    repo = os.environ.get("GITHUB_REPOSITORY", "").strip() or DEFAULT_REPO
+    url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
+    request = urllib.request.Request(url, headers={"User-Agent": "mapsim-dashboard-build"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            releases = json.loads(response.read().decode("utf-8", errors="replace"))
+    except Exception as exc:  # noqa: BLE001 - network is not a build failure
+        print(f"note: published Agent releases could not be read ({exc}); the format floor still applies")
+        return ""
+    best = ""
+    for item in releases if isinstance(releases, list) else []:
+        if item.get("draft") or item.get("prerelease"):
+            continue
+        match = re.fullmatch(r"agent-v([0-9]+\.[0-9]+\.[0-9]+)", str(item.get("tag_name") or ""))
+        if match and as_version(match.group(1)) > as_version(best):
+            best = match.group(1)
+    return best
+
+
+def validate_bundled_agent(allow_skew: bool = False) -> None:
+    """Refuse to ship a verifier older than the Agent customers are installing."""
+    version = agent_version_of(AGENT_SOURCE)
+    if not version:
+        raise BuildError(
+            f"{AGENT_SOURCE.name} carries no readable AGENT_VERSION; the dashboard bundles this file as "
+            "its licence verifier and cannot ship unchecked"
+        )
+    if as_version(version) < as_version(AGENT_FORMAT_FLOOR):
+        raise BuildError(
+            f"the bundled licence verifier is Agent {version}, older than the {AGENT_FORMAT_FLOOR} key-format "
+            "floor. It cannot open the device key a newer Agent seals, so it would report LEASE_TAMPERED and "
+            "lock machines whose licence is active. Update Agent/mapsim_license_agent.py first."
+        )
+    latest = published_agent_version()
+    if latest and as_version(version) < as_version(latest):
+        detail = (
+            f"Agent {latest} is published while this build bundles Agent {version}: a machine that already "
+            "installed the newer Agent holds a key this verifier may not read."
+        )
+        if not allow_skew:
+            raise BuildError("bundled licence verifier is behind the published Agent. " + detail + " Rebuild from the current Agent, or pass --allow-agent-skew to ship it deliberately.")
+        print(f"warning: bundled licence verifier is behind the published Agent. {detail}")
+    print(f"licence verifier: Agent {version} bundled (key-format floor {AGENT_FORMAT_FLOOR}, newest published Agent {latest or 'unknown'})")
 
 
 def snapshot_hashes(source: Path, license_free: bool = False) -> dict[str, str]:
@@ -279,6 +355,11 @@ def main() -> int:
     parser.add_argument("--icon", default=None, help="optional .ico/.icns/.png icon")
     parser.add_argument("--keep-stage", action="store_true", help="keep the staging folder for inspection")
     parser.add_argument("--skip-secret-scan", action="store_true", help="skip scanning the binary for sftp.evd values")
+    parser.add_argument(
+        "--allow-agent-skew",
+        action="store_true",
+        help="ship even if a newer License Agent is published (the key-format floor is still enforced)",
+    )
     args = parser.parse_args()
 
     if shutil.which("pyinstaller") is None:
@@ -295,6 +376,8 @@ def main() -> int:
 
     license_free = args.license_free
     validate_source(source, license_free)
+    if not license_free:
+        validate_bundled_agent(allow_skew=args.allow_agent_skew)
     before = snapshot_hashes(source, license_free)
 
     if (source / "sftp.evd").exists():

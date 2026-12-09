@@ -46,12 +46,12 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.7\.9' "$SRC"
-check $? "menu version is 1.7.9"
+grep -q '^MENU_VERSION=1\.8\.0' "$SRC"
+check $? "menu version is 1.8.0"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.7\.9'" "$PS1_SRC"
+grep -q "'1\.8\.0'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
 # Menu box graphics regression (1.7.4): the group heading pads to the full frame
 # (it used to be 79 - 3, one column short) and ui_row clamps over-wide values.
@@ -108,6 +108,21 @@ grep -qF '"$lstate" = CLOCK_SKEW' "$SRC"
 check $? "a rolled back clock is given as a system setting, not a lock"
 grep -qF 'BANNED_SECURITY' "$SRC"
 check $? "a serial closed by the server is told apart from a local file fault"
+
+# Version skew (1.8.0, gate 2.3.0): one licence is judged twice on one machine - by
+# the installed agent and by the copy of the agent frozen inside the installed
+# dashboard. When only the build refuses, the build is what is old, and the control
+# center is the one component that can still reach that customer and say so.
+grep -qF 'KEYSTORE_UNREADABLE' "$SRC"
+check $? "the new agent verdict has its own next step"
+grep -qF 'lskew=' "$SRC"
+check $? "the licence screen compares the agent answer with the installed build"
+grep -qF 'this build refuses a licence the agent accepts' "$SRC"
+check $? "a build that refuses is named as the thing to update"
+grep -qF 'nothing on the licence server is locked' "$SRC"
+check $? "the skew says the licence server never blocked anything"
+grep -qF 'Get-LicenseSkew' "$PS1_SRC"
+check $? "the Windows menu carries the same comparison"
 
 # ---------------------------------------------------------------- 1b. handoff
 # A serial that reaches the Agent as an argument is readable by every other

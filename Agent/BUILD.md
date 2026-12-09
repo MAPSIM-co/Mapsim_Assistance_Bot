@@ -11,8 +11,15 @@ Everything below runs from this folder.
 
 ```powershell
 python -m pip install -r requirements-build.txt
-python build_agent.py --expect-version 2.3.5
+python build_agent.py --expect-version 2.3.7
 ```
+
+A dashboard release bundles a copy of this file as its offline licence verifier and
+freezes it, so `Dashboard_Release/build.py` refuses to ship a build whose bundled Agent
+sits below the key-format floor (**2.3.3**, the first Agent that opens both device-key
+seals) or behind the newest published `agent-vX.Y.Z`. Publishing an Agent without
+publishing a matching dashboard build leaves exactly that gap open on a customer machine
+until the next build; releasing the two together closes it.
 
 ## What the build script refuses to do
 

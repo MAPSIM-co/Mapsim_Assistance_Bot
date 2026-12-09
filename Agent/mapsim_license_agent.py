@@ -60,7 +60,7 @@ from typing import Any
 # random id, the server read a different device and answered DEVICE_MISMATCH
 # ("belongs to another machine"). device_id is the stable installation identity,
 # not a credential, so it survives a licence removal and the cycle closes.
-AGENT_VERSION = "2.3.6"
+AGENT_VERSION = "2.3.7"
 AGENT_NAME = "mapsim-license-agent"
 
 # Architecture 3.3 / 5.5: the EA enforces the span, the Agent writes inside it.
@@ -107,6 +107,15 @@ LOCK_CODES = (
     "DEVICE_MISMATCH",
 )
 REFUSAL_FIELD = "last_refusal"
+
+# 2.3.7: a lease whose local stamp cannot be checked because THIS build cannot
+# open the device key is not a tampered lease. It is the shape a customer gets
+# when the Agent bundled inside an older dashboard reads a key that a newer
+# Agent sealed (2.3.3 added the entropy, and an installed binary never
+# downgrades), and calling that tampering accused a paying customer of editing
+# a file he never touched. The word is separate so every screen can say what
+# actually happened: update this component, nothing is locked anywhere.
+KEYSTORE_CODE = "KEYSTORE_UNREADABLE"
 
 # 2.0.2: the public licence host is the shop domain - the API is mounted at
 # /v1 under the certificate the customer already reaches. The old default
@@ -738,6 +747,11 @@ class SecretStore:
         return target
 
 
+# One "the key here is not mine to open" line per process: the dashboard reads
+# the key on a five-second cache, and agent.log only keeps the last 200 lines.
+_KEYSTORE_WARNED = False
+
+
 class KeyStore:
     """``K_local``/``K_dev``: the operating system's own store first, a DPAPI blob
     on Windows, an owner-only file last (9.6).
@@ -754,6 +768,15 @@ class KeyStore:
         self.file = directory / KEY_NAME
         self.dpapi_file = directory / (KEY_NAME + ".dpapi")
         self.provider_file = directory / (KEY_NAME + ".provider")
+
+    def has_material(self) -> bool:
+        """Is a key stored here at all? Answering for it is a different question.
+
+        The reader that asks is never the Agent that wrote the file: a dashboard
+        built against an older copy needs exactly this distinction to report a
+        version gap instead of an accusation.
+        """
+        return any(path.is_file() for path in (self.provider_file, self.dpapi_file, self.file))
 
     def _from_provider(self) -> bytes | None:
         if not self.provider_file.is_file():
@@ -782,6 +805,15 @@ class KeyStore:
                 return base64.b64decode(raw)
             except ValueError:
                 return None
+        if self.has_material():
+            # Once per process, because a dashboard asks every few seconds and the
+            # log is a 200-line ring. The sentence names the two real causes - a
+            # seal written by a build this one predates, or a Windows profile that
+            # changed - and neither of them is a tampered licence.
+            global _KEYSTORE_WARNED
+            if not _KEYSTORE_WARNED:
+                _KEYSTORE_WARNED = True
+                log_line("KEYSTORE unreadable (sealed by another build or another Windows user)")
         return None
 
     def create(self) -> bytes:
@@ -1341,7 +1373,12 @@ def evaluate(
     if not ed25519_verify(public, canonical_bytes(payload), _b64(signature)):
         return Verdict("LEASE_TAMPERED", entries=False, management=True, payload=payload, note="signature")
 
-    if key is None or not hmac.compare_digest(stored_sig_local(envelope, key), str(envelope.get("sig_local") or "")):
+    if key is None:
+        # Nothing to compare the stamp with. The lease above this line carries a
+        # signature the server made and dates that hold; only the local stamp is
+        # unverifiable, and an unverifiable stamp is not a forged one.
+        return Verdict(KEYSTORE_CODE, entries=False, management=True, payload=payload, note="device key unreadable")
+    if not hmac.compare_digest(stored_sig_local(envelope, key), str(envelope.get("sig_local") or "")):
         return Verdict("LEASE_TAMPERED", entries=False, management=True, payload=payload, note="integrity stamp")
 
     if device and str(payload.get("dev") or "") != device:

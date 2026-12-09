@@ -247,6 +247,16 @@ second credential at all** - no dashboard username, no dashboard password.
 - If the licence stops being usable while the dashboard is running, the next
   request gets the notice page instead of data - the gate is per request, not
   only at startup.
+- The verifier inside a build is frozen when that build is made, so an installed
+  dashboard can be **older than the licence files on the same machine**. Agent
+  2.3.3 seals the device key with its own entropy, and a verifier from before
+  that cannot open the blob; since gate 2.3.0 (dashboard 2.4.2) the answer is
+  `KEYSTORE_UNREADABLE`, a self notice naming the installed dashboard as the
+  older half with the page still served - never `LEASE_TAMPERED`, because the
+  customer did not edit anything. Everything the licence server signs is still
+  verified first and the gate re-checks the device binding itself, so a foreign
+  or forged lease keeps locking. Menu 1.8.0 asks both halves (the installed
+  Agent and the installed build) and says which one disagrees.
 - Upgrading from an older menu removes the leftover `~/.mapsim/dashboard.license`
   and `~/.mapsim/dashboard.auth` files once and prints a note: they have no
   consumer any more.
@@ -944,6 +954,14 @@ These are rejected and never copied:
   `sftp.evd`; a match fails the build and the value is never printed.
 - `PYTHONDONTWRITEBYTECODE=1` prevents even `__pycache__` from appearing next
   to the source.
+- `validate_bundled_agent()` runs before any staging: a build is refused when
+  the Agent it is about to bundle carries no readable `AGENT_VERSION`, sits
+  below the key-format floor (**Agent 2.3.3**, the first verifier that opens
+  both device-key seals), or is behind the newest published `agent-vX.Y.Z`. A
+  dashboard release can therefore no longer ship the combination that turned an
+  active licence into a tampering accusation. `--allow-agent-skew` is the
+  maintainer override, and an unreachable GitHub answer warns rather than
+  failing an offline build. `Tools/test_build_guard.py` pins all of it.
 
 ### `build.py` options
 
@@ -957,6 +975,7 @@ These are rejected and never copied:
 | `--icon` | Custom `.png`, `.ico` or `.icns` icon |
 | `--keep-stage` | Keep `.build/` for inspection |
 | `--skip-secret-scan` | Skip the credential scan (not recommended) |
+| `--allow-agent-skew` | Ship despite a bundled licence verifier behind the published Agent (maintainer override; the key-format floor is still enforced) |
 
 ---
 

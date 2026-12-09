@@ -28,9 +28,13 @@ touches a real `~/.mapsim`, writes to a MetaTrader folder or contacts
 3.10 or newer, because one test reads `sys.stdlib_module_names`; the Agent
 itself is written to a lower bar because it is frozen into an executable.
 
-Expected output today, measured on Windows: `Ran 228 tests`, `OK (skipped=6)`,
-about six seconds. Under `pytest tests -q` the same suite reports 222 passed,
-6 skipped, 50 subtests. All six skips are the same kind of thing - a capability the
+Expected output today, measured on Windows: `Ran 231 tests`, `OK (skipped=6)`,
+about seven seconds. The same suite under `pytest tests -q` last reported 222 passed,
+6 skipped and 50 subtests when it last ran at 228 tests; Agent 2.3.7 put the unreadable-key
+assertions into the stamp test and added two of its own - a key that opens but disagrees is
+still `LEASE_TAMPERED`, and an empty folder reports no key material - counted here through
+`unittest`, which now runs 231.
+All six skips are the same kind of thing - a capability the
 operating system running the suite does not have: `os.kill(pid, 0)` for lock
 liveness, and five times the `0600` and `0700` mode bits a POSIX file carries. They
 are skipped on Windows rather than faked, and the Linux and macOS CI jobs are where

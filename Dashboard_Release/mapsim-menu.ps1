@@ -78,7 +78,14 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # verdict. Gate 2.2.0 sends one sentence per block code plus a technical line (code,
 # Agent reason, who decided it, which versions), so "This licence is locked" can no
 # longer stand in for eight different problems and a screenshot is enough to help.
-$MapsimMenuVersion = '1.7.9'
+# 1.8.0: the licence screen now asks both halves and reports when they disagree. An
+# installed dashboard judges the lease with the copy of the Agent frozen inside its
+# own build, so a build older than the licence files on the machine can refuse a
+# licence the Agent on that same machine calls ACTIVE - which is exactly how a laptop
+# ended up locked, told to contact support, while its serial was active on the site.
+# The menu is the one part of the product that updates itself, so it is the one place
+# that can still reach a customer stranded on an old build and say: update this.
+$MapsimMenuVersion = '1.8.0'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -150,6 +157,8 @@ $AgentTaskName = 'MapsimLicenseAgent'
 $script:AgentLauncher = $null
 $script:AgentSummary = $null
 $script:AgentFields = $null
+$script:DashboardAnswer = $null
+$script:DashboardAnswerAt = [DateTime]::MinValue
 $script:AgentOutput = ''
 $VersionFile = Join-Path $ConfigDir 'dashboard.version'
 $UpdatePolicyFile = Join-Path $ConfigDir 'update-policy'
@@ -419,6 +428,13 @@ $script:FaText = @{
   'this machine was refused by the licence server - send the device identity (item 6) to support.' = 'سرور لایسنس این دستگاه را رد کرد — شناسه دستگاه (گزینه ۶) را برای پشتیبانی بفرستید.'
   'this computer''s clock is behind the last licence check - turn on set-time-automatically in Windows, sync the clock, then refresh (item 4). Nothing on the server is locked' = 'ساعت این رایانه از آخرین بررسی لایسنس عقب‌تر است — تنظیم ساعت خودکار ویندوز را روشن کنید، ساعت را هم‌گام کنید و سپس به‌روزرسانی (گزینه ۴) را بزنید. هیچ‌چیز روی سرور قفل نشده است'
   'the licence server closed this serial (revoked, suspended or banned) - only support can open it again; send the device identity from item 6' = 'سرور لایسنس این سریال را بسته (باطل، معلق یا بن) — تنها پشتیبانی می‌تواند بازش کند؛ شناسهٔ دستگاه را از گزینه ۶ بفرستید'
+  # 1.8.0: the two halves of one licence disagreeing. A customer who is told the
+  # licence is locked while his own account page says active needs to know which of
+  # the two programs is the old one, in his own language.
+  'the licence agent on this computer accepts this licence but the installed dashboard refuses it.' = 'ایجنتِ لایسنس روی این رایانه این لایسنس را می‌پذیرد، اما داشبوردِ نصب‌شده آن را رد می‌کند.'
+  'the dashboard judges the licence with the copy of the agent frozen inside its own build, so a build older than the files on this machine cannot read what a newer one sealed. Update it from the main menu (item 4) and start the dashboard again - nothing on the licence server is locked.' = 'داشبورد لایسنس را با نسخه‌ای از ایجنت که داخل بستهٔ خودش منجمد شده می‌سنجد، پس نسخه‌ای که از فایل‌های این رایانه کهنه‌تر است نمی‌تواند آنچه نسخهٔ تازه‌تر مهر کرده بخواند. از منوی اصلی (گزینه ۴) به‌روزرسانی‌اش کنید و دوباره داشبورد را اجرا کنید — هیچ‌چیز روی سرور لایسنس قفل نشده است.'
+  'this build refuses a licence the agent accepts - update it (main menu item 4)' = 'این نسخهٔ داشبورد لایسنسی را که ایجنت می‌پذیرد رد می‌کند — به‌روزرسانی‌اش کنید (گزینه ۴ منوی اصلی)'
+  'the device key on this computer was sealed by another licence agent build - update the dashboard (main menu item 4), then refresh the licence here (item 4). The serial is active on your account page and nothing is locked' = 'کلید دستگاهِ این رایانه را نسخهٔ دیگری از ایجنت لایسنس مهر کرده است — نخست داشبورد را به‌روز کنید (گزینه ۴ منوی اصلی)، سپس لایسنس را همین‌جا به‌روزرسانی کنید (گزینه ۴). سریال شما در صفحهٔ حسابتان فعال است و هیچ‌چیز قفل نشده است'
   'no licence on this machine'          = 'لایسنسی روی این سیستم نیست'
   'no MetaTrader folder registered'     = 'هیچ پوشه‌ی متاتریدر ثبت نشده'
   'every hour - runs through Python'    = 'هر ساعت — با Python اجرا می‌شود'
@@ -1071,6 +1087,43 @@ function Test-LicenseSupported {
   return [bool]($text -match '(?m)^status=')
 }
 
+# One dashboard verdict per minute. Asking costs a process start, and the licence
+# screens redraw themselves, so the answer is kept; anything on those screens that
+# can change the licence clears it (Clear-DashboardAnswer). A build that answers
+# nothing at all - older than the licence gate - is cached as the empty string.
+function Get-DashboardAnswer {
+  if (-not (Test-Path $Binary)) { return '' }
+  if ($null -ne $script:DashboardAnswer -and
+      (([DateTime]::UtcNow - $script:DashboardAnswerAt).TotalSeconds -lt 60)) {
+    return $script:DashboardAnswer
+  }
+  $text = Invoke-LicenseCheck
+  if ($text -notmatch '(?m)^status=') { $text = '' }
+  $script:DashboardAnswer = $text
+  $script:DashboardAnswerAt = [DateTime]::UtcNow
+  return $text
+}
+
+function Clear-DashboardAnswer {
+  $script:DashboardAnswer = $null
+  $script:DashboardAnswerAt = [DateTime]::MinValue
+}
+
+# The dashboard's own word when the two halves of one licence disagree, and an
+# empty string when they do not. Only one direction is worth interrupting a
+# customer for: the Agent accepts the licence, this build refuses it. Both
+# refusing is the licence's own problem, and a build that agrees needs no comment.
+# The same word on both sides is not a build gap either - that is the Agent's
+# verdict, and the screens below already explain it.
+function Get-LicenseSkew([string]$AgentState, [string]$Answer) {
+  if ($AgentState -ne 'ACTIVE' -and $AgentState -ne 'GRACE') { return '' }
+  if ([string]::IsNullOrWhiteSpace($Answer)) { return '' }
+  if ((Get-LicenseField $Answer 'ok') -eq 'yes') { return '' }
+  $code = Get-LicenseField $Answer 'status'
+  if (-not $code -or $code -eq $AgentState) { return '' }
+  return $code
+}
+
 function Show-LicenseResult([string]$Text) {
   $account = Get-LicenseField $Text 'account'
   $expiry = Get-LicenseField $Text 'expiry_utc'
@@ -1153,6 +1206,15 @@ function Show-LicenseStatus {
   # screen tells the verdict, the reason and the code that support asks for.
   if ($detail) { Write-Host "  why     : $detail" }
   if ($technical) { Write-Host "  code    : $technical" }
+  # 1.8.0: then what the two halves of this licence think of each other. The Agent
+  # on this machine accepts the lease and this build refuses it: that is an old
+  # build, not a blocked serial, and the sentence has to say which item to press.
+  $skew = Get-LicenseSkew ([string]((Get-AgentFields)['status'])) $text
+  if ($skew) {
+    Write-Host "  verdict : agent $([string]((Get-AgentFields)['status'])) / dashboard $skew"
+    Write-Tag 'WARN' 'the licence agent on this computer accepts this licence but the installed dashboard refuses it.'
+    Write-Hint 'the dashboard judges the licence with the copy of the agent frozen inside its own build, so a build older than the files on this machine cannot read what a newer one sealed. Update it from the main menu (item 4) and start the dashboard again - nothing on the licence server is locked.'
+  }
   if ($action) { Write-Hint $action }
   Write-Host ''
 }
@@ -1199,6 +1261,15 @@ function Show-LicenseMenu {
     elseif ($state -eq 'GRACE') { $dashKind = 'WARN'; $dashText = 'grace period - renew now, the dashboard stays open for now' }
     elseif (-not (Test-Path $AgentLeaseFile)) { $dashKind = 'WARN'; $dashText = 'not activated - the dashboard shows a fix-it page' }
     else { $dashKind = 'FAIL'; $dashText = 'not active - the dashboard shows a fix-it page' }
+    # 1.8.0: that row was the Agent's answer, printed under the label Dashboard - so
+    # on a machine whose installed build was older than its licence files the screen
+    # read "ready" while the page next door said locked. Ask the build as well, and
+    # let its refusal outrank the Agent's agreement.
+    $answer = ''
+    if ($state -eq 'ACTIVE' -or $state -eq 'GRACE') { $answer = Get-DashboardAnswer }
+    if (Get-LicenseSkew $state $answer) {
+      $dashKind = 'WARN'; $dashText = 'this build refuses a licence the agent accepts - update it (main menu item 4)'
+    }
 
     if ($folders -gt 0) { $termKind = 'OK'; $termText = "linked: $folders MetaTrader folder(s)" }
     else { $termKind = 'WARN'; $termText = 'not registered - the Expert cannot read the licence' }
@@ -1246,6 +1317,9 @@ function Show-LicenseMenu {
       '9' { Show-LicenseStatus }
       default { Write-Host 'please choose 0-9.' }
     }
+    # Whatever was just pressed can have changed the build's answer, so the cached
+    # one is dropped instead of shown again on the next redraw.
+    Clear-DashboardAnswer
     $null = Read-Host "`nPress Enter to continue"
   }
 }
@@ -1279,6 +1353,13 @@ function Get-LicenceNextStep([string]$State, [int]$Folders) {
   # lease with a matching stamp, so the fix is local and needs no support.
   if ($State -in @('LEASE_TAMPERED', 'LEASE_MALFORMED', 'UNSUPPORTED_LEASE', 'LEASE_SPAN_VIOLATION')) {
     return @{ Kind = 'FAIL'; Text = 'the licence FILE on this machine is damaged or stale - the licence itself is still active on the website. Refresh it (item 4) to rebuild the local file; this is not a server lock and needs no support' }
+  }
+  # 1.8.0: Agent 2.3.7's own word for "a device key is stored here that I cannot
+  # open" - the seal was made by a different build. Nothing is locked and no file is
+  # damaged, so it must not read like the family above (which tells him the file is
+  # broken) nor like a server block: the fix is the dashboard build and a refresh.
+  if ($State -eq 'KEYSTORE_UNREADABLE') {
+    return @{ Kind = 'WARN'; Text = 'the device key on this computer was sealed by another licence agent build - update the dashboard (main menu item 4), then refresh the licence here (item 4). The serial is active on your account page and nothing is locked' }
   }
   if ($State -ne 'ACTIVE') {
     return @{ Kind = 'FAIL'; Text = 'the licence is not active - refresh it (item 4), then contact support if it stays red' }

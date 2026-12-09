@@ -61,7 +61,7 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.7\.9'") "menu version is 1.7.9 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.8\.0'") "menu version is 1.8.0 ($($versionLine.Trim()))"
 # Menu box graphics regression (1.7.4): the group heading must pad to the full
 # 79-column frame (it used to use "79 - 3", leaving the bar one column short),
 # the Agent renewal row must format its timestamps locale-independently (a raw
@@ -450,6 +450,41 @@ Write-Host '--- 6e. immutable version lookup and same-version build updates'
   function Invoke-WebRequest { throw 'Offline' }
   Assert (-not (Get-EaLatestVersion -Force)) 'offline forced lookup does not claim stale tag is latest'
   Assert (-not $script:EaReleaseRef) 'failed lookup clears revision identity'
+}
+
+Write-Host '--- 6f. the installed build against the installed agent (menu 1.8.0)'
+$script:MapsimLang = 'fa'
+# Gate 2.3.0 gave "this build cannot open the device key" its own word instead of
+# LEASE_TAMPERED, and the dashboard build is now checked against the agent it ships
+# beside. What the gate cannot see is the case in front of him: the agent on the
+# machine accepts the licence and an older installed build still refuses it. Only the
+# menu asks both, so only the menu can say which half has to be updated.
+Assert (@($funcs | Where-Object { $_.Name -eq 'Get-LicenseSkew' }).Count -eq 1) 'Get-LicenseSkew is defined once'
+Assert (@($funcs | Where-Object { $_.Name -eq 'Get-DashboardAnswer' }).Count -eq 1) 'Get-DashboardAnswer is defined once'
+Assert ($menuRaw -match 'Clear-DashboardAnswer') 'a licence action drops the cached build answer'
+$skewBody = (@($funcs | Where-Object { $_.Name -eq 'Get-LicenseSkew' }))[0].Extent.Text
+Assert ($skewBody -match 'Get-LicenseField \$Answer .ok.') 'the comparison reads the build answer itself'
+$licAskBody = (@($funcs | Where-Object { $_.Name -eq 'Show-LicenseStatus' }))[0].Extent.Text
+Assert ($licAskBody -match 'Get-LicenseSkew') 'the licence screen prints the disagreement it finds'
+$licMenuBody = (@($funcs | Where-Object { $_.Name -eq 'Show-LicenseMenu' }))[0].Extent.Text
+Assert ($licMenuBody -match 'Get-DashboardAnswer') 'the Dashboard row asks the installed build, not only the agent'
+Assert ($nextBody -match 'KEYSTORE_UNREADABLE') 'the new agent verdict has its own next step'
+# Behaviour, on the lines a dashboard build really writes.
+$buildAgrees = "status=ACTIVE`nkind=ok`nok=yes`n"
+$buildRefuses = "status=LEASE_TAMPERED`nkind=support`nok=no`n"
+Assert ((Get-LicenseSkew 'ACTIVE' $buildAgrees) -eq '') 'two agreeing verdicts say nothing'
+Assert ((Get-LicenseSkew 'ACTIVE' $buildRefuses) -eq 'LEASE_TAMPERED') 'a build refusing what the agent accepts is reported'
+Assert ((Get-LicenseSkew 'GRACE' $buildRefuses) -eq 'LEASE_TAMPERED') 'a licence in grace is a licence the build must open'
+Assert ((Get-LicenseSkew 'EXPIRED' $buildRefuses) -eq '') 'both refusing is the licence, not the build'
+Assert ((Get-LicenseSkew 'ACTIVE' '') -eq '') 'a build that answers nothing is not contradicted'
+Assert ((Get-LicenseSkew 'ACTIVE' "status=ACTIVE`nok=no`n") -eq '') 'the same word on both sides is the agent verdict, not a skew'
+foreach ($line in @(
+  'the licence agent on this computer accepts this licence but the installed dashboard refuses it.',
+  'this build refuses a licence the agent accepts - update it (main menu item 4)',
+  'the device key on this computer was sealed by another licence agent build - update the dashboard (main menu item 4), then refresh the licence here (item 4). The serial is active on your account page and nothing is locked'
+)) {
+  $out = Find-FaText $line
+  Assert ($out -match '[\u0600-\u06FF]') "translated: $($line.Substring(0, 38))..."
 }
 
 Write-Host '--- 7. the Persian screen says all of it in Persian'

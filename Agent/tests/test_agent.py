@@ -520,9 +520,30 @@ class EvaluateTests(AgentTestCase):
         self.assertIn("integrity stamp", verdict.note)
 
     def test_a_missing_local_key_denies_without_raising(self):
+        """No key to compare with is not a forged lease (2.3.7).
+
+        The case that produced it: a dashboard release bundled an Agent older
+        than the one that sealed the customer's key, so its verifier read nothing
+        and reported tampering on a healthy machine. The denial stays - entries
+        closed, management open - but the word is the honest one.
+        """
         verdict = self.verdict_for(self.good(), key=None)
+        self.assertEqual("KEYSTORE_UNREADABLE", verdict.code)
+        self.assertIn("device key unreadable", verdict.note)
+        self.assertFalse(verdict.entries)
+        self.assertTrue(verdict.management, "invariant I-3 still holds without a key")
+
+    def test_a_wrong_key_is_still_tampering_and_says_so(self):
+        # The other half of the split: a key that opens but disagrees is a file
+        # that changed, and that word must not be softened.
+        verdict = self.verdict_for(self.good(), key=b"\x11" * 32)
         self.assertEqual("LEASE_TAMPERED", verdict.code)
         self.assertIn("integrity stamp", verdict.note)
+
+    def test_an_empty_folder_reports_no_key_material(self):
+        self.assertFalse(agent.KeyStore(self.state).has_material())
+        agent.KeyStore(self.state).get()
+        self.assertTrue(agent.KeyStore(self.state).has_material())
 
     def test_a_lease_signed_for_another_device_is_refused(self):
         self.assertEqual("DEVICE_MISMATCH", self.verdict_for(self.good(), device="dev-0000000000000000").code)
