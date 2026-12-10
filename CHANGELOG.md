@@ -48,6 +48,28 @@ Agent and dashboard releases use their own version channels.
   driven against that same executable reports `smoke test ok: 9 groups, 10 invocations`. The
   gate that blocked this release therefore passes against the artifact CI actually produced,
   not only against the source wrapper used in v24.0.58.
+- **The Windows customer path was walked with the real bytes, not a fixture.** Re-running
+  the menu's own selection predicate over the live release list - skip drafts and
+  prereleases, keep `^agent-v(\d+\.\d+\.\d+)$`, order by `[version]` - answers
+  `agent-v2.3.7` ahead of `agent-v2.3.5` and `agent-v2.3.2`, so an installed 2.3.5 machine is
+  offered this release rather than the old one. The `windows-x64` manifest row names
+  `mapsim-license-agent-windows-x64.zip`, that asset answers HTTP 200 and hashes to
+  `65e9280e...`, and the executable taken out of it hashes to
+  `9b02d081b748b2378a6cbb7322059b50fffc15be7f53f7c9058dfe655ef166ac` - the very
+  `binary_sha256` the manifest recorded - under the case-exact inner name
+  `mapsim-license-agent.exe`, the only name `Install-AgentBinary` accepts. That executable
+  answers `mapsim-license-agent 2.3.7` with exit 0 and the pattern at
+  `mapsim-menu.ps1:1476` (`(?m)\b(\d+\.\d+\.\d+)\s*$`) reads `2.3.7` out of the answer, so
+  the status header will not fall back to *unknown*. `Tools/test_menu_agent.ps1`, the
+  isolated upgrade harness (no tasks, no network, no real install), passes on this machine
+  including the corrupt-digest, locked-file and failed-read-back rollbacks.
+- **macOS and Linux reach a customer as source, and that source is the same module CI
+  froze.** `mapsim-menu.sh` has no binary download path; it installs
+  `https://raw.githubusercontent.com/.../main/Agent/mapsim_license_agent.py`, which today
+  serves 97,873 bytes whose git blob id is `d4bfe65e3109dee28f392e7fa02545a20b276645` -
+  identical to the file the tagged commit carries and therefore to the input of all four
+  frozen artifacts. A POSIX customer and a Windows binary customer are running the same
+  Agent code, 2.3.7 on both sides.
 - **Dashboard compatibility**, which is the reason 2.3.5 was still the newest downloadable
   Agent: `dashboard-v2.4.2` bundles this very `d4bfe65e...` blob, and
   `Dashboard_Release/build.py::validate_bundled_agent` refuses a build only when the bundled
@@ -73,12 +95,16 @@ Agent and dashboard releases use their own version channels.
 ### Not verified here
 - A live **menu install/update** on the owner's Windows machine (`Get-AgentRelease` ->
   `Install-AgentBinary`) is still the owner's test, and neither the macOS nor the Linux
-  artifact has been executed on native hardware by this change set: those two rows rest on
+  artifact has been executed on native hardware by this change set - this machine has no WSL
+  distribution and no container runtime, so the Linux ELF binary cannot even be started
+  here as an experiment - and those two rows rest on
   their own CI runner's smoke result plus the archive shape and the CPU type read out of the
-  published bytes, not on a local run. Installing a 2.3.7 Agent over an older one has also
-  not been observed end to end - `Install-AgentBinary` refuses a downgrade and requires the
-  manifest row, the digest and the inner name `mapsim-license-agent.exe` to agree, which is
-  what the owner's test will confirm.
+  published bytes, not on a local run. What stays the owner's test is the menu-driven
+  install itself: writing into `%LOCALAPPDATA%\MapsimDashboard\agent`, keeping the old EXE as
+  `.previous`, reconciling the renewal task, and the SmartScreen prompt the unsigned binary
+  will raise once. This machine has no standalone Agent EXE at the path the menu uses
+  (`...\agent\dist\mapsim-license-agent.exe`), so the upgrade-over-an-existing-install case
+  can only be observed on a machine that has one.
 
 ## [v24.0.58] - 2026-12-10
 
