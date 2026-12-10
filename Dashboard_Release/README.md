@@ -487,12 +487,96 @@ principal or settings. Status separates **Dashboard autostart** from **Agent
 renewal task**, showing task state, result and run times. `Ready` is not evidence
 of a successful server renewal. Close and reopen the menu after a self-update.
 
-These paths have isolated Windows regression tests; the owner's live task upgrade,
-server-dependent renewal and native macOS/Linux acceptance are separate checks.
-Agent **2.3.5** stays on its existing channel; this menu/product change set does not
-publish new Agent or dashboard binaries. The companion website **1.16.1** adds verified
-Windows file delivery and admin publication status once deployed. Neither a GitHub
-push nor browser hash read-back proves the installed products are running.
+These paths now have a witness on real machines next to the isolated regression test.
+The two blocks below were read back on 2026-12-10 from a Windows desktop and a Linux
+x86_64 host that updated themselves; the numbers are from the installed files and from
+the updater's own journal, not from a push or a tag. Agent **2.3.7** is what those
+machines run and control center **1.8.0** is what delivered it, so where a heading on
+this page says "menu 1.7.3" it names the release that introduced a behaviour, not the
+newest shipped build. The companion website **1.16.5** is live and answers
+`/v1/version` with commit `73ba5e7`, built `2026-12-10T05:24:01Z`. A GitHub push proves
+publication only - what follows proves installation.
+
+### Real updates observed on installed machines (2026-12-10)
+
+**Windows - a 2.3.5 to 2.3.7 self-update, closed by digest.** Everything in this table
+was read out of `%LOCALAPPDATA%\MapsimBOT` on the machine that installed from the
+published one-line bootstrap:
+
+| Artefact | Measured on the installed machine | Identity |
+|---|---|---|
+| `mapsim-menu.ps1` | 333,635 B, sha256 `2497e7cb1598f2c26ecee82f549511382d60b7919547e06dd4adef3470967516`, `$MapsimMenuVersion = '1.8.0'`, one leading BOM (`ef bb bf 23 20 4d`) | **byte-identical** to the published file on `main`; equal to the repository working tree (`339,714 B`, 6,079 CRLF pairs) after line-ending normalisation, sha `518737ff6d2bea31776c874aedbf01b528758ba967e2cbc57e642310cc59e8c3` |
+| `agent\dist\agent.version` | `2.3.7` | the newest published tag |
+| `agent\dist\mapsim-license-agent.exe` | 9,092,117 B, sha256 `9b02d081b748b2378a6cbb7322059b50fffc15be7f53f7c9058dfe655ef166ac`, `MZ` header | `windows-x64.binary_sha256` in the **agent-v2.3.7** manifest (generated `2026-12-10T07:23:22Z`, commit `e9f8a9a`, smoke `passed`, 10 runs) |
+| `agent\dist\mapsim-license-agent.exe.previous` | 9,091,218 B, sha256 `22a8e631052ce19babf5ca297d67e67b4fd2d338c40360991e17a99b4eff15dc`, `MZ` header | `windows-x64.binary_sha256` in the **agent-v2.3.5** manifest (generated `2026-12-09T04:06:17Z`, commit `014cbb7`, smoke `passed`, 9 runs) |
+
+The `.previous` row is the whole point. Retaining the old executable is a code path
+that is easy to write and hard to prove, and here it held the exact binary the previous
+release published - which means this machine really walked **2.3.5 → 2.3.7** through the
+menu rather than being reinstalled. Two older menu copies sit beside it, and one of them
+is why the self-updater now counts byte-order marks instead of trusting a download:
+`mapsim-menu.ps1.bak-152corrupt` is 194,795 B and opens with **two** BOMs
+(`ef bb bf ef bb bf 23 20`), while the healthy 1.8.0 file opens with exactly one. The
+pre-corruption copy `mapsim-menu.ps1.bak-1335` is 202,547 B with a single BOM. One
+leftover is recorded rather than hidden: `agent\mapsim_license_agent.py` on this machine
+is still 72,333 B at `AGENT_VERSION = "2.3.2"` (sha `3972b25edaa5ac8d…`). Windows runs
+the frozen EXE, so that source copy is superseded, not executed - it is listed so nobody
+later mistakes it for the installed Agent.
+
+**Linux x86_64 - the unattended chain, closed by the updater's own journal.** Read over
+SSH from a hosting account running the dashboard under a non-root user; the host reports
+`Linux 5.15.0-190-generic x86_64`, `Python 3.10.12` and `GLIBC 2.35-0ubuntu3.14`, which
+sits inside the published support baseline. Installed under
+`~/.local/share/MapsimBOT`, reached as `~/.local/bin/Mapsim_BOT` (a symlink to the menu):
+
+| Artefact | Measured on the installed host | Identity |
+|---|---|---|
+| `mapsim-menu.sh` | 183,381 B, sha256 `1669b3deee169ed286d0e3c53d638191a98d0610dfb25c41e1865295de756405`, `MENU_VERSION=1.8.0` on line 67, mtime `2026-12-09 14:21:08` | byte-identical to the published file on `main`, and to the repository working tree (`188,592 B`, 5,211 CRLF pairs) once normalised to LF |
+| `agent/mapsim_license_agent.py` | 97,873 B, sha256 `806f8b99682717200b53edfd7eb8a86bad8b5416b5efc55e3cfb25dcfc4ab66b`, `AGENT_VERSION = "2.3.7"` on line 63, mtime `2026-12-10 03:01:29` | byte-identical to the published file on `main`, and to the repository working tree (`100,279 B`, 2,406 CRLF pairs) once normalised to LF |
+
+The menu file's mtime is the second printed by the updater for its own install, and that
+updater is a timer, not a person: `mapsim-dashboard-update.timer`
+(`OnBootSec=2min`, `OnUnitActiveSec=1h`, `Persistent=true`) runs
+`mapsim-menu.sh --auto-update`, and its journal names every control center it wrote -
+
+```
+Dec 09 05:12:08 sh[1769090]: control center updated to 1.7.3 - it is used from the next start.
+Dec 09 07:14:08 sh[1865507]: control center updated to 1.7.5 - it is used from the next start.
+Dec 09 08:15:08 sh[1917082]: control center updated to 1.7.7 - it is used from the next start.
+Dec 09 09:16:08 sh[1968048]: control center updated to 1.7.8 - it is used from the next start.
+Dec 09 12:19:08 sh[2090644]: control center updated to 1.7.9 - it is used from the next start.
+Dec 09 14:21:08 sh[2172145]: control center updated to 1.8.0 - it is used from the next start.
+```
+
+Five unattended passes took the host from 1.7.3 to 1.8.0 in one afternoon, each one
+landing on the hourly tick and each one silent apart from that single line. The Agent
+version moved the same way, as reported by the licence-refresh service on its own
+hourly timer: `agent=2.3.2` up to `Dec 09 05:12:07`, `agent=2.3.5` from `Dec 09
+06:13:07`, `agent=2.3.7` from `Dec 10 03:34:07`, still `2.3.7` with `status=ACTIVE` at
+`Dec 10 08:39:07`. Retained backups on that host reach further back than the journal -
+`agent/mapsim_license_agent.py.bak-2.3.0` (63,700 B, `AGENT_VERSION = "2.3.0"`) and
+`mapsim-menu.sh.bak-1.3.5` (118,330 B, `MENU_VERSION=1.3.5`), both dated 2026-11-29 - so
+the same install has carried 1.3.5 → 1.8.0 and 2.3.0 → 2.3.7 without being rebuilt.
+
+Two limits are part of this record, not footnotes to it. First, the Linux witness is the
+**source** path: `AGENT_BIN` points at `$AGENT_DIR/dist/mapsim-license-agent`, and that
+file exists nowhere on the host - a search that ran as root found no copy of the frozen
+`mapsim-license-agent-linux-x64` binary either, so the published Linux archive is
+verified by manifest only and has not been executed on this machine. Second, the
+`2.3.7` Agent write at `03:01:29` is credited to a person, not to the timer: `last`
+shows an interactive session `mapsim pts/0 Thu Dec 10 02:56:44 → 03:03:12` and the shell
+history for it ends with `Mapsim_BOT`. The menu chain above was unattended; that one
+Agent step was a manual run of the same code path.
+
+**macOS - published, manifest-verified, and not executed.** No macOS machine was
+available to install on when this was written, so the platform carries **no** execution
+claim. The `agent-v2.3.7` manifest records `macos-arm64` and `macos-x64` artifacts whose
+smoke runs passed inside the build pipeline, which is CI evidence about the build
+runners, not about a Mac a customer owns.
+
+**Other Windows machines - testimony, not evidence.** The owner reports that a second
+Windows laptop updated as well. It has not been read back, so it is recorded here as
+corroboration and nothing more.
 
 ---
 

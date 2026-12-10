@@ -4,6 +4,75 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.60] - 2026-12-10
+
+### Witnessed on installed machines
+- **Windows: the menu-driven upgrade over an existing install really happened, and it is
+  closed by digest rather than by a test fixture.** Read out of `%LOCALAPPDATA%\MapsimBOT`
+  on the machine the owner installed from the published bootstrap: the installed
+  `mapsim-menu.ps1` is **byte-identical** to the file served from `main` (333,635 B,
+  `2497e7cb1598f2c26ecee82f549511382d60b7919547e06dd4adef3470967516`,
+  `$MapsimMenuVersion = '1.8.0'`, one leading BOM), `agent\dist\agent.version` says
+  `2.3.7`, and the two executable halves of the story match the two published manifests
+  exactly - the live EXE is 9,092,117 B at `9b02d081b748b2378a6cbb7322059b50fffc15be7f53f7c9058dfe655ef166ac`
+  = `windows-x64.binary_sha256` of **agent-v2.3.7**, and the retained
+  `mapsim-license-agent.exe.previous` is 9,091,218 B at
+  `22a8e631052ce19babf5ca297d67e67b4fd2d338c40360991e17a99b4eff15dc`
+  = `windows-x64.binary_sha256` of **agent-v2.3.5**. `.previous` holding the *previous
+  release's own bytes* is the case v24.0.59 said this machine could not observe; it is
+  observed. The same folder keeps the artefact that motivated the BOM check -
+  `mapsim-menu.ps1.bak-152corrupt`, 194,795 B opening with **two** BOMs
+  (`ef bb bf ef bb bf 23 20`) - against the healthy file's single `ef bb bf 23 20 4d`,
+  with `mapsim-menu.ps1.bak-1335` (202,547 B, one BOM) predating the corruption.
+- **Linux x86_64: the unattended path updated a real host five times in one afternoon.**
+  Read over SSH, read only, from the hosting account that runs the dashboard: installed
+  `mapsim-menu.sh` is 183,381 B at
+  `1669b3deee169ed286d0e3c53d638191a98d0610dfb25c41e1865295de756405` and installed
+  `agent/mapsim_license_agent.py` is 97,873 B at
+  `806f8b99682717200b53edfd7eb8a86bad8b5416b5efc55e3cfb25dcfc4ab66b`, both **byte-identical**
+  to the published files and equal to this repository's working tree once its CRLF pairs
+  (5,211 and 2,406) are normalised. `mapsim-dashboard-update.timer`
+  (`OnBootSec=2min`, `OnUnitActiveSec=1h`, `Persistent=true`) logged its own writes:
+  `control center updated to 1.7.3` (Dec 09 05:12:08) then 1.7.5, 1.7.7, 1.7.8, 1.7.9 and
+  `1.8.0` at Dec 09 14:21:08 - the same second as the installed file's mtime, with nobody
+  logged in. The licence-refresh service reported the Agent series on its own hourly run
+  (`agent=2.3.2` to Dec 09 05:12, `agent=2.3.5` from 06:13, `agent=2.3.7` from Dec 10
+  03:34, `status=ACTIVE` at 08:39), and the host still keeps `bak-2.3.0` (63,700 B,
+  `AGENT_VERSION = "2.3.0"`) and `mapsim-menu.sh.bak-1.3.5` (118,330 B, `MENU_VERSION=1.3.5`)
+  from 2026-11-29, so one install has carried 1.3.5 → 1.8.0 and 2.3.0 → 2.3.7 without a
+  rebuild. Platform facts recorded for the claim's own sake: `Linux 5.15.0-190-generic
+  x86_64`, `Python 3.10.12`, `GLIBC 2.35-0ubuntu3.14`.
+
+### Changed
+- **Documentation only.** `Dashboard_Release/README.md` (+90/−6): the closing paragraph
+  that still spoke of Agent **2.3.5** on its old channel and website **1.16.1** is replaced,
+  and a new section **"Real updates observed on installed machines (2026-12-10)"** carries
+  both tables above, the journal excerpt, and the limits below. The repository's other
+  `menu 1.7.3` headings are left alone deliberately - they name the release that introduced
+  a behaviour, which is what a reader diffing an old install needs.
+- **The companion website figure moved in prose from 1.16.1 to the live 1.16.5**, read from
+  `https://shop.mapsim.shop/v1/version` on 2026-12-10 (`1.16.5`, commit `73ba5e7`,
+  `built_at 2026-12-10T05:24:01Z`), not from a deployment log.
+
+### Still open after this change set
+- **macOS carries no execution claim.** No Mac was available to install on, so the
+  `macos-arm64` / `macos-x64` smoke results in the manifest are CI evidence about the build
+  runners, not about customer hardware.
+- **The Linux witness is the source path only.** `AGENT_BIN` (`$AGENT_DIR/dist/mapsim-license-agent`)
+  exists nowhere on that host and a root-visible search found no copy of the frozen
+  `mapsim-license-agent-linux-x64` binary, so the published Linux archive remains
+  manifest-verified and unexecuted.
+- **One Linux step was manual.** The Agent write at 2026-12-10 03:01:29 falls inside an
+  interactive session (`mapsim pts/0 Thu Dec 10 02:56:44 → 03:03:12`, history ending in
+  `Mapsim_BOT`); the menu chain was unattended, that single Agent step was not.
+- **The second Windows machine is testimony.** The owner reports the laptop updated too; it
+  has not been read back, so nothing here claims its hashes.
+- **A stale copy is recorded, not cleaned:** `agent\mapsim_license_agent.py` on the Windows
+  box is still 2.3.2 (72,333 B, `3972b25edaa5ac8d…`) because Windows runs the frozen EXE.
+  Removing it is the owner's call, and no installer on this side deletes it.
+- **No binary was rebuilt or republished by this change set**; the dashboard staged-rollback
+  test the previous entries carried is untouched.
+
 ## [v24.0.59] - 2026-12-10
 
 ### Published
@@ -105,6 +174,12 @@ Agent and dashboard releases use their own version channels.
   will raise once. This machine has no standalone Agent EXE at the path the menu uses
   (`...\agent\dist\mapsim-license-agent.exe`), so the upgrade-over-an-existing-install case
   can only be observed on a machine that has one.
+- **(annotated 2026-12-10 by v24.0.60)** Two of the sentences above are now closed and two are not:
+  the owner's Windows machine really did run the menu-driven upgrade over an existing install and
+  kept the previous release's own bytes as `.previous`, and the Linux artifacts have been read back
+  off a host that updated itself unattended. What stays exactly as written here is the
+  **macOS** row and the **frozen Linux binary** - neither has been executed on real hardware.
+  See `## [v24.0.60]` and `Dashboard_Release/README.md`, "Real updates observed on installed machines (2026-12-10)".
 
 ## [v24.0.58] - 2026-12-10
 
