@@ -54,9 +54,17 @@ PyInstaller is not supported, so `macos-arm64` cannot be built on Windows and
 your machine; the four-row matrix is what CI runs.
 
 The archive name has no version in it, on purpose, exactly like the Dashboard
-assets: the installer resolves `releases/latest/download/<name>`, so a version
-in the filename would need an installer change at every release. The version is
-recorded in the release tag, in the per-artifact `.json`, and in the manifest.
+assets: a version baked into the filename would need an installer change at every
+release. The version is recorded in the release tag, in the per-artifact `.json`,
+and in the manifest.
+
+The thing that must be pinned is the **release**, not the name.
+`releases/latest` is the newest release of *any* product in this repository, and
+GitHub redirects `releases/latest/download/<name>` there before it checks that the
+asset exists, so an Agent link through `latest` answers 404 for as long as a
+dashboard is the newer release. The menus read the tag out of the manifest and
+request `releases/download/agent-vX.Y.Z/<name>`; keep that shape in every installer,
+document and shop link.
 
 ## What the smoke test proves
 
@@ -71,7 +79,7 @@ state folder and an unreachable API (`http://127.0.0.1:9`). Nine groups:
 6. `activate` refuses a blank and a malformed serial without writing a lease
 7. `activate` against an unreachable server exits 13 with `error=NETWORK` and no traceback
 8. the serial probe appears in no file the Agent wrote — log, `device.json`, sealed key
-9. `uninstall` removes `lease.json`, `device.json`, `device.key`
+9. `uninstall` removes the lease, the keyring, the device key in every shape and the log, **keeps** `device.json` with the same `device_id` — because a machine that forgot its id cannot re-activate its own licence — and still answers `NO_LEASE` while holding management rights
 
 What it does **not** prove: a real lease against the real API, a background
 scheduler, or hardware-backed secret storage. Those need the licence server and

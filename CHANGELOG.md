@@ -4,6 +4,20 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.58] - 2026-12-10
+
+### Fixed
+- **The Agent release gate no longer argues with the Agent it gates** (`Agent/smoke_test.py`, licence **Agent 2.3.7**). `agent-v2.3.7` is tagged on `64c817ac849bde39218067b40d663bff5061539b` and published **nothing**: `agent tests` passed on all four runners, `agent build` failed on all four at the build step, and `publish agent release` was skipped. All four annotations read `smoke check failed: uninstall removed device.json - ['device.json']`. The source was not at fault - check 9 was still enforcing the pre-2.3.6 rule that v24.0.54 deliberately broke, and because **2.3.6 was never tagged**, 2.3.7 was the first time the mismatch met a release gate. What it costs a customer: the newest downloadable standalone Agent is still **2.3.5**, so a binary install carries neither the `device_id` retention that closes the "this licence belongs to another machine" cycle nor the `KEYSTORE_UNREADABLE` split, while `dashboard-v2.4.2` - built from the same commit - already bundles the 2.3.7 verifier. Check 9 now asserts the shipped contract: the lease, the lock, the keyring, the stamp, the device key in all three shapes and the log must be gone; `device.json` must survive with the **same** `device_id` and no `serial`/`lease` field; the serial probe must appear in no surviving file; and a following `verify --json` must answer `NO_LEASE` with `management=true`.
+- **The build script stopped promising archives that do not exist** (`Agent/build_agent.py`): the artifact table claimed `mapsim-license-agent-macos-{arm64,x64}.zip`. `package()` zips only a Windows `.exe` or an `.app` bundle, and the Agent is frozen `--onefile`, so both macOS targets ship `.tar.gz` exactly like Linux - which is what `agent-v2.3.5` really published. The admin panel carried the same invented filename and reported a complete release as an incomplete one.
+
+### Changed
+- **Downloads are documented as tag-pinned, never `latest`** (`Agent/BUILD.md`, `Agent/build_agent.py`, `README.md`): GitHub resolves `releases/latest` to the newest release of *any* product in this repository and looks for the asset only afterwards, so while `dashboard-v2.4.2` is the newest release every `releases/latest/download/<agent asset>` link redirects into it and answers 404. No live path depends on it - `mapsim-menu.ps1` resolves `releases/download/<tag>/<name from manifest>`, `mapsim-menu.sh` pins an explicit version, and the website's bundle picker selects the newest `agent-v*` release on its own - so this is a landmine for the next installer rather than an outage today. The README link now names the release list and says which release holds the dashboard archives.
+
+### Verified locally
+- The rewritten harness was **run end to end against the real Agent code path** (`mapsim_license_agent.py` behind a throwaway command wrapper, an isolated `MAPSIM_STATE_DIR`, `MAPSIM_API_URL` pointed at a closed loopback port): all nine groups pass over 10 invocations, exit 0. The post-uninstall file set was read from disk before the assertions were written - after `uninstall` the state folder holds only `device.json`, and the next `status` / `verify` still read the machine as `NO_LEASE`. No PyInstaller artifact was produced, so the frozen-binary proof still belongs to CI.
+- Agent unit suite (`Agent/tests`, `unittest discover`): **231 passed, 6 skipped** - unchanged.
+- No MT5, trading setting, licence activation, credential or owner scheduled task was touched, and no `.mq5` / `.mqh` file was modified. `AGENT_VERSION` stays **2.3.7** and the `agent-v2.3.7` tag is untouched: re-pointing a tag publishes compiled binaries, which is the owner's decision. This change set is harness and documentation only.
+
 ## [v24.0.57] - 2026-12-09
 
 ### Fixed

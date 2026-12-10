@@ -559,8 +559,10 @@ nothing.
 The one-command install above is the supported path: the control centre also builds
 the dashboard login from your Expert licence, which a bare archive cannot. For an
 offline or hand-unpacked install, take the build for your system from
-[**Releases**](https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/releases/latest),
-or from the shop's shelf:
+[**Releases**](https://github.com/MAPSIM-co/Mapsim_Assistance_Bot/releases) — the
+dashboard archives are in the `dashboard-v*` release, and `/releases/latest` is the
+newest release of any product here, not necessarily the dashboard's — or from the
+shop's shelf:
 
 | System | File | Installed to |
 |---|---|---|

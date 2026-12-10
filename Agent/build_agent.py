@@ -7,9 +7,16 @@ source file freezes into one binary per platform:
 | Target | Artifact |
 |---|---|
 | Windows x64 | ``mapsim-license-agent-windows-x64.zip`` containing ``mapsim-license-agent.exe`` |
-| macOS ARM64 | ``mapsim-license-agent-macos-arm64.zip`` containing ``mapsim-license-agent`` |
-| macOS Intel x64 | ``mapsim-license-agent-macos-x64.zip`` containing ``mapsim-license-agent`` |
+| macOS ARM64 | ``mapsim-license-agent-macos-arm64.tar.gz`` containing ``mapsim-license-agent`` |
+| macOS Intel x64 | ``mapsim-license-agent-macos-x64.tar.gz`` containing ``mapsim-license-agent`` |
 | Linux x86_64 | ``mapsim-license-agent-linux-x64.tar.gz`` containing ``mapsim-license-agent`` |
+
+macOS is ``tar.gz``, not ``zip``: ``package()`` takes the zip path only for a
+Windows ``.exe`` or for an ``.app`` bundle, and the Agent is frozen with
+``--onefile``, so the artifact is a plain file on both macOS targets exactly as it is
+on Linux. Anything that asks a customer for ``mapsim-license-agent-macos-*.zip`` is
+naming a file this pipeline has never published, and a release that is complete reads
+as an incomplete one.
 
 This is the standalone distribution the delivery brief asks for. Bundling the
 ``.py`` inside the dashboard, which ``Dashboard_Release/build.py`` also does so
@@ -265,11 +272,17 @@ def package(artifact: Path, out_dir: Path, label: str) -> Path:
     """Wrap the binary in the archive the installer downloads.
 
     The name carries product, OS and architecture but not the version, exactly
-    like the dashboard assets: an installer resolves
-    ``releases/latest/download/mapsim-license-agent-windows-x64.zip``, and a
-    version baked into that name would need a code change on every release. The
-    version is still recorded per artifact, in the tag, the ``.json`` manifest
+    like the dashboard assets, so releasing a new version never needs an installer
+    change; the version is recorded per artifact, in the tag, the ``.json`` manifest
     and the ``SHA256SUMS``.
+
+    What has to be pinned is the release, not the filename. GitHub resolves
+    ``releases/latest`` to the newest release of *any* product in the repository and
+    only then looks for the asset, so while a dashboard is the newest release
+    ``releases/latest/download/mapsim-license-agent-windows-x64.zip`` redirects into a
+    dashboard release and answers 404. The menus therefore read the ``agent-v*`` tag
+    out of the manifest and ask for ``releases/download/<tag>/<name>``; keep that
+    shape here, in the docs and in any new installer.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = f"{DEFAULT_NAME}-{label}"

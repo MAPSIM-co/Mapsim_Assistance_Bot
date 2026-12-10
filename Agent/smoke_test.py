@@ -17,7 +17,7 @@ shop.mapsim.shop and cannot touch a real ``~/.mapsim`` even when it fails.
 
 Usage::
 
-    python smoke_test.py --artifact dist/mapsim-license-agent.exe --expect-version 2.3.5
+    python smoke_test.py --artifact dist/mapsim-license-agent.exe --expect-version 2.3.7
 """
 
 from __future__ import annotations
@@ -172,6 +172,9 @@ def main() -> int:
         check("device-info reports this OS", fields.get("os") == platform.system().lower(), str(fields))
         check("device-info reports this CPU", fields.get("arch") == platform.machine().lower(), str(fields))
         check("device-info reports the built version", fields.get("agent") == got, str(fields))
+        # Kept aside for check 9: ``device_id`` is the one thing an uninstall has to
+        # survive with, and ``fields`` is reassigned by the status block below.
+        machine_id = fields.get("device_id", "")
         note("device-info")
 
         # 4. A machine with no lease says so, and still lets the EA manage what
@@ -231,12 +234,47 @@ def main() -> int:
               files.get("agent.log", "(no log)")[:200])
         note("serial-hygiene")
 
-        # 9. uninstall cleans the local state and keeps working without a network.
+        # 9. uninstall takes the licence with it and leaves the machine's identity
+        # alone, so activating again on this computer is not read as a new device.
+        # This mirrors ``cmd_uninstall`` and its unit half in
+        # ``tests/test_agent_commands.py``
+        # (``test_uninstall_keeps_the_device_id_so_reactivation_works_here``). The
+        # harness used to demand a wiped ``device.json``, which is the exact behaviour
+        # that locked customers out of their own licence: when the two halves of the
+        # contract move, move the source, the unit test and this file together, or the
+        # release gate argues with the product it is gating.
         gone = runner("uninstall")
         check("uninstall exits zero", gone.returncode == 0, f"rc={gone.returncode} out={gone.stdout.strip()!r}")
-        leftover = sorted(runner.files())
-        for name in ("lease.json", "device.json", "device.key"):
-            check(f"uninstall removed {name}", name not in leftover, str(leftover))
+        check("uninstall prints its verdict", "status=UNINSTALLED" in gone.stdout, gone.stdout[:200])
+        kept = runner.files()
+        for name in ("lease.json", "lease.json.lock", "keyring.json", "keyring_at.json",
+                     "device.key", "device.key.dpapi", "device.key.provider", "agent.log"):
+            check(f"uninstall removed {name}", name not in kept, str(sorted(kept)))
+        check("uninstall keeps device.json", "device.json" in kept, str(sorted(kept)))
+        try:
+            identity = json.loads(kept.get("device.json") or "{}")
+        except ValueError:
+            _DETAILS.append(f"device.json after uninstall: {(kept.get('device.json') or '')[:300]!r}")
+            raise SystemExit("uninstall left a device.json that is not JSON")
+        check("the kept record still names this machine", identity.get("device_id") == machine_id,
+              json.dumps(identity))
+        check("the kept record carries no licence", not identity.get("serial") and not identity.get("lease"),
+              json.dumps(identity))
+        for name, body in kept.items():
+            check(f"{name} carries no serial after uninstall",
+                  PROBE_SERIAL not in body and PROBE_PLAIN not in body, name)
+        # Removing a licence must not cost a running Expert its management rights
+        # (invariant I-3), so the state has to stay readable after the cleanup.
+        after = runner("verify", "--json")
+        check("verify still answers after uninstall", after.returncode == 20,
+              f"rc={after.returncode} out={after.stdout.strip()!r}")
+        try:
+            verdict = json.loads(after.stdout)
+        except ValueError:
+            _DETAILS.append(f"verify after uninstall printed: {after.stdout[:300]!r}")
+            raise SystemExit("verify --json stopped being JSON after an uninstall")
+        check("an uninstalled machine still keeps management", verdict.get("management") is True,
+              json.dumps(verdict))
         note("uninstall")
     finally:
         shutil.rmtree(holder, ignore_errors=True)
