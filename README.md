@@ -278,11 +278,11 @@ what this repository publishes:
 
 | Part | Current line | Where the number is printed |
 |---|---|---|
-| Product delivery change set | `v24.0.52` | Git tag/changelog; not the EA code version |
+| Product delivery change set | `v24.0.59` (this changelog; newest published tag `v24.0.55`) | Git tag/changelog; not the EA code version |
 | Expert code | `24.0.47` | owner-confirmed source identity recorded in the build catalogue; hash proves bytes, not compiler metadata |
-| Live dashboard | `2.4.0` (`dashboard-v2.4.0`) | masthead, footer, SYSTEM tab |
-| Control centre (Windows · macOS · Linux) | `1.7.5` | menu header, `1) Status`, SYSTEM tab |
-| Licence Agent | `2.3.5` | `mapsim_license_agent.py --version`, `status` |
+| Live dashboard | `2.4.2` (`dashboard-v2.4.2`) | masthead, footer, SYSTEM tab |
+| Control centre (Windows · macOS · Linux) | `1.8.0` | menu header, `1) Status`, SYSTEM tab |
+| Licence Agent | `2.3.7` (`agent-v2.3.7`) | `mapsim-license-agent --version`, `status` |
 
 The control centre is one program kept in two files, `mapsim-menu.ps1` and
 `mapsim-menu.sh`, and both files carry the same number: what the SYSTEM tab calls

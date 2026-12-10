@@ -4,6 +4,82 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.59] - 2026-12-10
+
+### Published
+- **Agent 2.3.7 is a release now, not an attempt** (owner's decision; recorded here). The
+  `agent-v2.3.7` tag annotated `f3ad0c1` -> `64c817a`, the commit whose smoke gate still
+  demanded a wiped `device.json`, so the tag described a build that died on all four
+  runners and published nothing. It was re-pointed to `e9f8a9a`, the v24.0.58 commit that
+  corrected that gate, and that is safe rather than a convenience: `Agent/mapsim_license_agent.py`
+  is byte-identical between the two commits (blob `d4bfe65e3109dee28f392e7fa02545a20b276645`,
+  and `e9f8a9a` does not touch that file at all). What shipped is therefore the source the
+  tag always claimed to describe, gated by the harness that finally matches it. New
+  annotated tag object `344658ee213af90b15a4f266a2e552e0e4d9c20a`. GitHub was asked by
+  deleting the ref and pushing it again, because only tag *creation* reliably starts a tag
+  workflow - moving a tag in place would have published nothing.
+- **What the pipeline then produced** (run `48494987852`, conclusion `success`): `agent tests`
+  passed on all four runners, `agent build` passed on all four, and `publish agent release`
+  ran instead of being skipped. Release `agent-v2.3.7` (id `476302858`, published
+  `2026-12-10T07:23:28Z`) holds 19 assets: four archives, each with a `.sha256`, a `.json`
+  build record and a `.SHA256SUMS`, plus `mapsim-agent-2.3.7-manifest.json`, one combined
+  `SHA256SUMS` and `RELEASE_NOTES.md`. The manifest declares `product=mapsim-license-agent`,
+  `version=2.3.7`, `tag=agent-v2.3.7` across four artifacts, every one recorded
+  `smoke=passed` on commit `e9f8a9a`, with PyInstaller 6.22.3.
+
+| Target | Archive | Bytes | SHA256 | Signing as recorded |
+|---|---|---|---|---|
+| `windows-x64` | `mapsim-license-agent-windows-x64.zip` | 8,882,195 | `65e9280e34e8ae895d4976e6e04d1c2da553524fed267b744333797e5163f8e1` | `unsigned` |
+| `macos-arm64` | `mapsim-license-agent-macos-arm64.tar.gz` | 8,005,725 | `59ee84c503d6c2075ca2914f54755c8b858330198da5401b9200bb6e2c21fde1` | `ad-hoc`, `notarized=false` |
+| `macos-x64` | `mapsim-license-agent-macos-x64.tar.gz` | 8,657,979 | `b5f45975621c3c8bf4849da854bfb165f8a232c3e6ea608bfbe2953b3cf89573` | `ad-hoc`, `notarized=false` |
+| `linux-x64` | `mapsim-license-agent-linux-x64.tar.gz` | 21,111,886 | `8161b3875dda629ea11238d7498e7e0e8c0cfc4dbd3801f9301269ea03c06303` | n/a |
+
+### Verified
+- Every download link answers **HTTP 200** under
+  `github.com/MAPSIM-co/Mapsim_Assistance_Bot/releases/download/agent-v2.3.7/` - four
+  archives, the manifest, `SHA256SUMS` and `RELEASE_NOTES.md` - and the bytes pulled down
+  here re-hash to the digests above; the per-target `.sha256`, the `.SHA256SUMS` files and
+  the manifest agree with each other and with the release API's own `sha256:` digests. Each
+  tarball contains exactly one member, `mapsim-license-agent`, stored at mode `0755`; the
+  zip contains `mapsim-license-agent.exe`.
+- The **published Windows binary** was executed on a real machine: extracted from the
+  release asset, run with a throwaway `MAPSIM_STATE_DIR` and `MAPSIM_API_URL` pointed at a
+  closed loopback port, it answers `mapsim-license-agent 2.3.7`, and `Agent/smoke_test.py`
+  driven against that same executable reports `smoke test ok: 9 groups, 10 invocations`. The
+  gate that blocked this release therefore passes against the artifact CI actually produced,
+  not only against the source wrapper used in v24.0.58.
+- **Dashboard compatibility**, which is the reason 2.3.5 was still the newest downloadable
+  Agent: `dashboard-v2.4.2` bundles this very `d4bfe65e...` blob, and
+  `Dashboard_Release/build.py::validate_bundled_agent` refuses a build only when the bundled
+  Agent sits below `AGENT_FORMAT_FLOOR = "2.3.3"` or behind the newest published `agent-v*`.
+  Bundled 2.3.7 against published 2.3.7 satisfies the guard in both directions, so no
+  dashboard rebuild was needed and no verifier path rejects a 2.3.7 lease on a 2.4.2
+  dashboard. The check is a build-time gate; there is no runtime Agent-version refusal to hit.
+- **The licence panel now says it shipped.** Reading the live GitHub API through
+  `app/services/product_releases.py` (website 1.16.5) returns `agent-v2.3.7` as the latest
+  Agent release with all four platforms available, their `sha256:` digests matching the
+  manifest, and the manifest asset present - and `_unpublished_tag()` answers `''`, so the
+  `pending_tag` that function was written for, the 2.3.7-tagged-but-never-published case, is
+  gone from the system page.
+
+### Changed
+- Documentation only, plus one docstring: `README.md` (version table: Licence Agent
+  `2.3.5` -> `2.3.7`, live dashboard -> `2.4.2`, control centre -> `1.8.0`, delivery change
+  set -> this entry with the newest tag named beside it), `Dashboard_Release/README.md` (which
+  Agent a customer gets from the binary channel now, and why a first-run OS prompt is not a
+  licence fault), `Agent/build_agent.py` (usage example `--expect-version 2.3.5` -> `2.3.7`,
+  which the version-constant step would have refused on this source).
+
+### Not verified here
+- A live **menu install/update** on the owner's Windows machine (`Get-AgentRelease` ->
+  `Install-AgentBinary`) is still the owner's test, and neither the macOS nor the Linux
+  artifact has been executed on native hardware by this change set: those two rows rest on
+  their own CI runner's smoke result plus the archive shape and the CPU type read out of the
+  published bytes, not on a local run. Installing a 2.3.7 Agent over an older one has also
+  not been observed end to end - `Install-AgentBinary` refuses a downgrade and requires the
+  manifest row, the digest and the inner name `mapsim-license-agent.exe` to agree, which is
+  what the owner's test will confirm.
+
 ## [v24.0.58] - 2026-12-10
 
 ### Fixed

@@ -466,6 +466,13 @@ Agent binary when present and otherwise downloads the Python script; that fallba
 requires Python 3. POSIX standalone delivery and native lifecycle acceptance remain
 open and are not covered by the Windows updater fixes below.
 
+The newest published standalone Agent is **2.3.7** (`agent-v2.3.7`): the Windows
+target is a `.zip`, the other three are `.tar.gz`, and the menus reach them through
+the pinned tag, never `releases/latest`. That Windows binary is published unsigned
+and the macOS ones are ad-hoc signed and not notarised, so SmartScreen or Gatekeeper
+will intervene once on a first run - that prompt is a missing certificate, not a
+licence fault, and the Agent's own answer is unchanged by it.
+
 ### Windows Agent updates and status (menu 1.7.3)
 
 All update entry points include an already-installed Agent. Retries recheck the
