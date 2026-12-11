@@ -18,7 +18,14 @@ calls these names; the customer has no second menu):
 Exit codes (architecture 9.2):
     0 ok · 10 serial invalid · 11 serial consumed · 12 device unidentifiable
     13 network · 14 server reject · 15 revoked/suspended · 16 device mismatch
+    17 account required · 18 account mismatch · 19 account ambiguous
     20 any denial code from ``verify``
+
+17 and 18 are separated from 16 on purpose (brief §6.5). A serial whose trading
+account was never registered is fixed by the customer himself on his own account
+page; a serial whose device moved is not. Every 409 used to arrive here as exit
+16, so a missing account was announced to the customer as "this licence belongs
+to another machine" - support traffic for a button he already owned.
 
 Ground rules this file must keep:
 
@@ -60,7 +67,16 @@ from typing import Any
 # random id, the server read a different device and answered DEVICE_MISMATCH
 # ("belongs to another machine"). device_id is the stable installation identity,
 # not a credential, so it survives a licence removal and the cycle closes.
-AGENT_VERSION = "2.3.7"
+# 2.4.0 (Account Gate, brief phase D): activation and refresh resolve the snapshot of
+# ONE terminal instead of the freshest file on the machine; the account a lease
+# carries is used to tell two folders apart and never as the answer of its own
+# (D-77 rewritten by B-129); an account refusal keeps its own exit code instead of
+# arriving as a device problem (B-125); the serial is written down BEFORE the request
+# and a refresh with no lease retries the activation instead of dead-ending, so a
+# blocked licence is retried without the customer hunting for his key again (B-124);
+# and ``device.json`` holds a LIST of licences, because one that overwrites the other
+# is not a multi-slot machine (§7.5).
+AGENT_VERSION = "2.4.0"
 AGENT_NAME = "mapsim-license-agent"
 
 # Architecture 3.3 / 5.5: the EA enforces the span, the Agent writes inside it.
@@ -69,6 +85,28 @@ CLOCK_SKEW = 300
 REFRESH_INTERVAL = 6 * 3600
 LEASE_FILE_MAX = 8192
 LOCK_STALE_SECONDS = 120
+
+# 2.4.0 (§7.1): how old an Expert snapshot may be and still be offered as
+# evidence of the account a terminal is running on right now.
+#
+# The number comes from the writer, not from what makes the test pass. The
+# Expert publishes ``MQL5/Files/MapsimLive/snapshot.json`` with a floor of one
+# second between two writes (MAPSIM_LIVE_PUBLISH_INTERVAL_MS,
+# Include/MapsimLiveExport.mqh:66) - but it publishes from the tick path, because
+# ``EventSetTimer`` is never called at all (Mapsim_Assistance_Bot.mq5:86-88). So
+# the heartbeat stops when the ticks stop: over a weekend MetaTrader sits open on
+# the right account and the file does not move. The longest routine silent gap is
+# that weekend (~48 h) and an exchange holiday extends it, which is why the
+# ceiling is three days: every genuinely running terminal stays usable on a
+# Sunday, and the evidence that actually misleads - a folder whose terminal was
+# uninstalled, restored from an image, or moved to another account weeks ago - is
+# rejected.
+#
+# Stale does not mean wrong, and the threshold's job is not to refuse work, it is
+# to stop stale evidence being used *silently*: a stale answer is reported as
+# ``stale`` to the menu, and §7.2's manual entry is what clears the label.
+SNAPSHOT_FRESH_SECONDS = 3 * 24 * 3600
+SNAPSHOT_AGE_ENV = "MAPSIM_SNAPSHOT_MAX_AGE"
 
 STATE_DIR_NAME = ".mapsim"
 LEASE_NAME = "lease.json"
@@ -106,6 +144,16 @@ LOCK_CODES = (
     "BANNED_ADMIN",
     "DEVICE_MISMATCH",
 )
+
+# 2.4.0: the two account answers are remembered like a lock - the menu has to
+# keep saying "register your trading account" after its window closes, and it
+# cannot re-ask the server on every screen - but they are deliberately NOT part
+# of ``LOCK_CODES``, because ``locked_verdict`` reads exactly that tuple. An
+# unregistered account is not a server lock: the licence may hold a live lease
+# whose management rights must stand (I-3), and the step that fixes it belongs to
+# the customer, not to support. Recording them in LOCK_CODES would have the Agent
+# invent a lock the server never signed.
+ACCOUNT_CODES = ("ACCOUNT_REQUIRED", "ACCOUNT_MISMATCH")
 REFUSAL_FIELD = "last_refusal"
 
 # 2.3.7: a lease whose local stamp cannot be checked because THIS build cannot
@@ -131,6 +179,17 @@ EXIT_NETWORK = 13
 EXIT_REJECT = 14
 EXIT_REVOKED = 15
 EXIT_MISMATCH = 16
+# 2.4.0 (B-125): the account family had no exit code of its own. ``_refusal``
+# sent every 409 to EXIT_MISMATCH, so ACCOUNT_REQUIRED and ACCOUNT_MISMATCH both
+# reached the customer as a device problem.
+EXIT_ACCOUNT_REQUIRED = 17
+EXIT_ACCOUNT_MISMATCH = 18
+# 2.4.0: the Agent could not resolve ONE terminal's account and refused to choose a
+# folder at random. It is not 17: 17 tells a customer to register an account he has
+# already registered, while 19 tells him to say which MetaTrader he means. Two
+# different screens, two different fixes, and the control centre picks the sentence
+# from this number.
+EXIT_ACCOUNT_AMBIGUOUS = 19
 EXIT_DENIED = 20
 
 
@@ -1156,6 +1215,12 @@ def _refusal(status: int, text: str) -> AgentError:
         exit_code = EXIT_REVOKED
     if code in ("LICENSE_NOT_FOUND", "SERIAL_INVALID"):
         exit_code = EXIT_SERIAL_INVALID
+    # After the table, before anything can read a 409 as a device problem: the
+    # account answers carry their own code, so they keep their own exit (§6.5).
+    if code == "ACCOUNT_REQUIRED":
+        exit_code = EXIT_ACCOUNT_REQUIRED
+    if code == "ACCOUNT_MISMATCH":
+        exit_code = EXIT_ACCOUNT_MISMATCH
     return AgentError(message or f"the licence server refused the request ({status})", code=code, exit_code=exit_code)
 
 
@@ -1299,6 +1364,37 @@ class Verdict:
     def key_hint(self) -> str:
         return str(self.payload.get("key") or "")
 
+    @property
+    def lease_account(self) -> str:
+        """The trading account the SERVER signed onto this lease, or "".
+
+        Read-only evidence for the layers above: ``status`` prints it as
+        ``lease_account`` next to the ``account_*`` fields describing what the
+        terminal reports right now, because those two disagreeing is the single most
+        common licence problem that is not a licence problem (the Expert moved to
+        another account, or B-123 bound the wrong folder in the first place).
+        """
+        return str(self.payload.get("acct") or "").strip()
+
+    @property
+    def lease_broker(self) -> str:
+        return str(self.payload.get("brok") or "").strip()
+
+    @property
+    def gate_signed(self) -> int | None:
+        """The account-gate bit this lease was signed under, or None if it predates it.
+
+        The distinction is the whole point of the field. ``0`` is a decision: the
+        server knew about the account rule (v1.17.0) and signed anyway, because this
+        licence is exempt or the legacy deadline has not been set. ``None`` is the
+        absence of a decision: a lease signed by an older server. A reader that
+        flattens them turns a licence that was never judged into one that was judged
+        and excused, and that is exactly how an unbound lease survives an upgrade.
+        """
+        if "gate" not in self.payload:
+            return None
+        return _as_int(self.payload.get("gate"))
+
     def lines(self) -> list[str]:
         # ``expiry`` and ``days_left`` mean the licence, because that is what a
         # customer reads; the lease keeps its own pair right below it. Both
@@ -1320,6 +1416,14 @@ class Verdict:
             f"lease_days={self.lease_days}",
             f"grace_until_utc={utc_text(self.grace_until)}",
             f"entitlements={','.join(self.entitlements)}",
+            # What the licence is registered for, beside the licence facts the menu
+            # already shows. Named ``lease_*`` on purpose: the account the Expert is
+            # running on is a separate live answer (``account_*``), and letting one
+            # layer borrow the other's value is the defect this release closes.
+            f"lease_account={self.lease_account or '-'}",
+            f"lease_broker={self.lease_broker or '-'}",
+            f"lease_account_type={self.payload.get('acct_type') or '-'}",
+            f"gate_signed={'-' if self.gate_signed is None else self.gate_signed}",
             f"warning={self.note}",
             f"agent={AGENT_VERSION}",
         ]
@@ -1758,13 +1862,129 @@ class LeaseLock:
 # =====================================================================
 # state
 # =====================================================================
-def remember(directory: Path, *, serial: str = "", last_seen: int = 0) -> None:
+LICENCES_FIELD = "licences"
+ACTIVE_SLOT_FIELD = "active_slot"
+
+
+def licence_slot(device: str, serial: str) -> str:
+    """A stable, unrecoverable id for one licence on one machine.
+
+    ``device.json`` is the file a support bundle carries, so the licence list is
+    keyed by a digest and never by the serial: keyed with this installation's
+    identity, the same machine recognises the same licence again while two
+    machines produce different tokens for it, and nobody can read a serial out of
+    the record. It is a label, not a secret and not a credential.
+    """
+    digest = hmac.new(
+        str(device or "device").encode("utf-8"),
+        b"mapsim-slot-v1|" + normalise_serial(serial).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return digest[:12]
+
+
+def licence_records(directory: Path) -> list[dict[str, Any]]:
+    """Every serial this machine has been told about, in the order it learned them."""
+    record = read_json(directory / DEVICE_NAME) or {}
+    entries = record.get(LICENCES_FIELD)
+    if not isinstance(entries, list):
+        return []
+    return [item for item in entries if isinstance(item, dict) and item.get("token")]
+
+
+def remember_licence(directory: Path, serial: str, *, active: bool = True) -> str:
+    """Seal ``serial`` into the machine's licence list and return its slot.
+
+    This is the §7.5 half of the state problem. ``device.json`` held exactly one
+    sealed serial, and writing a second licence overwrote the first - so a
+    customer running the Assistance build on one account and the Automatic build
+    on another could lose the record of whichever he typed last, including the
+    record he needed in order to retry an activation the server had not finished.
+    A list changes the write from destructive to additive; the single ``serial``
+    field is still maintained next to it, because every older reader - this
+    file's ``stored_serial``, the menu, the dashboard gate - looks there.
+
+    ``active`` says which licence this machine currently answers for. A serial
+    that is merely *known* (learned before the server said yes, §7.3) is kept
+    without being promoted, so a refused second licence cannot silently take over
+    a machine that is trading under the first one.
+    """
     path = directory / DEVICE_NAME
     record = read_json(path) or {}
+    slot = licence_slot(str(record.get("device_id") or "device"), serial)
+    raw = record.get(LICENCES_FIELD)
+    entries = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+
+    # An installation predating this field keeps its serial in ``serial`` and has
+    # no list. Adopt it before anything can overwrite it, or the first activation
+    # of a second licence loses the first licence's retry material.
+    carried = str(record.get("serial") or "")
+    if carried and not any(str(item.get("token") or "") == carried for item in entries):
+        entries.append({"token": carried, "slot": "", "at": _as_int(record.get("last_seen_srv_time"))})
+
+    known = {str(item.get("slot") or ""): item for item in entries if item.get("slot")}
+    if slot in known and known[slot].get("token"):
+        # Re-sealing the same serial would mint a second blob for one licence and
+        # the list would grow on every refresh.
+        token = str(known[slot]["token"])
+        known[slot]["at"] = now_ts()
+    else:
+        token = seal_text(KeyStore(directory), pretty_serial(serial))
+        entries = [item for item in entries if str(item.get("token") or "") != token]
+        entries.append({"token": token, "slot": slot, "at": now_ts()})
+
+    record[LICENCES_FIELD] = entries
+    if active or not record.get("serial"):
+        record["serial"] = token
+        record[ACTIVE_SLOT_FIELD] = slot
+    write_atomic(path, json.dumps(record, sort_keys=True, indent=2).encode("utf-8"))
+    _harden(path)
+    return slot
+
+
+def stored_serials(directory: Path) -> list[str]:
+    """The serials this machine holds, the active one first. Never empty-safe: a
+    record written by an older Agent is read through ``stored_serial``, which is
+    also where a legacy seal gets migrated."""
+    record = read_json(directory / DEVICE_NAME) or {}
+    active = str(record.get(ACTIVE_SLOT_FIELD) or "")
+    store = SecretStore(directory)
+    ordered: list[str] = []
+    for item in sorted(licence_records(directory), key=lambda entry: str(entry.get("slot") or "") == active, reverse=True):
+        value = store.open(str(item.get("token") or ""))
+        if value and value not in ordered:
+            ordered.append(value)
+    if not ordered:
+        legacy = stored_serial(directory)
+        if legacy:
+            ordered.append(legacy)
+    return ordered
+
+
+def forget_licences(directory: Path) -> list[str]:
+    """Every sealed token this machine holds, so a removal can destroy all of them.
+
+    Deleting ``device.json`` stops being enough the moment a second serial exists:
+    the serial itself may live in the Keychain or the Secret Service, named and
+    readable after every local trace is gone (see ``cmd_uninstall``).
+    """
+    record = read_json(directory / DEVICE_NAME) or {}
+    tokens = [str(item.get("token") or "") for item in licence_records(directory)]
+    single = str(record.get("serial") or "")
+    if single and single not in tokens:
+        tokens.append(single)
+    return [token for token in tokens if token]
+
+
+def remember(directory: Path, *, serial: str = "", last_seen: int = 0) -> None:
+    """Persist what this machine knows, without ever writing the serial itself."""
     if serial:
-        record["serial"] = seal_text(KeyStore(directory), pretty_serial(serial))
-    if last_seen:
-        record["last_seen_srv_time"] = max(int(record.get("last_seen_srv_time") or 0), int(last_seen))
+        remember_licence(directory, serial)
+    if not last_seen:
+        return
+    path = directory / DEVICE_NAME
+    record = read_json(path) or {}
+    record["last_seen_srv_time"] = max(int(record.get("last_seen_srv_time") or 0), int(last_seen))
     write_atomic(path, json.dumps(record, sort_keys=True, indent=2).encode("utf-8"))
     # device.json is the file a support bundle ends up carrying, so it gets the
     # explicit rule as well as the folder default: a record written by an older
@@ -1884,24 +2104,475 @@ def print_status(verdict: Verdict) -> None:
         print(line)
 
 
-def terminal_account(directory: Path) -> tuple[str, str, str]:
-    """The trading account the Expert is running on, read from its snapshot.
+def print_evidence(evidence: dict[str, Any]) -> None:
+    """Say what this machine proved about the trading account, in the menu's format.
 
-    Architecture 5.1 binds a serial to a trading account, so activation has to
-    report it. Before 24.0.31 nothing sent ``login``, the server signed
-    ``\"acct\":null`` and the Expert therefore ran on any account; ``--login``
-    stays available for a machine where MetaTrader has not run yet.
+    Every field exists so no layer downstream has to re-derive it: the control centre
+    prints ``account_state`` and the customer reads the same word the Agent used to
+    decide. Candidate folders are listed because §7.2's manual entry is only possible
+    if he can tell his two terminals apart - and because "which one did you bind?" is
+    the first question support asks after a mismatch.
     """
-    snapshot = _newest_snapshot(terminal_folders(directory))
-    account = snapshot.get("account") if isinstance(snapshot.get("account"), dict) else {}
-    report = snapshot.get("report") if isinstance(snapshot.get("report"), dict) else {}
+    print(f"account_state={evidence.get('state', '')}")
+    print(f"account_login={evidence.get('login', '')}")
+    print(f"account_broker={evidence.get('broker', '')}")
+    print(f"account_type={evidence.get('account_type', '')}")
+    print(f"account_terminal={evidence.get('folder', '')}")
+    print(f"account_age={_as_int(evidence.get('age'), -1)}")
+    print(f"account_max_age={_as_int(evidence.get('max_age'))}")
+    print(f"account_source={evidence.get('source', '')}")
+    print(f"account_note={evidence.get('note', '')}")
+    for index, item in enumerate(evidence.get("candidates") or [], start=1):
+        print(
+            f"account_candidate={index}|{item.get('folder', '')}|{item.get('login', '')}"
+            f"|{item.get('age', -1)}|{'fresh' if item.get('fresh') else 'stale'}"
+        )
+
+
+def print_gate(body: dict[str, Any]) -> None:
+    """Carry the server's own gate answer out to the menu.
+
+    The rule is decided on the server (D-120); nothing here interprets it. A response
+    from an older host has no ``gate`` member and prints nothing at all, which is the
+    honest answer - the reader then falls back to the ``gate_signed`` bit on the lease
+    and knows it is reading a signature rather than a statement.
+    """
+    gate = body.get("gate") if isinstance(body.get("gate"), dict) else {}
+    if not gate:
+        return
+
+    def flag(value: Any) -> str:
+        if isinstance(value, bool):
+            return "1" if value else "0"
+        return str(value)
+
+    for name in ("policy", "applies", "enforced", "bound", "registered"):
+        if name in gate:
+            print(f"gate_{name}={flag(gate.get(name))}")
+    if "legacy_enforce_at" in gate:
+        moment = _as_int(gate.get("legacy_enforce_at"))
+        print(f"gate_legacy_enforce_at={moment}")
+        print(f"gate_legacy_enforce_at_utc={utc_text(moment) if moment else '-'}")
+    if gate.get("reason"):
+        print(f"gate_reason={str(gate.get('reason'))[:200]}")
+
+
+def read_evidence(directory: Path, verdict: Verdict, args: argparse.Namespace) -> dict[str, Any]:
+    """The evidence block for a reporting command, with nothing fatal in it.
+
+    ``status`` and ``verify`` are read on every screen of the control centre, so a
+    mistuned ``MAPSIM_SNAPSHOT_MAX_AGE`` must not turn the whole licence panel into an
+    error: the bad value is reported as ``account_state=invalid`` with the reason, and
+    the signed facts printed above it stay true.
+    """
+    try:
+        return account_evidence(
+            directory,
+            bound_login=verdict.lease_account,
+            terminal=getattr(args, "terminal", "") or "",
+            max_age=getattr(args, "max_age", 0) or 0,
+        )
+    except AgentError as exc:
+        return {
+            "state": "invalid",
+            "login": "",
+            "broker": "",
+            "account_type": "",
+            "folder": "",
+            "age": -1,
+            "max_age": 0,
+            "candidates": [],
+            "note": str(exc),
+        }
+
+
+def resolve_account(directory: Path, args: argparse.Namespace, *, bound_login: str = "") -> dict[str, Any]:
+    """§7.2 steps 1-4 for either verb: prove one terminal's account, or say what is missing.
+
+    ``--login`` is the manual-entry path and outranks the snapshot, which is what the
+    customer needs when MetaTrader has not run on this machine yet or when the folder
+    he was sold is not the one he meant. Without it, ``--terminal`` is read alone, and
+    folders that disagree are resolved by the account the lease already carries - never
+    by whichever ``snapshot.json`` was touched last (B-123).
+
+    Two answers stop the call here, because going on would mean guessing:
+    ``ambiguous`` and ``unknown``. An empty answer does NOT stop it. The account may
+    already be registered on the portal - the state the gate exists to encourage - and
+    the server is the layer that decides (§6.1), so the Agent's job on this path is to
+    send nothing it cannot stand behind and to say out loud that it did.
+    """
+    manual_login, manual_broker, complaint = account_pair(
+        getattr(args, "login", "") or "", getattr(args, "broker", "") or ""
+    )
+    if complaint:
+        raise AgentError(
+            f"{complaint}, and it was typed rather than detected; nothing was sent to the server",
+            code="ACCOUNT_INVALID",
+            exit_code=EXIT_REJECT,
+        )
+    evidence = account_evidence(
+        directory,
+        bound_login=bound_login,
+        terminal=getattr(args, "terminal", "") or "",
+        max_age=getattr(args, "max_age", 0) or 0,
+    )
+    note = str(evidence.get("note") or "")
+
+    if manual_login:
+        detected = str(evidence.get("login") or "")
+        if detected and detected != manual_login:
+            # Reported, not reconciled: the typed value is what gets bound, and the
+            # disagreement is what a support ticket needs to see afterwards.
+            note = (note + "; " if note else "") + f"the Expert reports {detected} but {manual_login} was given"
+        return dict(
+            evidence,
+            login=manual_login,
+            broker=manual_broker or str(evidence.get("broker") or ""),
+            source="manual",
+            note=note,
+        )
+
+    if evidence.get("state") in ("ambiguous", "unknown"):
+        raise AgentError(
+            note or "this machine cannot tell which terminal to read",
+            code="ACCOUNT_AMBIGUOUS",
+            exit_code=EXIT_ACCOUNT_AMBIGUOUS,
+        )
+
+    login, broker, dropped = account_pair(
+        str(evidence.get("login") or ""), str(evidence.get("broker") or "")
+    )
+    if dropped:
+        # A snapshot naming an impossible login is not evidence of anything. Say so
+        # and send nothing, rather than forwarding a value the server cannot store.
+        note = (note + "; " if note else "") + f"{dropped}, so nothing was read from the terminal"
+    return dict(
+        evidence,
+        login=login,
+        broker=broker,
+        source="snapshot" if login else "none",
+        note=note,
+    )
+
+
+def confirm_account(evidence: dict[str, Any], args: argparse.Namespace) -> None:
+    """§7.2 step 5, and only where a person is actually at the keyboard.
+
+    The control centre asks this question in its own window and passes ``--yes``, and
+    a piped activation has nobody to answer it - stopping either on a prompt no one can
+    see would simply be a new way to fail an activation that was about to work. On a
+    real console the account is the one value that must not be bound without the owner
+    agreeing to it: the licence is enforced against it for the whole of its term.
+    """
+    if getattr(args, "yes", False) or not sys.stdin.isatty():
+        return
+    login = str(evidence.get("login") or "")
+    if not login:
+        return
+    print(f"detected account={login} broker={evidence.get('broker') or '-'}")
+    print("is this the account the licence will trade on? [y/N]")
+    try:
+        answer = sys.stdin.readline().strip().lower()
+    except OSError:
+        answer = ""
+    # One fact per line, always. The prompt used to end without a newline, so the
+    # refusal printed right after it ran onto the same line, and ``error=`` - which is
+    # exactly what the control centre greps for - arrived glued to a question.
+    # ``account_confirmed`` is printed because "the owner agreed to this account" is
+    # the sentence a later binding dispute turns on, and §7.2 step 5 is the only place
+    # anyone can say it.
+    agreed = answer in ("y", "yes")
+    print(f"account_confirmed={'yes' if agreed else 'no'}")
+    log_line(f"ACCOUNT_CONFIRM={'yes' if agreed else 'no'} account={login}")
+    if agreed:
+        return
+    raise AgentError(
+        "activation stopped: the account shown is not the one this licence will trade on. "
+        "Run it again with --login <number> --broker <name> for the correct terminal, or "
+        "register that account on your MAPSIM account page first",
+        code="ACCOUNT_DECLINED",
+        exit_code=EXIT_REJECT,
+    )
+
+
+def max_snapshot_age(requested: int = 0) -> int:
+    """The freshness ceiling in force for this call, in seconds.
+
+    ``--max-age`` wins, then ``MAPSIM_SNAPSHOT_MAX_AGE``, then the default justified
+    next to the constant. A value that is not a whole number is refused instead of
+    being rounded, ignored, or quietly switching the check off - a technician who
+    widens the window on purpose can do it, one who mistypes it finds out.
+    """
+    raw = str(requested if requested else os.environ.get(SNAPSHOT_AGE_ENV, "") or "").strip()
+    if not raw:
+        return SNAPSHOT_FRESH_SECONDS
+    try:
+        value = int(raw)
+    except ValueError:
+        raise AgentError(
+            f"the snapshot freshness window must be a whole number of seconds, got {raw!r}",
+            code="BAD_CONFIG",
+            exit_code=EXIT_REJECT,
+        ) from None
+    if value < 0:
+        raise AgentError("the snapshot freshness window cannot be negative", code="BAD_CONFIG", exit_code=EXIT_REJECT)
+    return value
+
+
+def snapshot_file(folder: Path) -> Path:
+    return folder.joinpath(*MQL5_SUBDIR) / "snapshot.json"
+
+
+def snapshot_account(document: dict[str, Any]) -> tuple[str, str, str]:
+    """(login, broker, account_type) exactly as the Expert exported them.
+
+    ``report.license.account_login_terminal`` is preferred over ``account.login``:
+    both come from ``ACCOUNT_LOGIN``, but the report field is the value the
+    licence panel of that same build showed, so a reader comparing the two finds a
+    disagreement instead of inheriting one.
+    """
+    account = document.get("account") if isinstance(document.get("account"), dict) else {}
+    report = document.get("report") if isinstance(document.get("report"), dict) else {}
     licence_obj = report.get("license") if isinstance(report.get("license"), dict) else {}
     login = str(licence_obj.get("account_login_terminal") or account.get("login") or "").strip()
-    broker = str(account.get("server") or "").strip()
+    broker = " ".join(str(account.get("server") or "").split())
     kind = str(account.get("account_type") or account.get("type") or "").strip().lower()
     if kind not in ("demo", "real"):
         kind = ""
-    return login, broker, kind
+    return login, broker[:64], kind
+
+
+def login_ok(text: str) -> bool:
+    """Whether the server could ever store this as an account number.
+
+    The same rule as ``accounts.LOGIN_PATTERN`` on the platform
+    (``^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$``), spelled without ``re``: this file is
+    frozen into a binary on three platforms and every newly imported module is one
+    more thing that has to survive the freeze. Detecting it here turns a typo into
+    one line the menu can print, instead of a 422 from a server that was never
+    going to accept the value.
+    """
+    body = (text or "").strip()
+    if not 2 <= len(body) <= 32:
+        return False
+    if not (body[0].isascii() and body[0].isalnum()):
+        return False
+    return all(ch.isascii() and (ch.isalnum() or ch in "._-") for ch in body[1:])
+
+
+def account_pair(login: str, broker: str) -> tuple[str, str, str]:
+    """(login, broker, complaint) - the pair to send, and what had to be dropped.
+
+    Validation belongs before the network call (§7.2 step 3). A malformed number
+    is dropped rather than sent, because the server's own behaviour for one is to
+    refuse to register it: better that the licence stay honestly unbound with a
+    stated reason than that a typo in a serial field be answered as a server
+    rejection the customer cannot interpret.
+    """
+    number = "".join((login or "").split())
+    name = " ".join((broker or "").split())[:64]
+    if number and not login_ok(number):
+        return "", name, f"the account number {number[:34]!r} is not a valid MT5 login"
+    return number, name, ""
+
+
+def _same_folder(left: Path, right: Path) -> bool:
+    try:
+        return os.path.normcase(str(left.resolve())) == os.path.normcase(str(right.resolve()))
+    except OSError:
+        return os.path.normcase(str(left)) == os.path.normcase(str(right))
+
+
+def _match_terminal(folders: list[Path], wanted: str) -> Path | None:
+    """Which recorded folder the customer means by ``--terminal``.
+
+    Three accepted spellings, one answer: the MQL5 folder itself, the folder above
+    it (which is what File > Open Data Folder shows), or a fragment of the path -
+    the terminal's hexadecimal id, say. Anything that matches more than one
+    recorded folder is refused, because choosing between them is the defect this
+    whole function replaces.
+    """
+    probe = Path(wanted).expanduser()
+    for folder in folders:
+        if _same_folder(folder, probe) or _same_folder(_mql5_from(probe) or probe, folder):
+            return folder
+    needle = os.path.normcase(wanted.rstrip("\\/"))
+    if needle:
+        hits = [folder for folder in folders if needle in os.path.normcase(str(folder))]
+        if len(hits) == 1:
+            return hits[0]
+    return None
+
+
+def account_evidence(
+    directory: Path,
+    *,
+    bound_login: str = "",
+    terminal: str = "",
+    now: int | None = None,
+    max_age: int = 0,
+) -> dict[str, Any]:
+    """The account this machine can prove, folder by folder, without guessing.
+
+    B-123 was one line wide: ``_newest_snapshot(terminal_folders(directory))``
+    returned whichever ``snapshot.json`` had the biggest mtime, machine-wide. On a
+    customer with two terminals - the ordinary shape of someone who tests on a
+    demo install while a real one runs - that answered "which account?" with
+    "whichever file changed last", so a serial could be bound to a terminal it was
+    never activated on, and an abandoned folder or a restored backup could outrank
+    a live one. Four rules replace it (§7.1):
+
+    * the folder named by ``--terminal`` is read alone and is never replaced by a
+      different folder's answer;
+    * folders that agree about the account are one answer, not an ambiguity -
+      agreement is not guessing;
+    * folders that disagree are resolved only by ``bound_login`` (the account the
+      lease already carries) or by exactly one of them still reporting inside the
+      freshness window; otherwise nothing is chosen and ``ambiguous`` is returned
+      with the candidates, so the menu asks instead of the Agent deciding;
+    * a file older than the ceiling is reported as ``stale``, never used as if it
+      were current.
+
+    The returned dict is what every layer prints: ``state``, the pair, the folder
+    it came from, its age, the ceiling, and the candidate list.
+    """
+    moment = now_ts() if now is None else int(now)
+    ceiling = max_snapshot_age(max_age)
+    folders = terminal_folders(directory)
+    empty = {
+        "login": "",
+        "broker": "",
+        "account_type": "",
+        "folder": "",
+        "age": -1,
+        "max_age": ceiling,
+        "source": "none",
+        "candidates": [],
+        "unreadable": 0,
+        "note": "",
+    }
+
+    scoped = folders
+    if terminal.strip():
+        match = _match_terminal(folders, terminal.strip())
+        if match is None:
+            # The customer named a terminal this machine was never told about.
+            # Reading some other folder instead is exactly what §7.1 forbids, so
+            # the answer is "not registered" plus the list that is.
+            known = "; ".join(str(item) for item in folders) or "none recorded"
+            return dict(empty, state="unknown", note=f"{terminal.strip()} is not a registered terminal (known: {known})")
+        scoped = [match]
+
+    candidates: list[dict[str, Any]] = []
+    unreadable = 0
+    for folder in scoped:
+        path = snapshot_file(folder)
+        document = read_json(path)
+        if document is None:
+            if path.exists():
+                unreadable += 1
+            continue
+        login, broker, kind = snapshot_account(document)
+        if not login:
+            continue
+        try:
+            age = max(0, moment - int(path.stat().st_mtime))
+        except OSError:
+            age = 0
+        candidates.append(
+            {
+                "folder": str(folder),
+                "login": login,
+                "broker": broker,
+                "account_type": kind,
+                "age": age,
+                "fresh": age <= ceiling,
+                "matches_bound": bool(bound_login.strip()) and login == bound_login.strip(),
+            }
+        )
+
+    if not candidates:
+        hint = "no snapshot yet" if not scoped else f"{len(scoped)} terminal(s) read, none naming an account"
+        if unreadable:
+            hint += f"; {unreadable} unreadable"
+        return dict(empty, state="missing", candidates=[], unreadable=unreadable, note=hint)
+
+    # A terminal that is not running cannot contradict anyone: only the folders
+    # still reporting inside the window get a vote on whether this machine is
+    # ambiguous. The weekend exception is documented at SNAPSHOT_FRESH_SECONDS.
+    fresh = [item for item in candidates if item["fresh"]]
+    pool = fresh or candidates
+    distinct = {item["login"] for item in pool}
+    note = ""
+
+    if len(distinct) == 1:
+        chosen = min(pool, key=lambda item: item["age"])
+        if len(pool) > 1:
+            note = "every reporting terminal names the same account"
+    elif bound_login.strip():
+        hits = [item for item in pool if item["matches_bound"]]
+        if len(hits) != 1:
+            detail = ", ".join(f"{item['folder']}={item['login']}" for item in candidates)
+            return dict(
+                empty,
+                state="ambiguous",
+                candidates=candidates,
+                unreadable=unreadable,
+                note=f"the terminals disagree and none is the account the lease carries ({detail})",
+            )
+        chosen = hits[0]
+        note = "matched the account this licence is already registered for"
+    else:
+        detail = ", ".join(f"{item['folder']}={item['login']}" for item in candidates)
+        return dict(
+            empty,
+            state="ambiguous",
+            candidates=candidates,
+            unreadable=unreadable,
+            note=f"{len(distinct)} accounts are reported by {len(candidates)} terminal(s) ({detail}); "
+            "pass --terminal or --login so the licence is bound to the one you mean",
+        )
+
+    if not fresh:
+        note = (note + "; " if note else "") + f"the newest snapshot is {chosen['age']} s old, past the {ceiling} s window"
+
+    return dict(
+        empty,
+        state="detected" if chosen["fresh"] else "stale",
+        # ``source`` is the field the menu prints as the reason an activation is
+        # trustworthy: a value read off the Expert, one typed by the customer, or none.
+        source="snapshot",
+        login=chosen["login"],
+        broker=chosen["broker"],
+        account_type=chosen["account_type"],
+        folder=chosen["folder"],
+        age=chosen["age"],
+        candidates=candidates,
+        unreadable=unreadable,
+        note=note,
+    )
+
+
+def terminal_account(
+    directory: Path,
+    bound_login: str = "",
+    *,
+    terminal: str = "",
+    now: int | None = None,
+    max_age: int = 0,
+) -> tuple[str, str, str]:
+    """The trading account the Expert is running on, proven for one terminal.
+
+    Architecture 5.1 binds a serial to a trading account, so activation has to
+    report it. Before 24.0.31 nothing sent ``login``, the server signed
+    ``"acct":null`` and the Expert therefore ran on any account; ``--login``
+    stays available for a machine where MetaTrader has not run yet. The selection
+    rules - and the reasons they refuse to guess - are in :func:`account_evidence`.
+    """
+    evidence = account_evidence(
+        directory, bound_login=bound_login, terminal=terminal, now=now, max_age=max_age
+    )
+    return evidence["login"], evidence["broker"], evidence["account_type"]
 
 
 def _note_argv_serial(args: argparse.Namespace) -> None:
@@ -1914,7 +2585,10 @@ def _note_argv_serial(args: argparse.Namespace) -> None:
     outlives the installation that used it. So the log says that it happened, which
     is the only way support can later decide the serial should be rotated.
     """
-    if getattr(args, "serial", ""):
+    # ``carried`` marks a serial this process read back out of the machine's own
+    # storage (the §7.3 retry inside ``cmd_refresh``). Nothing was typed and nothing
+    # entered an argument vector, so the warning would be a false confession.
+    if getattr(args, "serial", "") and not getattr(args, "carried", False):
         log_line("SERIAL_VIA_ARGV=the licence was passed as an argument and is readable "
                  "on this machine; prefer piping it on standard input")
 
@@ -1931,7 +2605,25 @@ def cmd_activate(args: argparse.Namespace) -> int:
     store = KeyStore(directory)
     key = store.get()
     api = Api(api_base(args), serial, str(record["device_id"]))
-    detected_login, detected_broker, detected_type = terminal_account(directory)
+
+    # 2.4.0 (B-124): the serial is kept BEFORE the request. It used to be written only
+    # on the success path, so the one situation the gate now creates deliberately - a
+    # valid licence whose trading account is not registered yet - left this machine
+    # holding nothing to retry with, and the customer had to read the serial out of his
+    # purchase mail again. ``active=False`` because a licence the server has not
+    # accepted must not silently take over a machine already trading under another one
+    # (§7.5); the promotion happens once the lease is on disk.
+    remember_licence(directory, serial, active=False)
+
+    # The account this licence already carries, used only to tell two folders apart.
+    # It is never the answer: a lease bound to a number this machine no longer reads
+    # has to stay detectable as such, or a moved terminal re-signs itself forever
+    # (B-129, which is why D-77 had to be rewritten).
+    bound = str(((load_lease(directory) or {}).get("payload") or {}).get("acct") or "").strip()
+    evidence = resolve_account(directory, args, bound_login=bound)
+    print_evidence(evidence)
+    confirm_account(evidence, args)
+
     payload = {
         "device_id": record["device_id"],
         "fingerprint": record.get("fingerprint", ""),
@@ -1940,9 +2632,13 @@ def cmd_activate(args: argparse.Namespace) -> int:
         "os": platform.system().lower(),
         "arch": platform.machine().lower(),
         "agent_version": AGENT_VERSION,
-        "broker": (args.broker or detected_broker).strip(),
-        "login": (args.login or detected_login).strip(),
-        "account_type": (args.account_type or detected_type).strip(),
+        # Exactly the fields docs/API_CONTRACT.md freezes. The evidence is printed for
+        # the menu rather than posted: an unknown member is dropped by the request
+        # model, so sending it would make the Agent look like it reported something
+        # the server never received.
+        "broker": str(evidence.get("broker") or "").strip(),
+        "login": str(evidence.get("login") or "").strip(),
+        "account_type": (getattr(args, "account_type", "") or str(evidence.get("account_type") or "")).strip(),
         "label": args.label or None,
     }
     with LeaseLock(directory):
@@ -1951,7 +2647,9 @@ def cmd_activate(args: argparse.Namespace) -> int:
     if not isinstance(envelope, dict):
         raise AgentError("the server did not return a lease", code="NO_LEASE")
     stored = store_lease(directory, envelope, key)
-    remember(directory, serial=serial, last_seen=_as_int((envelope.get("payload") or {}).get("srv_time")))
+    # The server said yes: this licence is now the one this machine answers for.
+    remember_licence(directory, serial)
+    remember(directory, last_seen=_as_int((envelope.get("payload") or {}).get("srv_time")))
     # The server just issued a lease, so any block it recorded earlier is lifted.
     clear_refusal(directory)
     ring = KeyRing(directory, fetch=api.public_keys)
@@ -1959,8 +2657,13 @@ def cmd_activate(args: argparse.Namespace) -> int:
     written = distribute(directory, stored, key, str(record["device_id"]))
     verdict = evaluate(stored, ring=ring, key=key, device=str(record["device_id"]), product=args.product, last_seen=last_seen(directory))
     print_status(verdict)
+    print_gate(body)
     print(f"terminals={len(written)}")
-    log_line(f"ACTIVATE ok device={record['device_id']} exp={verdict.exp} terminals={len(written)}")
+    log_line(
+        f"ACTIVATE ok device={record['device_id']} exp={verdict.exp} terminals={len(written)} "
+        f"account={verdict.lease_account or '-'} source={evidence.get('source', '')} "
+        f"state={evidence.get('state', '')}"
+    )
     return EXIT_OK
 
 
@@ -1984,6 +2687,30 @@ def refresh_due(payload: dict, verdict, *, force: bool, now: int | None = None) 
     return (verdict.exp - (now if now is not None else now_ts())) <= REFRESH_INTERVAL
 
 
+class _ActivateArgs:
+    """Re-shape a ``refresh`` namespace into what ``cmd_activate`` reads (§7.3).
+
+    ``refresh`` has no ``--label`` and may not have been given the account flags the
+    activation verb has, so every field is taken with a fallback: the retry has to
+    behave like the customer running the activation again, not like a new decision made
+    on his behalf. ``carried`` tells ``_note_argv_serial`` that the serial came out of
+    this machine's own storage rather than from a command line.
+    """
+
+    def __init__(self, args: argparse.Namespace, serial: str) -> None:
+        self.api = getattr(args, "api", None)
+        self.serial = serial
+        self.carried = True
+        self.product = getattr(args, "product", "") or ""
+        self.login = getattr(args, "login", "") or ""
+        self.broker = getattr(args, "broker", "") or ""
+        self.account_type = getattr(args, "account_type", "") or ""
+        self.terminal = getattr(args, "terminal", "") or ""
+        self.max_age = getattr(args, "max_age", 0) or 0
+        self.yes = bool(getattr(args, "yes", False))
+        self.label = None
+
+
 def cmd_refresh(args: argparse.Namespace) -> int:
     directory = state_dir()
     _note_argv_serial(args)
@@ -1995,7 +2722,17 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     record = device_record(directory)
     lease = load_lease(directory)
     if lease is None:
-        raise AgentError("no lease on this machine; activate first", code="NO_LEASE", exit_code=EXIT_SERIAL_INVALID)
+        # 2.4.0 (B-124, §7.3): a serial on the machine with no lease is not "not
+        # activated" - it is an activation the server refused, which is precisely the
+        # state the gate now produces on purpose. The serial is already here, the
+        # account may exist on the portal by now, so the retry runs the activation
+        # again instead of telling the customer to install the Agent from scratch.
+        # Nothing is destroyed on the way: ``cmd_activate`` stores a lease only after
+        # the server has signed one, so a second refusal leaves this machine exactly as
+        # it was and the next scheduled run tries again.
+        print("retry=activating with the serial this machine already holds")
+        log_line("REFRESH no-lease retried activation with the stored serial")
+        return cmd_activate(_ActivateArgs(args, serial))
     payload = lease.get("payload") or {}
     verdict = current_verdict(directory, args.product)
     if not refresh_due(payload, verdict, force=args.force):
@@ -2009,8 +2746,15 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     # 24.0.31: report the account on every refresh. The server signs `acct` into
     # the lease and refuses a refresh from a different account, so this is the
     # half that keeps the binding true after the first activation.
-    detected_login, detected_broker, detected_type = terminal_account(directory)
-    if not detected_login and not str(payload.get("acct") or "").strip():
+    # 2.4.0 (B-123): the account is read for THIS licence's terminal, and the account
+    # the lease carries is passed in only to tell two recorded folders apart. Before
+    # this, one refresh could report whichever machine wrote a snapshot last - which on
+    # a demo-plus-real box meant a bound licence being told its own account was the
+    # wrong one, and the answer arriving as exit 16 (B-125).
+    bound = str(payload.get("acct") or "").strip()
+    evidence = resolve_account(directory, args, bound_login=bound)
+    print_evidence(evidence)
+    if not evidence.get("login") and not bound:
         # The server can only bind what it is told. Say why it was told nothing
         # instead of leaving a licence unbound when the menu reports it as fine.
         log_line("REFRESH no-account snapshot has no terminal login; the server cannot bind this machine")
@@ -2020,9 +2764,9 @@ def cmd_refresh(args: argparse.Namespace) -> int:
             "device_id": record["device_id"],
             "lease_id": str(payload.get("lease_id") or ""),
             "fingerprint": record.get("fingerprint", ""),
-            "login": detected_login,
-            "broker": detected_broker,
-            "account_type": detected_type,
+            "login": str(evidence.get("login") or ""),
+            "broker": str(evidence.get("broker") or ""),
+            "account_type": (getattr(args, "account_type", "") or str(evidence.get("account_type") or "")).strip(),
         },
     )
     envelope = body.get("lease")
@@ -2037,15 +2781,20 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     written = distribute(directory, stored, key, str(record["device_id"]))
     new_verdict = evaluate(stored, ring=ring, key=key, device=str(record["device_id"]), product=args.product, last_seen=last_seen(directory))
     print_status(new_verdict)
+    print_gate(body)
     print(f"terminals={len(written)}")
     print("refreshed=yes")
-    log_line(f"REFRESH {new_verdict.code} exp={new_verdict.exp} terminals={len(written)}")
+    log_line(
+        f"REFRESH {new_verdict.code} exp={new_verdict.exp} terminals={len(written)} "
+        f"account={new_verdict.lease_account or '-'} state={evidence.get('state', '')}"
+    )
     return EXIT_OK
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
     directory = state_dir()
     verdict = current_verdict(directory, args.product)
+    evidence = read_evidence(directory, verdict, args)
     if args.json:
         print(
             json.dumps(
@@ -2061,6 +2810,15 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     "entries": verdict.entries,
                     "management": verdict.management,
                     "entitlements": verdict.entitlements,
+                    # Two account facts, kept apart on purpose: what the licence is
+                    # registered for, and what this machine can prove right now. A
+                    # reader that collapses them cannot tell "register your account"
+                    # from "you picked the wrong terminal", and those are different
+                    # screens of the portal (§6.5).
+                    "lease_account": verdict.lease_account,
+                    "account": str(evidence.get("login") or ""),
+                    "account_state": str(evidence.get("state") or ""),
+                    "gate_signed": verdict.gate_signed,
                     "warning": verdict.note,
                 },
                 sort_keys=True,
@@ -2083,6 +2841,25 @@ def cmd_status(args: argparse.Namespace) -> int:
     # had no field to read and reported "not registered" even after a good link.
     print(f"terminals={len(terminal_folders(directory))}")
     print(f"device={device_id(directory) if (directory / DEVICE_NAME).exists() else '-'}")
+    # 2.4.0 (§7.1, §7.2): what this machine can PROVE, beside the ``lease_account``
+    # line ``print_status`` has already written. The menu reads both and prints one
+    # sentence per disagreement, which is only possible while the two stay separate
+    # fields.
+    print_evidence(read_evidence(directory, verdict, args))
+    refusal = refusal_record(directory)
+    if str(refusal.get("code") or "") in ACCOUNT_CODES:
+        # The server's own answer outlives this process, so an operator who opens the
+        # control centre tomorrow still sees why the last activation was refused.
+        print(f"refusal={refusal.get('code')}")
+        print(f"refusal_at={_as_int(refusal.get('at'))}")
+        print(f"refusal_message={str(refusal.get('message') or '')[:200]}")
+    # How many licences this machine holds (§7.5). A count and nothing else: an
+    # operator about to remove the installation has to know a second licence is in
+    # there, and a serial is never printed.
+    held = licence_records(directory)
+    if not held and str((read_json(directory / DEVICE_NAME) or {}).get("serial") or ""):
+        held = [{"token": "legacy"}]
+    print(f"licences={len(held)}")
     return EXIT_OK
 
 
@@ -2157,14 +2934,38 @@ def cmd_dashboard_login(args: argparse.Namespace) -> int:
         print("message=this licence does not include the dashboard")
         return EXIT_DENIED
 
-    snapshot = _newest_snapshot(terminal_folders(directory))
+    # 2.4.0 (B-123): the account comes from the same per-terminal evidence the licence
+    # was bound with, not from whichever snapshot this machine wrote last. A dashboard
+    # login naming account X while the Expert on the terminal the customer is sitting
+    # at reports Y used to be one click away, and the control centre then compared the
+    # two and called the licence broken.
+    evidence = account_evidence(directory, bound_login=verdict.lease_account)
+    if evidence.get("state") in ("ambiguous", "unknown"):
+        # Refusing here is not a lost convenience: the dashboard cross-checks this
+        # value against the Expert, so a guessed account produces a worse failure than
+        # no account at all.
+        print("status=NO_ACCOUNT")
+        print(f"account_state={evidence.get('state', '')}")
+        print(f"account_note={evidence.get('note', '')}")
+        print("message=run: " + AGENT_NAME + " account-evidence --terminal <folder> and repeat with the terminal you mean")
+        return EXIT_DENIED
+    folder = str(evidence.get("folder") or "")
+    snapshot = (read_json(snapshot_file(Path(folder))) or {}) if folder else {}
+    if not snapshot:
+        # A recorded folder that has since been removed still should not cost the
+        # customer his dashboard: the Expert's own licence user, read from anywhere on
+        # the machine, is preferred when the choice is unambiguous. The account itself
+        # is never taken from here.
+        snapshot = _newest_snapshot(terminal_folders(directory))
     report = snapshot.get("report") if isinstance(snapshot.get("report"), dict) else {}
     licence_obj = report.get("license") if isinstance(report.get("license"), dict) else {}
     account_obj = snapshot.get("account") if isinstance(snapshot.get("account"), dict) else {}
-    account = str(licence_obj.get("account_login_terminal") or account_obj.get("login") or "").strip()
+    account = str(evidence.get("login") or licence_obj.get("account_login_terminal") or account_obj.get("login") or "").strip()
     if not account:
         print("status=NO_ACCOUNT")
         print("message=start MetaTrader with the Expert on a chart once, then repeat")
+        print(f"account_state={evidence.get('state', '')}")
+        print(f"account_note={evidence.get('note', '')}")
         return EXIT_DENIED
 
     token, source = _dashboard_token(verdict, directory, snapshot)
@@ -2260,13 +3061,16 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     remove_terminal_copies(directory)
     device_file = directory / DEVICE_NAME
     record = read_json(device_file) or {}
-    token = str(record.get("serial") or "")
-    if token:
-        # Deleting the record is not enough any more: the serial itself may live in
-        # the Keychain or the Secret Service, where it would stay named, stay
-        # readable by this user and stay in the machine after every trace of the
-        # installation had gone. Forget it while the record can still say where.
-        SecretStore(directory).forget(token)
+    # 2.4.0 (§7.5): a machine can now hold more than one licence, so a removal has to
+    # destroy every sealed copy and not only the one printed in ``serial``. Deleting
+    # device.json would leave the others in the Keychain or the Secret Service -
+    # named, readable by this user, and still on the machine after every trace of the
+    # installation had gone.
+    tokens = forget_licences(directory)
+    if tokens:
+        store = SecretStore(directory)
+        for token in tokens:
+            store.forget(token)
     for name in (LEASE_NAME, KEYRING_NAME, KEYRING_STAMP, LOG_NAME, LOCK_NAME):
         path = directory / name
         try:
@@ -2304,6 +3108,44 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_account_evidence(args: argparse.Namespace) -> int:
+    """What this machine can prove about the trading account, without the network.
+
+    The control centre has to answer one question before it binds a licence - which
+    account is this terminal running on - and this is the only place that answer is
+    computed. It prints the same fields ``activate`` and ``refresh`` decide on, so the
+    menu can show the detection, take the confirmation, and offer manual entry without
+    running an activation just to find out what the machine saw (§7.2 steps 1-6).
+
+    Nothing is sent anywhere and nothing is written: a technician can run it on a
+    customer's machine mid-incident without changing the licence.
+    """
+    directory = _secure_dir(state_dir())
+    verdict = current_verdict(directory)
+    evidence = account_evidence(
+        directory,
+        bound_login=verdict.lease_account,
+        terminal=args.terminal or "",
+        max_age=args.max_age or 0,
+    )
+    print_evidence(evidence)
+    print(f"lease_account={verdict.lease_account or '-'}")
+    print(f"lease_broker={verdict.lease_broker or '-'}")
+    print(f"bound={'yes' if verdict.lease_account else 'no'}")
+    print(f"gate_signed={'-' if verdict.gate_signed is None else verdict.gate_signed}")
+    refusal = refusal_record(directory)
+    if str(refusal.get("code") or "") in ACCOUNT_CODES:
+        print(f"refusal={refusal.get('code')}")
+    print(f"terminals={len(terminal_folders(directory))}")
+    print(f"status={'OK' if evidence.get('login') else 'NO_ACCOUNT'}")
+    if str(evidence.get("state") or "") in ("ambiguous", "unknown"):
+        # The caller asked a question this machine cannot answer, and that is a
+        # distinct outcome from "no account yet" - the first needs --terminal, the
+        # second needs the portal.
+        return EXIT_ACCOUNT_AMBIGUOUS
+    return EXIT_OK
+
+
 def cmd_device_info(args: argparse.Namespace) -> int:
     directory = _secure_dir(state_dir())
     record = device_record(directory)
@@ -2337,6 +3179,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"{AGENT_NAME} {AGENT_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    def account_flags(command: argparse.ArgumentParser) -> None:
+        """``--terminal`` and ``--max-age`` wherever an account is read from a snapshot.
+
+        One helper instead of four copies, because these two flags are the caller's only
+        control over a decision the Agent refuses to make for itself: they have to mean
+        the same thing in every verb that asks the question.
+        """
+        command.add_argument("--terminal", default="", help="MQL5 folder to read the account from; needed when this machine runs two")
+        command.add_argument(
+            "--max-age",
+            dest="max_age",
+            type=int,
+            default=0,
+            help=f"accept a snapshot up to N seconds old (default {SNAPSHOT_FRESH_SECONDS})",
+        )
+
     activate = sub.add_parser("activate", help="first activation, writes lease.json")
     activate.add_argument("--serial", default="", help="licence serial; read from stdin when omitted")
     # "" is the normal value: the serial decides the product (D-68), and one
@@ -2346,6 +3204,10 @@ def build_parser() -> argparse.ArgumentParser:
     activate.add_argument("--login", default="")
     activate.add_argument("--account-type", dest="account_type", default="", choices=("", "demo", "real"))
     activate.add_argument("--label", default=None)
+    account_flags(activate)
+    # 2.4.0 (§7.2 step 5): skip the console confirmation. The control centre asks the
+    # same question in its own window and passes this; a script has nobody to answer.
+    activate.add_argument("--yes", action="store_true", help="do not ask to confirm the detected account")
     activate.set_defaults(handler=cmd_activate)
 
     refresh = sub.add_parser("refresh", help="new lease, redistribute")
@@ -2353,15 +3215,24 @@ def build_parser() -> argparse.ArgumentParser:
     refresh.add_argument("--serial", default="")
     # An assertion, not a default: empty means "whatever the lease says".
     refresh.add_argument("--product", default="", choices=("", "assist", "full"))
+    # 2.4.0 (§7.3): a refresh with no lease retries the activation, and the retry has to
+    # be able to carry the account the customer just registered on the portal.
+    refresh.add_argument("--broker", default="")
+    refresh.add_argument("--login", default="")
+    refresh.add_argument("--account-type", dest="account_type", default="", choices=("", "demo", "real"))
+    refresh.add_argument("--yes", action="store_true", help="do not ask to confirm the detected account")
+    account_flags(refresh)
     refresh.set_defaults(handler=cmd_refresh)
 
     verify = sub.add_parser("verify", help="local verification only")
     verify.add_argument("--json", action="store_true")
     verify.add_argument("--product", default="", choices=("", "assist", "full"))
+    account_flags(verify)
     verify.set_defaults(handler=cmd_verify)
 
     status = sub.add_parser("status", help="key=value block for the menu")
     status.add_argument("--product", default="", choices=("", "assist", "full"))
+    account_flags(status)
     status.set_defaults(handler=cmd_status)
 
     uninstall = sub.add_parser("uninstall", help="remove local state")
@@ -2380,6 +3251,12 @@ def build_parser() -> argparse.ArgumentParser:
     dash = sub.add_parser("dashboard-login", help="the dashboard login derived from the lease")
     dash.set_defaults(handler=cmd_dashboard_login)
 
+    evidence = sub.add_parser(
+        "account-evidence", help="the trading account this machine can prove, offline"
+    )
+    account_flags(evidence)
+    evidence.set_defaults(handler=cmd_account_evidence)
+
     return parser
 
 
@@ -2392,7 +3269,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error={exc.code or 'error'}")
         print(f"message={exc}")
         log_line(f"ERROR {exc.code} {exc}")
-        if exc.code in LOCK_CODES:
+        if exc.code in LOCK_CODES or exc.code in ACCOUNT_CODES:
+            # The account answers are remembered so the menu can still name the
+            # required step after this process is gone. Only LOCK_CODES reach
+            # ``locked_verdict``, so remembering one never downgrades a lease the
+            # server actually signed.
             try:
                 remember_refusal(state_dir(), exc.code, str(exc))
             except OSError:

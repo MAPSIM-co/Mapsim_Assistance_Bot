@@ -11,7 +11,7 @@ Everything below runs from this folder.
 
 ```powershell
 python -m pip install -r requirements-build.txt
-python build_agent.py --expect-version 2.3.7
+python build_agent.py --expect-version 2.4.0
 ```
 
 A dashboard release bundles a copy of this file as its offline licence verifier and

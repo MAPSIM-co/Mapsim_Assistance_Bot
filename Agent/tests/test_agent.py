@@ -70,7 +70,7 @@ class PackagingTests(AgentTestCase):
         action = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(
             {"activate", "refresh", "verify", "status", "uninstall", "device-info", "link-terminal",
-             "terminals", "dashboard-login"},
+             "terminals", "dashboard-login", "account-evidence"},
             set(action.choices),
         )
 

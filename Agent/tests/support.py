@@ -261,7 +261,21 @@ class LicenseServer:
 
     def __init__(self, *, signer: Ed25519Signer = PRIMARY, kid: str = KID, product: str = "",
                  span: int = 3 * 86400, account: str = "", keys: dict | None = None,
-                 reject: tuple[int, dict] | None = None, reject_path: str = "") -> None:
+                 reject: tuple[int, dict] | None = None, reject_path: str = "",
+                 gate: int | None = None, broker: str = "", echo_account: bool = False,
+                 refusals: list[tuple[str, int, dict]] | None = None,
+                 gate_block: dict | None = None) -> None:
+        """Three additions for the account gate, none of them changing the old defaults.
+
+        ``gate`` signs the account-rule bit onto the lease; ``None`` omits the member
+        altogether, which is a different fact and the one an upgrade relies on: a lease
+        from before server v1.17.0 must not read as "signed exempt". ``echo_account``
+        binds the lease to whatever login the Agent reported, the way the platform
+        does, so a test about an account is a test about the Agent's read rather than
+        about a constant in the fixture. ``refusals`` is a queue of
+        ``(path, status, detail)`` consumed one per matching call, which is what the
+        §7.3 flow needs - refused now, accepted after the portal update, on one server.
+        """
         self.signer = signer
         self.kid = kid
         self.product = product
@@ -270,6 +284,11 @@ class LicenseServer:
         self.keys = dict(keys) if keys is not None else dict(KEYS)
         self.reject = reject
         self.reject_path = reject_path
+        self.gate = gate
+        self.broker = broker
+        self.echo_account = echo_account
+        self.refusals = list(refusals or [])
+        self.gate_block = dict(gate_block) if gate_block is not None else None
         self.calls: list[HttpCall] = []
         self.issued = 0
 
@@ -283,23 +302,39 @@ class LicenseServer:
         if self.reject and (not self.reject_path or self.reject_path == call.path):
             status, detail = self.reject
             raise RefusalError(request.full_url, status, detail)
+        for index, (path, status, detail) in enumerate(self.refusals):
+            # Consumed, not consulted: the next call sees the next scripted answer,
+            # so a retry can be proven to have been made rather than assumed.
+            if not path or path == call.path:
+                del self.refusals[index]
+                raise RefusalError(request.full_url, status, detail)
         if call.path == "/v1/keys":
             return FakeResponse(json.dumps({"keys": self.keys, "current": self.kid}).encode("utf-8"))
         if call.path in ("/v1/activate", "/v1/refresh"):
             self.issued += 1
             now = agent.now_ts()
-            payload = lease_payload(
-                now=now,
-                dev=str(body.get("device_id") or ""),
-                prod=self.product,
-                acct=self.account,
-                lease_id=f"ls-{LicenseServer.serial}",
-                exp=now + self.span,
-                grace_until=now + self.span + 86400,
-            )
+            over: dict = {
+                "now": now,
+                "dev": str(body.get("device_id") or ""),
+                "prod": self.product,
+                "acct": str(body.get("login") or "") if self.echo_account else self.account,
+                "lease_id": f"ls-{LicenseServer.serial}",
+                "exp": now + self.span,
+                "grace_until": now + self.span + 86400,
+            }
+            if self.echo_account:
+                over["brok"] = str(body.get("broker") or "")
+                over["acct_type"] = str(body.get("account_type") or "")
+            elif self.broker:
+                over["brok"] = self.broker
+            if self.gate is not None:
+                over["gate"] = int(self.gate)
             LicenseServer.serial += 1
-            envelope = envelope_for(payload, self.signer, kid=self.kid)
-            return FakeResponse(json.dumps({"lease": envelope}).encode("utf-8"))
+            envelope = envelope_for(lease_payload(**over), self.signer, kid=self.kid)
+            answer: dict = {"lease": envelope}
+            if self.gate_block is not None:
+                answer["gate"] = dict(self.gate_block)
+            return FakeResponse(json.dumps(answer).encode("utf-8"))
         raise RefusalError(request.full_url, 404, {"error": {"code": "ROUTE"}})
 
     def call_for(self, path: str) -> HttpCall:
@@ -322,7 +357,11 @@ class AgentTestCase(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"MAPSIM_STATE_DIR": str(self.state)})
         patcher.start()
         self.addCleanup(patcher.stop)
-        for name in ("MAPSIM_API_URL", "EA_MQL5", "MAPSIM_SERIAL", "DBUS_SESSION_BUS_ADDRESS"):
+        # MAPSIM_SNAPSHOT_MAX_AGE belongs here for the same reason the others do: a
+        # developer's own shell must not decide how fresh this suite thinks a snapshot
+        # is allowed to be.
+        for name in ("MAPSIM_API_URL", "EA_MQL5", "MAPSIM_SERIAL", "DBUS_SESSION_BUS_ADDRESS",
+                     "MAPSIM_SNAPSHOT_MAX_AGE"):
             os.environ.pop(name, None)
         self.state.mkdir(parents=True, exist_ok=True)
         # DPAPI is a machine service. Off by default so every platform takes the

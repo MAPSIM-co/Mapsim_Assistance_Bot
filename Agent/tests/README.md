@@ -5,7 +5,9 @@ They were rewritten for **Agent 2.3.2**, extended for **Agent 2.3.3** (whose
 secret providers are covered by ``test_secret_providers.py``), hardened for
 **Agent 2.3.4**, which added the file-mode and command-line checks that CI runs on
 Linux and macOS, and corrected for **Agent 2.3.5**, the release where the
-harness turned out to be the thing those jobs were complaining about.
+harness turned out to be the thing those jobs were complaining about. Agent
+**2.4.0** is the account gate, and it is specified by its own file,
+`test_agent_account_gate.py`.
 
 The older suite that was written for Agent 2.2.5 tested a decision order, a key
 store and a lease format that no longer exist, so it is not reused here and must
@@ -28,12 +30,14 @@ touches a real `~/.mapsim`, writes to a MetaTrader folder or contacts
 3.10 or newer, because one test reads `sys.stdlib_module_names`; the Agent
 itself is written to a lower bar because it is frozen into an executable.
 
-Expected output today, measured on Windows: `Ran 231 tests`, `OK (skipped=6)`,
-about seven seconds. The same suite under `pytest tests -q` last reported 222 passed,
-6 skipped and 50 subtests when it last ran at 228 tests; Agent 2.3.7 put the unreadable-key
-assertions into the stamp test and added two of its own - a key that opens but disagrees is
-still `LEASE_TAMPERED`, and an empty folder reports no key material - counted here through
-`unittest`, which now runs 231.
+Expected output today, measured on Windows: `Ran 283 tests`, `OK (skipped=6)`,
+about nine seconds. That number has moved twice since it was last written down: 228 to 231
+when Agent 2.3.7 put the unreadable-key assertions into the stamp test and added two of its
+own - a key that opens but disagrees is still `LEASE_TAMPERED`, and an empty folder reports
+no key material - and 231 to 283 when Agent 2.4.0 added the 52 tests of
+`test_agent_account_gate.py`. Under `pytest tests -q` the same suite last reported 222
+passed, 6 skipped and 50 subtests at 228 tests; that form has not been re-measured since,
+and `unittest` is what CI runs.
 All six skips are the same kind of thing - a capability the
 operating system running the suite does not have: `os.kill(pid, 0)` for lock
 liveness, and five times the `0600` and `0700` mode bits a POSIX file carries. They
@@ -65,12 +69,13 @@ names and the assertion lines as run-page annotations, which anyone can read.
 
 | File | Covers |
 |---|---|
-| `support.py` | How the Agent is imported by path, an RFC 8032 signer, lease fixtures, a scripted licence server, the per-test isolated state directory |
+| `support.py` | How the Agent is imported by path, an RFC 8032 signer, lease fixtures, a scripted licence server - including the queued refusals, the signed gate bit and the echoed account the account tests need - the per-test isolated state directory |
 | `test_agent.py` | Unit layer: serial form, Ed25519 verification, canonical JSON and the HMAC stamp, atomic writes and log rotation, the key store, device identity, the key ring, the lease store, the full 5.7 decision order, verdict semantics, the refusal table, locking, terminal folder resolution, terminal discovery, EA distribution, the shape of every outbound API request |
 | `test_secret_providers.py` | Where a secret lives on each platform: the macOS Keychain, the freedesktop Secret Service, entropy-bound DPAPI, the headless seal, the ACL ordering, the mode a state file is created with, what the Agent logs when a serial is typed as an argument, and the migration of anything an older Agent wrote |
 | `test_agent_commands.py` | Command layer: `main()` driven end to end for `activate`, `refresh`, `verify`, `status`, `terminals`, `link-terminal`, `device-info`, `dashboard-login`, `uninstall`, plus the CLI plumbing |
+| `test_agent_account_gate.py` | The account gate: which terminal's snapshot may be believed and how a stale one is labelled, what the Agent refuses to send, the six answers of the account family, the retry of a refused activation, the console confirmation, and licence state that survives a second serial |
 
-## Two design decisions worth knowing before you edit anything
+## Three design decisions worth knowing before you edit anything
 
 **The signatures are real.** The Agent deliberately ships verification only, so
 the harness rebuilds the signing half from the Agent's own curve primitives and
@@ -86,6 +91,14 @@ record, log, key, anything in the terminal folder - and fails if the serial
 appears in any of them or in the captured stdout. That is the mechanical version
 of the rule the installer has to obey: the credential travels on stdin and is
 sealed at rest, so an artefact must never carry it in the clear.
+
+**Local blocking stops where proof stops.** The account tests assert both halves of
+that rule. Two terminals disagreeing ends the call with exit 19 and zero requests, because
+the only way to answer that is to pick a folder the customer never named; a machine with no
+snapshot at all still reaches the server, because the account may already be registered on
+the portal and the platform owns that decision, not this file. A suite that only asserted
+"no account, no activation" would have made the documented order of operations - register,
+then activate - impossible to run.
 
 ## What these tests do not do
 
