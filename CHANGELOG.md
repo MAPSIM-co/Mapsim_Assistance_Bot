@@ -4,6 +4,95 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.61] - 2026-12-11
+
+### Changed
+- **Agent 2.4.0 gives the account family its own answer**
+  (`Agent/mapsim_license_agent.py`, 3,287 lines - the code landed in `52061d2`, and
+  this entry records it because that checkpoint carried no changelog text). Three
+  exit codes that did not exist before: **17** `EXIT_ACCOUNT_REQUIRED`,
+  **18** `EXIT_ACCOUNT_MISMATCH`, **19** `EXIT_ACCOUNT_AMBIGUOUS`, mapped in
+  `_refusal()` *after* the HTTP table and *before* anything can read a 409 as a
+  device problem, which is B-125's whole complaint. A new `account-evidence`
+  subcommand answers **offline** - state, login, broker, type, terminal, age,
+  freshness limit, source, one sentence of note, and one
+  `account_candidate=N|folder|login|age|fresh|stale` row per folder - and returns 19
+  when the folders disagree rather than choosing the newest snapshot (B-123).
+  `status` now prints `refusal`, `refusal_at` and `refusal_message` out of
+  `last_refusal` inside `device.json`, so the server's answer outlives the process
+  that received it, and `Verdict.lines()` carries `lease_account`, `lease_broker`,
+  `lease_account_type` and `gate_signed`. A refusal no longer throws the serial
+  away (B-124): the licence stays on the machine and the next hourly pass can finish
+  the binding.
+- **Menu 1.9.0 asks about the account before the serial is spent**
+  (`Dashboard_Release/mapsim-menu.ps1` +428/−11 → 370,838 B, 6,496 lines, one BOM;
+  `mapsim-menu.sh` +329/−6 → 204,103 B, 5,534 lines). New block
+  `Get-AgentEvidence`, `Invoke-AgentSilent`, `Get-AccountStateNote`,
+  `Add-AccountRows`, `Show-AccountEvidence`, `Read-AgentBroker`,
+  `Read-AgentAccount`, `Write-AccountGateNote`. `Activate-Agent` prints the evidence
+  box, asks for agreement (or for a folder / a typed account + broker) and only then
+  runs `activate --yes [--login ..] [--broker ..] [--terminal ..]` with the serial
+  on the pipe, never on argv. Licence detail (`2`) and the new evidence screen
+  (`10`) share `Add-AccountRows`; `Get-LicenceNextStep` reads the stored refusal
+  before it guesses; `Remove-AgentLease` says how many licences are held here before
+  it asks to wipe them; `Sync-AgentTask` moved out of the success branch to the end
+  of the function so the schedule is installed whatever the activation returned
+  (brief S7.4). `install.ps1` / `install.sh` need nothing: they only bootstrap.
+- **Two defects the new harness caught in code that had just been written, both
+  fixed here.** (a) In the ambiguous branch *every* digit string had been read as a
+  folder index, so a customer typing his account number was told «that number is not
+  in the list» and **nothing at all was sent** - manual entry, the owner's chosen
+  behaviour, could not work in either menu. A folder index is now in-range and at
+  most three digits, an account is `^\d{4,}$`, and anything else is refused by name.
+  (b) `Ui-Status` builds its cell from the tag *and* the sentence, so the boxed
+  layout was closing eleven account rows with `...`; the affected sentences were
+  shortened to the real budget (`68 − len(label)`) in the `$FaText` keys, the switch
+  and the POSIX `account_state_note` together, so no key was left orphaned.
+- **Documentation**: a new section *The account is agreed before the serial
+  (menu 1.9.0)* in `Dashboard_Release/README.md`, and the version table in
+  `README.md` now separates *published* from *in this tree* for the control centre
+  and the Agent, because 1.9.0 and 2.4.0 are not tagged.
+
+### Verified locally (2026-12-11, executed, not assumed)
+- `Tools/test_menu_account_gate.ps1` - **new**, 363 lines, 23,865 B, pure ASCII with
+  CRLF (so Windows PowerShell 5.1 reads it without a BOM), sha256
+  `836ceca00942ef5064bd8099e594023ddb2a06206d7c7e1cb0d9e50520417c7e`:
+  **80 assertions, 0 failures** - `account gate harness ok: the account is agreed
+  before the serial, and the four refusals stay four.` It lifts 25 real functions out
+  of the menu by AST and runs `Invoke-AgentSilent` against a **real child process**,
+  so the `-Broken` fixture proves that function's own error protection instead of
+  asserting a mock.
+- `Tools/test_menu_170.ps1` → `harness ok: the catalogue, the selector, the terminal
+  read-back and the Persian screen all answer correctly.` (version pin moved to
+  `1.9.0`, the argv assertion rewritten for the account arguments).
+  `Tools/test_menu_agent.ps1` → `Agent upgrade regression harness passed.`
+  `Tools/test_menu_170.sh` (Git Bash) → `harness ok: the shell menu reads the
+  catalogue, picks per CPU and reads the terminal back (0 skipped).`
+- `mapsim-menu.ps1` parses with **0 errors** (38,360 tokens); `sh -n mapsim-menu.sh`
+  exits **0**.
+- Agent suite from `Agent/`: `Ran 283 tests in 11.612s` → **OK (skipped=6)**,
+  including the 52 tests of `Agent/tests/test_agent_account_gate.py` (712 lines).
+- Nothing was run against a live licence server, no lease, scheduled task, MT5
+  install or trading setting was modified, and no compiled artefact was rebuilt.
+
+### Still open after this change set
+- **B-130 (registered, not fixed):** exit code `14` carries two families - the
+  Agent's own local stop (`ACCOUNT_DECLINED`, `ACCOUNT_INVALID`,
+  `TERMINAL_NOT_FOUND`, `BAD_CONFIG`) and any unmapped 4xx from the server
+  (`_refusal`: `401`/`422` → `EXIT_REJECT`) - yet both halves of the menu print
+  "nothing was sent to the licence server" for it. The fix needs the Agent's
+  `error=` token, one new Persian key and its POSIX counterpart, so it is left for
+  its own commit rather than being squeezed in under a green suite.
+- **Unpublished on purpose.** No tag, no release, no CI run was produced for
+  `1.9.0`/`2.4.0` here: the menu reaches customers through `main` self-update, the
+  frozen Agent binaries need a separate `agent-v2.4.0` build, and phases F (EA),
+  H (website/admin), I (matrix), J (release) and G/K (legacy migration) of the
+  account-gate brief are not done. No customer notice was sent and no legacy
+  enforcement date was invented.
+- **The POSIX menu carries no Persian gate text.** `mapsim-menu.sh` is English
+  end to end (0 Persian characters), as it has been; the 38-sentence Persian coverage
+  claim is about the Windows menu, which is the customer-facing one.
+
 ## [v24.0.60] - 2026-12-10
 
 ### Witnessed on installed machines

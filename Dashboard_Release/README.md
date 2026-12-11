@@ -289,6 +289,65 @@ asks you to choose one - so the same key and the same items work for both.
   task; the device licence stays in `.mapsim` unless you choose to revoke it, so a
   quick reinstall reactivates for free.
 
+### The account is agreed before the serial (menu 1.9.0)
+
+An active licence that names no trading account used to be invisible: the server
+signed a lease, the Expert accepted it, and nothing on the machine said which
+account it was meant to trade. Menu **1.9.0** and Agent **2.4.0** close that gap at
+the one moment where asking is still cheap - before the serial is spent.
+
+- **1) Activate** asks the Agent for its evidence first (`account-evidence`,
+  offline: no request leaves the machine), prints what this computer can prove
+  inside the same box as everything else - `Licence account` (what the lease is
+  bound to) and `Detected account` (what the Expert on this machine reported),
+  each on its own row because they are two different problems and two different
+  pages of the portal - plus `Broker`, `Evidence age`, `Account rule`, the number
+  of licences held here, and, when a refusal is stored, `Last refusal` with the
+  server's own sentence. It then asks
+  *this licence will be bound to account 8000123 - is that correct?* Answering yes
+  sends `activate --yes` and nothing else: the number was just shown to the
+  customer, so he is not asked to type it again.
+- **Typing it is allowed, and it is not a guess.** On a machine where two
+  MetaTrader folders disagree, the menu takes either a folder number from its own
+  list or an account number of four digits or more - in which case it also asks for
+  the broker exactly as MetaTrader shows it, because the server refuses a bare
+  number. Anything else is refused by name (*"that is neither a folder number from
+  the list nor an account number - nothing was chosen."*) and no request is made.
+  Pressing Enter on that prompt stops; it does not pick a folder for the customer.
+- **The refusals are separate sentences, written once.** `Write-AccountGateNote`
+  is the only place they exist, and activation, refresh and the bootstrap retry all
+  call it, so three copies of the same story cannot drift apart. `17` says the
+  licence has no account on record and that the serial stays on this machine; `18`
+  says the bound account is not the one this MetaTrader runs on and that this is
+  not a device problem, so there is nothing for support to move; `19` says two
+  folders disagree; `16` - another machine owns this licence - keeps its own words,
+  and an unrecognised code still falls through to `activation failed (code n)`. A
+  new account reason cannot borrow the device story.
+- **A refusal is a wait, not a dead end.** The Agent keeps the serial when the
+  server refuses for an account reason, so `4) refresh` and the hourly job can
+  finish the binding once the account is registered; the hourly check is installed
+  **whatever the activation returned**, because the refused machine is precisely
+  the one that has to retry by itself. A customer who declined the agreement before
+  the serial was spent gets no schedule and nothing stored either - nothing
+  happened, so nothing is claimed.
+- **Item 10 reads the same evidence on demand**, offline, including one line per
+  MetaTrader folder with the age of its report and a fresh/stale mark, so a
+  technician can see what a machine believes about its own account in the middle of
+  an outage without changing anything.
+- The POSIX menu prints **byte-identical** first lines for the refusal codes, and
+  every one of the 38 English sentences this gate adds has a Persian answer, so the
+  refusal a customer reads is in the language he installed.
+
+`Tools/test_menu_account_gate.ps1` (new in 1.9.0, 80 assertions) drives the real
+menu functions against a fixture Agent: it pins the agreement coming before the
+first server call, the serial appearing in no argument and on no printed line, the
+account refusals being four different sentences, the schedule surviving a server
+refusal and not surviving a decline, the manual-entry answers above, that no account
+row is cut off by the frame, and that the Windows and POSIX menus agree word for
+word. It is a static harness - **no licence server was called, and no lease, task or
+customer machine was touched** - and the end-to-end pass on a real install remains
+the owner's own test.
+
 ### Dashboard updates
 
 The installed version is shown in the dashboard under the title and in the

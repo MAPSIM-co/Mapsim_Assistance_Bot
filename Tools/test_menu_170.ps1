@@ -61,7 +61,7 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.8\.0'") "menu version is 1.8.0 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.9\.0'") "menu version is 1.9.0 ($($versionLine.Trim()))"
 # Menu box graphics regression (1.7.4): the group heading must pad to the full
 # 79-column frame (it used to use "79 - 3", leaving the bar one column short),
 # the Agent renewal row must format its timestamps locale-independently (a raw
@@ -168,7 +168,14 @@ Assert ($menuRaw -match "Ui-Item 'S' 'Snapshot file / data source'") 'the snapsh
 $handoff = @(Get-Content $Menu | Where-Object { $_.TrimStart() -notmatch '^#' } |
   Where-Object { $_ -match "(activate|refresh).*--serial" })
 Assert ($handoff.Count -eq 0) "the serial is never an argument ($($handoff.Count) line(s) left)"
-Assert ((Get-Content $Menu -Raw) -match "Invoke-Agent @\('activate'\) -Stdin") 'activate is handed the serial on stdin'
+# 1.9.0: activation now asks which trading account the licence will be bound to
+# before the serial is spent, so the argument list is built in $call instead of
+# being a literal. The property this line guards has not moved: the serial still
+# reaches the Agent on standard input only. The second assertion is the new half -
+# the list that is allowed to carry --login/--broker/--terminal must start without
+# any credential in it, so a future edit cannot add --serial by accident.
+Assert ((Get-Content $Menu -Raw) -match 'Invoke-Agent \$call -Stdin \$serial') 'activate is handed the serial on stdin'
+Assert ((Get-Content $Menu -Raw) -match '\$call = @\(''activate'', ''--yes''\)') 'the activate argument list carries no credential'
 Assert ((Get-Content $Menu -Raw) -notmatch 'MAPSIM_SERIAL') 'the serial is not parked in the environment'
 Assert ((Get-Content $Menu -Raw) -match '\$serial = \$null') 'the local copy of the serial is dropped afterwards'
 

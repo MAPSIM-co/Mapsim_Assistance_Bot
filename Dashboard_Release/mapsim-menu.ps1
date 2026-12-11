@@ -85,7 +85,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # ended up locked, told to contact support, while its serial was active on the site.
 # The menu is the one part of the product that updates itself, so it is the one place
 # that can still reach a customer stranded on an old build and say: update this.
-$MapsimMenuVersion = '1.8.0'
+$MapsimMenuVersion = '1.9.0'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -576,7 +576,8 @@ $script:FaText = @{
   'the licence is active but no MetaTrader folder receives it yet - register the folder (item 3).' = 'لایسنس فعال است ولی پوشه‌ی متاتریدر هنوز آن را نمی‌گیرد — ثبت پوشه (گزینه ۳).'
   'the licence could not be read back - open the licence detail (item 2).' = 'وضعیت لایسنس دوباره خوانده نشد — جزئیات لایسنس را باز کنید (گزینه ۲).'
   'that serial is not valid - check for a typo in what you pasted.' = 'این سریال معتبر نیست — با دقت بررسی کنید درست چسبانده اید.'
-  'the server refused the activation - the reason is printed above.' = 'سرور فعال‌سازی را رد کرد — دلیل در بالای صفحه نوشته شده است.'
+  'activation stopped on this machine - nothing was sent to the licence server.' = 'فعال‌سازی روی این رایانه متوقف شد — هیچ چیز به سرور لایسنس فرستاده نشد.'
+  'the line above names the account and the reason; the account evidence (item 10) shows what this machine can read.' = 'خط بالا هم حساب را می‌گوید هم دلیلش را؛ شواهد حساب (گزینه ۱۰) نشان می‌دهد این رایانه اصلاً چه چیزی را می‌تواند بخواند.'
   'this licence is revoked or suspended - contact support.' = 'این لایسنس باطل یا معلق شده — با پشتیبانی تماس بگیرید.'
   'next, in MetaTrader 5:'         = 'مرحله بعد، در متاتریدر ۵:'
   '1  open the chart you trade on' = '۱  چارتی که می‌خواهید معامله کنید را باز کنید'
@@ -589,6 +590,61 @@ $script:FaText = @{
   'refresh it (item 4); if it stays red, send item 6 to support.' = 'گزینه ۴ را بزنید؛ اگر باز قرمز ماند گزینه ۶ را برای پشتیبانی بفرستید.'
   'cancelled - the licence was not touched.' = 'لغو شد — به لایسنس دست زده نشد.'
   'the serial is not lost: item 1 activates it again on this machine.' = 'سریال از بین نرفته: گزینه ۱ دوباره آن را روی این رایانه فعال می‌کند.'
+  # --- 1.9.0: the account gate -------------------------------------------
+  # Every sentence batch 1.9.0 added, in the same order the screens print them:
+  # the two account rows first (a label is worth nothing if the value under it is
+  # still English), then the six state notes, then the four refusal answers.
+  # None of these lines may use the word "terminal" in English: the coverage
+  # harness in Tools\test_menu_170.ps1 only audits dictionary lines that contain
+  # build/Expert/CPU/instruction/terminal, and the menu's own vocabulary for the
+  # program folder is "MetaTrader folder".
+  'Licence account' = 'حسابِ لایسنس'
+  'Detected account' = 'حسابِ تشخیص‌داده‌شده'
+  'Broker' = 'کارگزاری'
+  'Evidence age' = 'قدمِ شواهد'
+  'Account rule' = 'قاعدهٔ حساب'
+  'Licences here' = 'لایسنس‌های این رایانه'
+  'Last refusal' = 'آخرین رد شدن'
+  'Refusal note' = 'یادداشتِ رد شدن'
+  'not bound yet - this licence names no trading account' = 'هنوز بست نشده — هیچ حساب معاملاتی برای این لایسنس ثبت نشده است'
+  'this lease carries the account binding' = 'این مهلت، بستِ حساب را روی خودش دارد'
+  'the server says this licence is exempt' = 'سرور می‌گوید این لایسنس از این قاعده مستثنا است'
+  'the EA reported this account while it was fresh' = 'اکسپرتِ روی این رایانه این حساب را در بازهٔ تازگی گزارش کرده است'
+  'the EA here has not reported it recently enough' = 'اکسپرتِ این رایانه این حساب را بیشتر از بازهٔ تازگی گزارش نکرده است'
+  'no registered folder has written an account file yet' = 'هیچ پوشهٔ ثبت‌شدهٔ متاتریدر هنوز فایل حساب ننوشته است'
+  'two folders disagree, so neither one is safe to pick' = 'دو پوشهٔ متاتریدر در حساب اختلاف دارند، پس هیچ‌کدام با اطمینان قابل انتخاب نیست'
+  'the folder named here reports no trading account' = 'پوشه‌ای که اینجا نام برده شده هیچ حساب معاملاتی گزارش نمی‌کند'
+  'the account evidence here could not be read' = 'شواهد حساب روی این رایانه خوانده نشد'
+  'Show the trading account this machine sees (offline)' = 'نمایش حساب معاملاتی‌ای که این رایانه می‌بیند (آفلاین)'
+  'the licence Agent could not read this machine.' = 'ایجنتِ لایسنس نتوانست این رایانه را بخواند.'
+  'the folders this machine can read an account from:' = 'پوشه‌هایی که این رایانه می‌تواند از آن‌ها حساب بخواند:'
+  'if two lines disagree, register the folder you trade on (item 3) and pick it here (item 10).' = 'اگر دو خط با هم اختلاف دارند، پوشه‌ای را که روی آن معامله می‌کنید ثبت کنید (گزینه ۳) و همین‌جا (گزینه ۱۰) همان را انتخاب کنید.'
+  'broker / server name as MetaTrader shows it (Enter = skip)' = 'نام کارگزاری / سرور همان‌طور که متاتریدر نشان می‌دهد (Enter = رد شدن)'
+  'this machine cannot tell which MetaTrader folder to read - name one, or type the account number itself.' = 'این رایانه نمی‌تواند بگوید کدام پوشهٔ متاتریدر را بخواند - یکی را نام ببرید، یا خودِ شمارهٔ حساب را بنویسید.'
+  'folder number from the list above, or the account number (Enter = stop)' = 'شمارهٔ پوشه از فهرست بالا، یا شمارهٔ حساب (Enter = توقف)'
+  'that number is not in the list - nothing was chosen.' = 'این شماره در فهرست نیست - چیزی انتخاب نشد.'
+  'that is neither a folder number from the list nor an account number - nothing was chosen.' = 'این نه شمارهٔ پوشهٔ همان فهرست است و نه شمارهٔ حساب - چیزی انتخاب نشد.'
+  'no account was detected on this machine - type the account number yourself? (y/n)' = 'هیچ حسابی روی این رایانه تشخیص داده نشد - شمارهٔ حساب را خودتان وارد کنید؟ (y/n)'
+  'the licence is kept on this machine; the hourly check will activate it as soon as the account is registered.' = 'لایسنس روی این رایانه نگه داشته شده؛ بررسی ساعتی به‌محض ثبت شدن حساب، آن را فعال می‌کند.'
+  'trading account number as MetaTrader shows it' = 'شمارهٔ حساب معاملاتی همان‌طور که متاتریدر نشان می‌دهد'
+  'no number was typed - the licence server will answer for this machine.' = 'شماره‌ای وارد نشد - سرور لایسنس برای این رایانه پاسخ می‌دهد.'
+  'the account number to use instead (Enter = stop, nothing is sent)' = 'شمارهٔ حسابی که به‌جای آن استفاده شود (Enter = توقف، چیزی فرستاده نمی‌شود)'
+  'this licence has no trading account on record, so the server will not sign a lease that can open new trades.' = 'این لایسنس هیچ حساب معاملاتی ثبت‌شده‌ای ندارد، پس سرور مجوزی را که بتواند معاملهٔ جدید باز کند امضا نمی‌کند.'
+  'register the account on your MAPSIM account page, then refresh it here (item 4) - the serial stays on this machine, you do not need it again.' = 'حساب را در صفحهٔ حساب MAPSIM خود ثبت کنید، بعد اینجا (گزینه ۴) تازه‌اش کنید - سریال روی این رایانه مانده و دوباره به آن نیاز ندارید.'
+  'nothing was spent and nothing was locked: the licence itself is unchanged while it waits.' = 'هیچ چیزی خرج نشده و هیچ چیزی قفل نشده: خودِ لایسنس در زمان انتظار دست‌نخورده می‌ماند.'
+  'the account this licence is bound to is not the one this MetaTrader is running on.' = 'حسابی که این لایسنس به آن بسته شده، همان حسابی نیست که این متاتریدر رویش اجرا شده است.'
+  'check which folder you trade on (item 10); if you really moved to another account, change it yourself on your account page - one change per paid term.' = 'بررسی کنید روی کدام پوشه معامله می‌کنید (گزینه ۱۰)؛ اگر واقعاً به حساب دیگری رفته‌اید، خودتان در صفحهٔ حسابتان عوضش کنید - یک تغییر در هر دورهٔ پرداختی.'
+  'this is not a device problem, so there is nothing for support to move. The current lease keeps working until its own expiry.' = 'این مشکلِ دستگاه نیست، پس چیزی برای انتقال به پشتیبانی وجود ندارد. مهلت فعلی تا انقضای خودش کار می‌کند.'
+  'two MetaTrader folders on this machine report different accounts, so nothing could be chosen safely.' = 'دو پوشهٔ متاتریدر روی این رایانه حساب‌های متفاوتی گزارش می‌کنند، پس هیچ‌کدام با اطمینان قابل انتخاب نبود.'
+  'register the folder you trade on (item 3), or run the account evidence (item 10) and pick one of them.' = 'پوشه‌ای را که روی آن معامله می‌کنید ثبت کنید (گزینه ۳)، یا شواهد حساب (گزینه ۱۰) را اجرا کنید و یکی را انتخاب کنید.'
+  'this licence has no trading account on record - register it on your MAPSIM account page, then refresh (item 4); the serial stays on this machine and nothing was spent' = 'این لایسنس هیچ حساب معاملاتی ثبت‌شده‌ای ندارد - در صفحهٔ حساب MAPSIM ثبتش کنید، بعد تازه کنید (گزینه ۴)؛ سریال روی این رایانه می‌ماند و چیزی خرج نشده است'
+  'the account this licence is bound to is not the one this MetaTrader runs on - check it (item 10) and change it yourself on your account page if you moved; this is not a device problem' = 'حسابِ بستِ این لایسنس همان حسابی نیست که متاتریدر رویش اجرا می‌شود - بررسی کنید (گزینه ۱۰) و اگر جابه‌جا شده‌اید خودتان در صفحهٔ حسابتان عوضش کنید؛ این مشکلِ دستگاه نیست'
+  'two MetaTrader folders on this machine report different accounts - pick one (item 10) before activating, or the licence may bind to the wrong number' = 'دو پوشهٔ متاتریدر روی این رایانه حساب‌های متفاوتی گزارش می‌کنند - قبل از فعال‌سازی یکی را انتخاب کنید (گزینه ۱۰)، وگرنه لایسنس ممکن است به شمارهٔ اشتباه بسته شود'
+  'nothing was sent to the licence server - the licence was not changed.' = 'هیچ چیز به سرور لایسنس فرستاده نشد - لایسنس تغییر نکرد.'
+  'this machine now checks the licence every hour by itself.' = 'این رایانه حالا هر ساعت خودش لایسنس را بررسی می‌کند.'
+  'automatic refresh is not installed on this machine - item 7 turns it on.' = 'تازه‌سازی خودکار روی این رایانه نصب نیست - گزینه ۷ روشنش می‌کند.'
+  'nothing was lost: fix the account and refresh again (item 4) - the serial is not asked for a second time.' = 'چیزی از دست نرفته: حساب را درست کنید و دوباره تازه کنید (گزینه ۴) - سریال برای بار دوم خواسته نمی‌شود.'
+  'the serials are not lost: they are the ones the shop sent you.' = 'سریال‌ها از بین نرفته‌اند: همان‌هایی که فروشگاه برایتان فرستاده است.'
 
   # --- 1.5.0: one licence, no second credential ---------------------------
   'Show what the dashboard answers (licence check)' = 'نمایش پاسخ داشبورد (بررسی لایسنس)'
@@ -604,7 +660,7 @@ $script:FaText = @{
   'the installed build is too old - menu 4' = 'نسخه نصب‌شده خیلی قدیمی است — گزینه ۴'
   'start the dashboard from the menu (2) - it prints one ready link, no username or password.' = 'داشبورد را از منو (گزینه ۲) اجرا کنید — یک لینک آماده چاپ می‌کند، بدون نام کاربری و رمز.'
   'starting the dashboard ...' = 'در حال اجرای داشبورد ...'
-  'please choose 0-9.' = 'یک شماره از ۰ تا ۹ وارد کنید.'
+  'please choose 0-10.' = 'یک شماره از ۰ تا ۱۰ وارد کنید.'
   'choose 2 or activate once - the menu downloads it automatically.' = 'گزینه ۲ را بزنید یا یک بار فعال‌سازی کنید — منو آن را خودکار دانلود می‌کند.'
   'this machine could not be identified - send the device identity (item 6) to support.' = 'این رایانه شناسایی نشد — شناسه دستگاه (گزینه ۶) را برای پشتیبانی بفرستید.'
   # --- 1.5.0 coverage top-up: every literal the body prints has a Persian ----
@@ -814,6 +870,13 @@ $script:FaRules = @(
   @{ p = '^the (\S+) build is (\d+) bytes, the catalogue recorded (\d+)\.$'; r = 'بیلد {0} اندازه‌اش {1} بایت است، فهرست {2} را ثبت کرده.' }
   @{ p = '^the catalogue names (.+), which the (\S+) package does not contain\.$'; r = 'فهرست بیلد به {0} اشاره می‌کند که در بستهٔ {1} نیست.' }
   @{ p = '^(.+) - an earlier build was refused here$'; r = '{0} — یک بیلد قبلی روی این ماشین رد شده بود' }
+  # 1.9.0: the four lines the account gate prints with a number inside them. The
+  # number is a login, a licence count or an exit code, so it is carried through
+  # untouched - translating a digit is how a support ticket loses its evidence.
+  @{ p = '^this licence will be bound to account (.+) - is that correct\? \(y/n\)$'; r = 'این لایسنس به حساب {0} بسته می‌شود - درست است؟ (y/n)' }
+  @{ p = '^(.+) licences are stored on this machine$'; r = '{0} لایسنس روی این رایانه ذخیره شده است' }
+  @{ p = '^the licence could not be refreshed \(code (.+)\) - the current lease keeps working\.$'; r = 'لایسنس تازه نشد (کد {0}) - مهلت فعلی همچنان کار می‌کند.' }
+  @{ p = '^(\d{4,}) \((detected|stale|missing|ambiguous|unknown|invalid)\)$'; r = '{0} ({1})' }
 )
 
 function Find-FaText([string]$Text) {
@@ -1299,6 +1362,7 @@ function Show-LicenseMenu {
     Ui-Item '7' 'Automatic refresh on / off'
     Ui-Item '8' 'Remove the licence from this machine'
     Ui-Item '9' 'Show what the dashboard answers (licence check)'
+    Ui-Item '10' 'Show the trading account this machine sees (offline)'
     Ui-Sep
     Ui-Item '0' 'Back to the main menu'
     Ui-Bottom
@@ -1315,7 +1379,8 @@ function Show-LicenseMenu {
       '7' { Toggle-AgentSchedule }
       '8' { Remove-AgentLease }
       '9' { Show-LicenseStatus }
-      default { Write-Host 'please choose 0-9.' }
+      '10' { Show-AccountEvidence }
+      default { Write-Host 'please choose 0-10.' }
     }
     # Whatever was just pressed can have changed the build's answer, so the cached
     # one is dropped instead of shown again on the next redraw.
@@ -1327,6 +1392,25 @@ function Show-LicenseMenu {
 # What the customer should do next, worked out from the same facts the screen
 # above prints, so the recommendation and the rows can never disagree.
 function Get-LicenceNextStep([string]$State, [int]$Folders) {
+  # 1.9.0 (B-124, B-125): a licence this machine kept and the server refused for its ACCOUNT
+  # is not "not activated". The serial is already here, the missing half is something the
+  # customer can do himself on his account page, and the hourly task retries it - so the next
+  # step is that page and then item 4, never the purchase mail and never a support ticket.
+  # device.json is what says an activation was ever attempted, so a fresh install pays
+  # nothing for this read.
+  if (Test-Path (Join-Path $LicenseDir 'device.json')) {
+    $af = Get-AgentFields
+    $refusal = [string]$af['refusal']
+    if ($refusal -eq 'ACCOUNT_REQUIRED') {
+      return @{ Kind = 'FAIL'; Text = 'this licence has no trading account on record - register it on your MAPSIM account page, then refresh (item 4); the serial stays on this machine and nothing was spent' }
+    }
+    if ($refusal -eq 'ACCOUNT_MISMATCH') {
+      return @{ Kind = 'FAIL'; Text = 'the account this licence is bound to is not the one this MetaTrader runs on - check it (item 10) and change it yourself on your account page if you moved; this is not a device problem' }
+    }
+    if (-not $refusal -and [string]$af['account_state'] -eq 'ambiguous') {
+      return @{ Kind = 'WARN'; Text = 'two MetaTrader folders on this machine report different accounts - pick one (item 10) before activating, or the licence may bind to the wrong number' }
+    }
+  }
   if (-not (Test-Path $AgentLeaseFile)) {
     return @{ Kind = 'WARN'; Text = 'activate the Expert first - item 1 asks for the serial' }
   }
@@ -1845,7 +1929,12 @@ function Invoke-Agent([string[]]$Arguments, [switch]$Capture, [string]$Stdin) {
 function Get-AgentFields {
   if ($script:AgentFields) { return $script:AgentFields }
   $fields = @{}
-  if (Test-Path $AgentLeaseFile) {
+  # 1.9.0: ask the Agent even with no lease on disk. The state that matters most now is the
+  # one the gate creates on purpose - a serial this machine kept and a lease it was refused -
+  # and the refusal, the licence count and the evidence all live in the status answer.
+  # device.json is what says this machine has ever been through an activation, so a fresh
+  # install still pays nothing for the screen.
+  if ((Test-Path $AgentLeaseFile) -or (Test-Path (Join-Path $LicenseDir 'device.json'))) {
     $launcher = Get-AgentLauncher -Quiet
     if ($launcher) {
       $all = @($launcher.Args) + @('status')
@@ -1966,6 +2055,10 @@ function Show-AgentStatus {
   Ui-Row 'Rights' $rightsText ($Cyan + $rightsText + $NoColor)
   Ui-Row 'Agent' $agent ($Cyan + $agent + $NoColor)
   Ui-Row 'Device' $device ($Cyan + $device + $NoColor)
+  # 1.9.0: the account rows, from the same cached status answer. A licence that reads ACTIVE
+  # while carrying no account is the case B-122 shipped, and until now nothing on this
+  # screen said so.
+  Add-AccountRows $fields
   if ($note) { Ui-Status 'Note' 'WARN' $note }
   Ui-Bottom
   Write-Host ''
@@ -1988,6 +2081,262 @@ function Get-AgentMessage([string]$Text) {
   $line = @($Text -split "`r?`n" | Where-Object { $_ -match '^message=' }) | Select-Object -First 1
   if (-not $line) { return '' }
   return ([string]$line).Substring('message='.Length).Trim()
+}
+
+# ---------------------------------------------------------------- account gate (1.9.0)
+# Agent 2.4.0 prints what this machine can PROVE about the trading account, and this menu is
+# the layer that has to say something about it. B-125 is the defect being closed: an account
+# refusal used to arrive here as exit 16, the customer was told his licence had moved to
+# another computer, and he went to the wrong self-service page and then to a support ticket
+# for something his own account page solves. Six answers that were one are separated below,
+# each with the step he can take himself (brief S6.5).
+
+# One parser for every key=value stream the Agent writes. activate, refresh, status and
+# account-evidence print the same account_* fields on purpose, so the menu must never have
+# to learn two spellings of one fact.
+function Get-AgentEvidence([string]$Text) {
+  $fields = @{}
+  foreach ($line in ([string]$Text -split "`r?`n")) {
+    $at = $line.IndexOf('=')
+    if ($at -gt 0) { $fields[$line.Substring(0, $at).Trim()] = $line.Substring($at + 1).Trim() }
+  }
+  return $fields
+}
+
+# Runs the Agent and keeps the answer instead of printing it. The evidence block becomes
+# labelled rows below, and dumping the raw stream on top of them would put
+# account_candidate=1|C:\...\MQL5|8000123|42|fresh in front of a Persian customer as his
+# only clue, which is not an answer to anything.
+function Invoke-AgentSilent([string[]]$Arguments) {
+  $launcher = Get-AgentLauncher -Quiet
+  if (-not $launcher) { return '' }
+  $previous = $ErrorActionPreference
+  # A machine that cannot answer exits non-zero with the reason on the same stream. That is
+  # data for the caller here, not a reason to abort the menu.
+  $ErrorActionPreference = 'Continue'
+  try { return (& $launcher.File (@($launcher.Args) + $Arguments) 2>&1 | Out-String) }
+  finally { $ErrorActionPreference = $previous }
+}
+
+# A state word is not a sentence. Each of these says what the menu makes of it, because
+# account_state=stale printed on its own tells a customer nothing at all.
+function Get-AccountStateNote([string]$State) {
+  switch ($State) {
+    'detected'  { return 'the EA reported this account while it was fresh' }
+    'stale'     { return 'the EA here has not reported it recently enough' }
+    'missing'   { return 'no registered folder has written an account file yet' }
+    'ambiguous' { return 'two folders disagree, so neither one is safe to pick' }
+    'unknown'   { return 'the folder named here reports no trading account' }
+    'invalid'   { return 'the account evidence here could not be read' }
+    default     { return '' }
+  }
+}
+
+# The account rows, printed inside whatever frame the caller already opened: the licence
+# detail (item 2) and the evidence screen (item 10) share this, so the two can never
+# disagree about what one state word is worth.
+# Two facts, two rows. What the licence is REGISTERED for and what this machine can PROVE
+# today are kept apart exactly as the Agent keeps them apart (lease_account versus
+# account_login): collapse them and "register your account" becomes the same screen as
+# "you chose the wrong folder", and those are two different pages of the portal.
+function Add-AccountRows($Fields) {
+  $state = [string]$Fields['account_state']
+  if (-not $state) { $state = 'unknown' }
+  $login = [string]$Fields['account_login']
+  $bound = [string]$Fields['lease_account']
+  if ($bound -eq '-') { $bound = '' }
+  $kind = 'WARN'
+  if ($state -eq 'detected' -and $login) { $kind = 'OK' }
+  if ($state -eq 'ambiguous' -or $state -eq 'invalid') { $kind = 'FAIL' }
+  if ($bound) {
+    Ui-Row 'Licence account' $bound ($Cyan + $bound + $NoColor)
+  }
+  else {
+    Ui-Status 'Licence account' 'WARN' 'not bound yet - this licence names no trading account'
+  }
+  if ($login) {
+    Ui-Status 'Detected account' $kind "$login ($state)"
+  }
+  else {
+    Ui-Status 'Detected account' $kind (Get-AccountStateNote $state)
+  }
+  $broker = [string]$Fields['account_broker']
+  if ($broker) { Ui-Row 'Broker' $broker ($Cyan + $broker + $NoColor) }
+  $age = [string]$Fields['account_age']
+  if ($login -and $age -match '^\d+$') { Ui-Row 'Evidence age' "$age s" ($Cyan + "$age s" + $NoColor) }
+  $gate = [string]$Fields['gate_signed']
+  if ($gate -and $gate -ne '-') {
+    # 1 means this lease was signed with the account rule written on it; 0 means the server
+    # said it does not apply. Neither is a fault, so neither is printed red, and - (a server
+    # older than the rule) never reaches this row at all.
+    Ui-Row 'Account rule' $(if ($gate -eq '1') { 'this lease carries the account binding' } else { 'the server says this licence is exempt' }) ''
+  }
+  $held = [string]$Fields['licences']
+  if ($held -match '^\d+$' -and [int]$held -gt 1) {
+    Ui-Status 'Licences here' 'WARN' "$held licences are stored on this machine"
+  }
+  $refusal = [string]$Fields['refusal']
+  if ($refusal) {
+    # The server's own answer outlived the process that received it, so an operator opening
+    # this screen tomorrow reads the same refusal the customer saw at the till.
+    Ui-Status 'Last refusal' 'FAIL' $refusal
+    $why = [string]$Fields['refusal_message']
+    if ($why) { Ui-Row 'Refusal note' $why ($Yellow + $why + $NoColor) }
+  }
+}
+
+# Item 10: what this machine can prove about the trading account, offline. Nothing is sent
+# and nothing is written, so a technician can open it in the middle of an incident without
+# changing the licence (brief S7.2 steps 1-4 belong here, not only inside activation).
+function Show-AccountEvidence {
+  if (-not (Install-Agent)) { return }
+  $text = Invoke-AgentSilent @('account-evidence')
+  $fields = Get-AgentEvidence $text
+  if (-not $fields.Count) {
+    Write-Tag 'FAIL' 'the licence Agent could not read this machine.'
+    return
+  }
+  Write-Host ''
+  Ui-Top
+  Add-AccountRows $fields
+  Ui-Bottom
+  $note = [string]$fields['account_note']
+  if ($note) { Write-Hint $note }
+  $rows = @($text -split "`r?`n" | Where-Object { $_ -like 'account_candidate=*' })
+  if ($rows.Count -gt 0) {
+    Write-Host ''
+    Write-Host ((Find-FaText 'the folders this machine can read an account from:')) -ForegroundColor Cyan
+    foreach ($row in $rows) {
+      $bits = @(([string]$row).Substring('account_candidate='.Length) -split '\|')
+      $who = [string]$bits[2]
+      if (-not $who) { $who = 'no account' }
+      Write-Host ('   ' + [string]$bits[0] + ') ' + [string]$bits[1] + '  ->  ' + $who + '  (' + [string]$bits[3] + ' s, ' + [string]$bits[4] + ')')
+    }
+    if ($rows.Count -gt 1) {
+      Write-Hint 'if two lines disagree, register the folder you trade on (item 3) and pick it here (item 10).'
+    }
+  }
+}
+
+# The broker half of the pair. The server refuses a number with no broker
+# (reason=broker_missing), so a manual entry asks for both halves and says why it is asking.
+function Read-AgentBroker {
+  $b = Read-Host 'broker / server name as MetaTrader shows it (Enter = skip)'
+  return [string]$b
+}
+
+# S7.2 steps 5 and 6, in the menu's own window. The Agent skips its console question when a
+# caller pipes standard input - there is nobody at that stdin - so the control centre is the
+# layer that asks, and it asks BEFORE anything is sent: the number agreed here is the number
+# the licence is enforced against for the whole of its term (B-122).
+# Returns @{ Go; Login; Broker; Terminal }. An empty Login is not "send nothing": it means
+# send what the machine detected and let the server decide (brief S6.1).
+function Read-AgentAccount($Fields, [string]$Text) {
+  $answer = @{ Go = $true; Login = ''; Broker = ''; Terminal = '' }
+  $state = [string]$Fields['account_state']
+  $login = [string]$Fields['account_login']
+  $broker = [string]$Fields['account_broker']
+
+  if ($state -eq 'ambiguous') {
+    # The Agent has already refused to pick (that refusal is exit 19). A folder can be named
+    # here, and a number typed here outranks every folder - step 6 is the customer's own word
+    # against our evidence, and it is the only thing that can resolve a folder list he
+    # recognises and we cannot.
+    Write-Host ''
+    Write-Hint 'this machine cannot tell which MetaTrader folder to read - name one, or type the account number itself.'
+    $rows = @($Text -split "`r?`n" | Where-Object { $_ -like 'account_candidate=*' })
+    foreach ($row in $rows) {
+      $bits = @(([string]$row).Substring('account_candidate='.Length) -split '\|')
+      Write-Host ('   ' + [string]$bits[0] + ') ' + [string]$bits[1] + '  ->  ' + [string]$bits[2])
+    }
+    $pick = Read-Host 'folder number from the list above, or the account number (Enter = stop)'
+    if (-not $pick) { $answer.Go = $false; return $answer }
+    $index = 0
+    if (([int]::TryParse($pick, [ref]$index)) -and ($index -ge 1) -and ($index -le $rows.Count)) {
+      $hit = @($rows | Where-Object { $_ -like ('account_candidate=' + $index + '|*') } | Select-Object -First 1)
+      if (-not $hit) {
+        Write-Tag 'WARN' 'that number is not in the list - nothing was chosen.'
+        $answer.Go = $false
+        return $answer
+      }
+      $answer.Terminal = ([string]$hit[0] -split '\|')[1]
+      return $answer
+    }
+    # An account number is four digits or more; a folder index never is. Anything shorter,
+    # or anything with letters in it, is refused here rather than sent: a typo bound to the
+    # licence stays bound to it for the whole of the paid term (B-122).
+    if ($pick -match '^\d{4,}$') {
+      $answer.Login = [string]$pick
+      if (-not $broker) { $answer.Broker = Read-AgentBroker }
+      return $answer
+    }
+    Write-Tag 'WARN' 'that is neither a folder number from the list nor an account number - nothing was chosen.'
+    $answer.Go = $false
+    return $answer
+  }
+
+  if (-not $login) {
+    # Nothing was detected. The account may already be registered on the portal - which is
+    # the state the gate exists to encourage - and stopping here would be this menu deciding
+    # a question the server answers better. So say what will happen, and let him choose.
+    Write-Host ''
+    Write-Tag 'WARN' (Get-AccountStateNote $state)
+    $a = Read-Default 'no account was detected on this machine - type the account number yourself? (y/n)' 'n'
+    if ($a -ne 'y') {
+      Write-Hint 'the licence is kept on this machine; the hourly check will activate it as soon as the account is registered.'
+      return $answer
+    }
+    $typed = Read-Host 'trading account number as MetaTrader shows it'
+    if (-not $typed) {
+      Write-Tag 'WARN' 'no number was typed - the licence server will answer for this machine.'
+      return $answer
+    }
+    $answer.Login = [string]$typed
+    if (-not $broker) { $answer.Broker = Read-AgentBroker }
+    return $answer
+  }
+
+  Write-Host ''
+  $ok = Read-Default "this licence will be bound to account $login - is that correct? (y/n)" 'y'
+  if ($ok -eq 'y') { return $answer }
+  $typed = Read-Host 'the account number to use instead (Enter = stop, nothing is sent)'
+  if (-not $typed) { $answer.Go = $false; return $answer }
+  $answer.Login = [string]$typed
+  if (-not $broker) { $answer.Broker = Read-AgentBroker }
+  return $answer
+}
+
+# The one place the four account answers are written, because the same refusal arrives from
+# activate, from refresh and from the bootstrap retry, and three copies of four sentences is
+# how two of them end up disagreeing. B-125 is the rule this enforces: an account problem is
+# never described as a device problem. Returns $true when it spoke, so the caller can leave
+# everything else to the default branch.
+function Write-AccountGateNote([int]$Code) {
+  switch ($Code) {
+    14 {
+      Write-Tag 'FAIL' 'activation stopped on this machine - nothing was sent to the licence server.'
+      Write-Hint 'the line above names the account and the reason; the account evidence (item 10) shows what this machine can read.'
+      return $true
+    }
+    17 {
+      Write-Tag 'FAIL' 'this licence has no trading account on record, so the server will not sign a lease that can open new trades.'
+      Write-Hint 'register the account on your MAPSIM account page, then refresh it here (item 4) - the serial stays on this machine, you do not need it again.'
+      Write-Hint 'nothing was spent and nothing was locked: the licence itself is unchanged while it waits.'
+      return $true
+    }
+    18 {
+      Write-Tag 'FAIL' 'the account this licence is bound to is not the one this MetaTrader is running on.'
+      Write-Hint 'check which folder you trade on (item 10); if you really moved to another account, change it yourself on your account page - one change per paid term.'
+      Write-Hint 'this is not a device problem, so there is nothing for support to move. The current lease keeps working until its own expiry.'
+      return $true
+    }
+    19 {
+      Write-Tag 'FAIL' 'two MetaTrader folders on this machine report different accounts, so nothing could be chosen safely.'
+      Write-Hint 'register the folder you trade on (item 3), or run the account evidence (item 10) and pick one of them.'
+      return $true
+    }
+  }
+  return $false
 }
 
 # Ask the customer for the MQL5 folder: a number from the list this machine can
@@ -2092,7 +2441,39 @@ function Activate-Agent {
   # put the licence into the process command line, which every other program on
   # this machine can read and which Windows copies into its process-creation
   # logging; a clipboard step would put it somewhere the user cannot see either.
-  $code = Invoke-Agent @('activate') -Stdin $serial
+  # Step 1-4 of S7.2 happen here, before the serial is spent: the account this machine can
+  # prove is read offline, shown, and agreed. Running the activation to find out what the
+  # machine would report is precisely how B-123 bound a licence to whichever snapshot.json
+  # had been touched last, and B-122 let it through.
+  $evText = Invoke-AgentSilent @('account-evidence')
+  $ev = Get-AgentEvidence $evText
+  if ($ev.Count) {
+    Write-Host ''
+    Ui-Top
+    Add-AccountRows $ev
+    Ui-Bottom
+    $evNote = [string]$ev['account_note']
+    if ($evNote) { Write-Hint $evNote }
+  }
+  $choice = Read-AgentAccount $ev $evText
+  if (-not $choice.Go) {
+    Write-Tag 'WARN' 'nothing was sent to the licence server - the licence was not changed.'
+    return
+  }
+  $call = @('activate', '--yes')
+  if ($choice.Login) { $call += @('--login', $choice.Login) }
+  if ($choice.Broker) { $call += @('--broker', $choice.Broker) }
+  if ($choice.Terminal) { $call += @('--terminal', $choice.Terminal) }
+  # --yes is not a shortcut around the agreement: the question was just asked in this window,
+  # in the customer's own language, and the Agent skips its console prompt for a piped stdin
+  # anyway. Passing it records that a person was asked on the command that carries the
+  # consequence.
+  #
+  # The account number travels as an argument while the serial travels as a pipe, and the
+  # difference is deliberate: the serial is the credential every other process on this
+  # machine can read out of a command line, whereas this number was just printed on the
+  # screen, is stored in the clear inside the lease, and is what he types into the portal.
+  $code = Invoke-Agent $call -Stdin $serial
   $serial = $null
   switch ($code) {
     0  { Write-Tag 'OK' 'the serial was accepted by the licence server.' }
@@ -2100,9 +2481,12 @@ function Activate-Agent {
     11 { Write-Tag 'FAIL' 'this serial was already used - ask support to move it to this machine.' }
     12 { Write-Tag 'FAIL' 'this machine could not be identified - send the device identity (item 6) to support.' }
     13 { Write-Tag 'FAIL' 'the licence server could not be reached - check the internet and try again.' }
-    14 { Write-Tag 'FAIL' 'the server refused the activation - the reason is printed above.' }
+    14 { $null = Write-AccountGateNote 14 }
     15 { Write-Tag 'FAIL' 'this licence is revoked or suspended - contact support.' }
     16 { Write-Tag 'FAIL' 'this licence belongs to another machine - ask support to move it.' }
+    17 { $null = Write-AccountGateNote 17 }
+    18 { $null = Write-AccountGateNote 18 }
+    19 { $null = Write-AccountGateNote 19 }
     default { Write-Tag 'FAIL' "activation failed (code $code)." }
   }
   if ($code -eq 0) {
@@ -2128,15 +2512,24 @@ function Activate-Agent {
     else {
       Write-Tag 'WARN' 'the licence could not be read back - open the licence detail (item 2).'
     }
-    # The renewal only happens if something runs it. Installed here, once the state
-    # is known to be good, and pointed at whatever actually runs the Agent.
-    $null = Sync-AgentTask
     Write-Host ''
     Write-Hint 'next, in MetaTrader 5:'
     Write-Hint '  1  open the chart you trade on'
     Write-Hint '  2  attach Mapsim_Assistance_Bot and allow DLL imports'
     # The same serial now covers the dashboard: it reads the same lease.
     Write-Hint 'the same serial opens the dashboard - start it from the main menu (2).'
+  }
+  # S7.4: the hourly check is installed whatever the activation did, because the refusal this
+  # release produces on purpose - ACCOUNT_REQUIRED - is exactly the state that has to retry
+  # by itself. The serial is kept (B-124), the account may be registered an hour from now,
+  # and the next run binds the licence without anyone touching this machine. Installing the
+  # task only after a success would leave the one machine that has to wait with nothing
+  # waiting for it, and the sentence below says "checks", never "activated".
+  if (Sync-AgentTask -Quiet) {
+    Write-Hint 'this machine now checks the licence every hour by itself.'
+  }
+  else {
+    Write-Hint 'automatic refresh is not installed on this machine - item 7 turns it on.'
   }
 }
 
@@ -2154,14 +2547,26 @@ function Update-AgentLease {
     }
     13 { Write-Tag 'FAIL' 'the licence server could not be reached - check the internet.'
          Write-Hint 'the Expert keeps working while the current lease lasts.' }
+    14 { $null = Write-AccountGateNote 14 }
     15 { Write-Tag 'FAIL' 'this licence is revoked or suspended - contact support.' }
     16 { Write-Tag 'FAIL' 'this licence belongs to another machine - ask support to move it.' }
+    17 { $null = Write-AccountGateNote 17 }
+    18 { $null = Write-AccountGateNote 18 }
+    19 { $null = Write-AccountGateNote 19 }
     10 { Write-Tag 'FAIL' 'no serial is stored here - the licence was removed on this machine.'
          Write-Hint 'activate it again (item 1) with the serial you bought; the device is already registered, so it reuses it.' }
     11 { Write-Tag 'FAIL' 'this serial has already been consumed - use the licence you own, or contact support.' }
     12 { Write-Tag 'FAIL' 'this machine was refused by the licence server - send the device identity (item 6) to support.' }
     default { Write-Tag 'FAIL' "refresh failed (code $code)." }
   }
+  # 1.9.0 (B-124): a refused refresh is the retry, not the end of it. Agent 2.4.0 keeps the
+  # serial when the server refuses an activation, and a refresh with a serial and no lease
+  # runs the activation again - so registering the account on the portal and pressing this
+  # item once is the whole repair. Nothing here asks him for the purchase mail.
+  if (($code -eq 17 -or $code -eq 18 -or $code -eq 19 -or $code -eq 14) -and (Test-Path $AgentLeaseFile)) {
+    Write-Hint 'nothing was lost: fix the account and refresh again (item 4) - the serial is not asked for a second time.'
+  }
+  if ($code -eq 17 -or $code -eq 18 -or $code -eq 19 -or $code -eq 14) { $null = Sync-AgentTask -Quiet }
 }
 
 function Test-AgentLease {
@@ -2345,6 +2750,14 @@ function Protect-DeviceIdentity([scriptblock]$Action) {
 
 function Remove-AgentLease {
   if (-not (Test-Path $AgentLeaseFile)) { Write-Tag 'WARN' 'this machine has no licence to remove.'; return }
+  # S7.5: one machine can now hold more than one licence serial, and removal destroys the
+  # sealed state of all of them. The count is printed, never a serial - an operator about to
+  # wipe a box has to know a second licence is in there before he does it.
+  $held = [string](Get-AgentFields)['licences']
+  if ($held -match '^\d+$' -and [int]$held -gt 1) {
+    Write-Tag 'WARN' "$held licences are stored on this machine - removing the licence clears all of them."
+    Write-Hint 'the serials are not lost: they are the ones the shop sent you.'
+  }
   $a = Read-Default 'remove the licence from this machine? the Expert stops trading and the dashboard closes with it (y/n)' 'n'
   if ($a -ne 'y') { Write-Tag 'WARN' 'cancelled - the licence was not touched.'; return }
   Protect-DeviceIdentity { $null = Invoke-Agent @('uninstall') }
@@ -5948,7 +6361,11 @@ function Invoke-AgentBootstrap {
     if ((Get-AgentTerminalCount) -eq 0) { $null = Register-AgentTerminal '' }
     $null = Sync-AgentTask -Quiet
     $code = Invoke-Agent @('refresh')
-    if ($code -ne 0) { Write-Tag 'WARN' "the licence could not be refreshed (code $code) - the current lease keeps working." }
+    # An account refusal is not "could not be refreshed": the bootstrap runs unattended, and
+    # the one sentence worth printing there is the step that makes the next attempt work.
+    if (-not (Write-AccountGateNote $code) -and $code -ne 0) {
+      Write-Tag 'WARN' "the licence could not be refreshed (code $code) - the current lease keeps working."
+    }
   }
   if (-not (Get-EaInstalledVersion)) {
     Write-Host ''

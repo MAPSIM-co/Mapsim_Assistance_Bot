@@ -64,7 +64,7 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # agent on that same machine calls ACTIVE. The control center is the part that
 # updates itself, so it is the place that can still tell a customer which of the two
 # programs to update - and that nothing on the licence server is locked.
-MENU_VERSION=1.8.0
+MENU_VERSION=1.9.0
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -1503,6 +1503,244 @@ agent_link() {
   return 1
 }
 
+# ------------------------------------------------------------ account gate (1.9.0)
+# The Windows menu prints the same sentences; this one may differ only in the item
+# numbers it cites, because its own licence submenu is numbered differently. The
+# evidence screen is offline on purpose: a technician must be able to read it during
+# an outage, and B-124 is exactly what happens when he cannot (brief S7.2).
+
+account_state_note() {
+  case "$1" in
+    detected)  printf 'the EA reported this account while it was fresh' ;;
+    stale)     printf 'the EA here has not reported it recently enough' ;;
+    missing)   printf 'no registered folder has written an account file yet' ;;
+    ambiguous) printf 'two folders disagree, so neither one is safe to pick' ;;
+    unknown)   printf 'the folder named here reports no trading account' ;;
+    invalid)   printf 'the account evidence here could not be read' ;;
+  esac
+}
+
+# account_rows <agent output> - two facts, two rows. What the licence is REGISTERED
+# for (lease_account) and what this machine can PROVE right now (account_login) are
+# kept apart exactly as the Agent keeps them apart; merged into one line, "register
+# your account" and "you chose the wrong folder" become the same screen, and they are
+# two different pages of the portal (B-122, B-125).
+account_rows() {
+  astate=$(license_field "$1" account_state)
+  alogin=$(license_field "$1" account_login)
+  abound=$(license_field "$1" lease_account)
+  abroker=$(license_field "$1" account_broker)
+  aage=$(license_field "$1" account_age)
+  arule=$(license_field "$1" gate_signed)
+  aheld=$(license_field "$1" licences)
+  arefusal=$(license_field "$1" refusal)
+  arefnote=$(license_field "$1" refusal_message)
+  [ "$abound" = "-" ] && abound=""
+  [ -z "$astate" ] && astate=unknown
+  akind=WARN
+  if [ "$astate" = detected ] && [ -n "$alogin" ]; then akind=OK; fi
+  case "$astate" in ambiguous|invalid) akind=FAIL ;; esac
+
+  if [ -n "$abound" ]; then
+    ui_row "Licence account" "$abound" "${CYAN}$abound${NC}"
+  else
+    ui_status "Licence account" WARN "not bound yet - this licence names no trading account"
+  fi
+  if [ -n "$alogin" ]; then
+    ui_status "Detected account" "$akind" "$alogin ($astate)"
+  else
+    ui_status "Detected account" "$akind" "$(account_state_note "$astate")"
+  fi
+  if [ -n "$abroker" ]; then
+    ui_row "Broker" "$abroker" "${CYAN}$abroker${NC}"
+  fi
+  case "$aage" in
+    ''|*[!0-9]*) ;;
+    *) [ -n "$alogin" ] && ui_row "Evidence age" "$aage s" "${CYAN}$aage s${NC}" ;;
+  esac
+  case "$arule" in
+    1) ui_row "Account rule" "this lease carries the account binding" "${CYAN}this lease carries the account binding${NC}" ;;
+    0) ui_row "Account rule" "the server says this licence is exempt" "${CYAN}the server says this licence is exempt${NC}" ;;
+  esac
+  case "$aheld" in
+    ''|*[!0-9]*) aheld=0 ;;
+  esac
+  if [ "$aheld" -gt 1 ]; then
+    ui_status "Licences here" WARN "$aheld licences are stored on this machine"
+  fi
+  if [ -n "$arefusal" ]; then
+    # The server's answer outlived the process that received it, so an operator
+    # opening this screen tomorrow reads the same refusal the customer saw at the till.
+    ui_status "Last refusal" FAIL "$arefusal"
+    if [ -n "$arefnote" ]; then
+      ui_row "Refusal note" "$arefnote" "${YELLOW}$arefnote${NC}"
+    fi
+  fi
+}
+
+# account_gate_note CODE - the one place the four account answers are written, so
+# activate, refresh and the bootstrap retry cannot drift apart. B-125 is the rule:
+# an account problem is never described as a device problem. Returns 0 when it spoke.
+account_gate_note() {
+  case "$1" in
+    14)
+      msg_problem "activation stopped on this machine - nothing was sent to the licence server."
+      echo "the line above names the account and the reason; the account evidence (item 13) shows what this machine can read."
+      return 0 ;;
+    17)
+      msg_problem "this licence has no trading account on record, so the server will not sign a lease that can open new trades."
+      echo "register the account on your MAPSIM account page, then refresh it here (item 7) - the serial stays on this machine, you do not need it again."
+      echo "nothing was spent and nothing was locked: the licence itself is unchanged while it waits."
+      return 0 ;;
+    18)
+      msg_problem "the account this licence is bound to is not the one this MetaTrader is running on."
+      echo "check which folder you trade on (item 13); if you really moved to another account, change it yourself on your account page - one change per paid term."
+      echo "this is not a device problem, so there is nothing for support to move. The current lease keeps working until its own expiry."
+      return 0 ;;
+    19)
+      msg_problem "two MetaTrader folders on this machine report different accounts, so nothing could be chosen safely."
+      echo "register the folder you trade on (item 6), or run the account evidence (item 13) and pick one of them."
+      return 0 ;;
+  esac
+  return 1
+}
+
+# account_candidates <agent output> - the folder list, one line each.
+account_candidates() {
+  printf '%s\n' "$1" | grep '^account_candidate=' || true
+}
+
+account_candidate_line() {
+  rest=${1#account_candidate=}
+  who=$(printf '%s' "$rest" | cut -d'|' -f3)
+  [ -z "$who" ] && who="no account"
+  printf '   %s) %s  ->  %s  (%s s, %s)\n' \
+    "$(printf '%s' "$rest" | cut -d'|' -f1)" \
+    "$(printf '%s' "$rest" | cut -d'|' -f2)" \
+    "$who" \
+    "$(printf '%s' "$rest" | cut -d'|' -f4)" \
+    "$(printf '%s' "$rest" | cut -d'|' -f5)"
+}
+
+# Item 13: what this machine can prove about the trading account. Nothing is sent and
+# nothing is written, so it is safe to open in the middle of an incident.
+agent_evidence_show() {
+  agent_install || return
+  evout=$(agent_invoke account-evidence 2>&1) || true
+  if [ -z "$evout" ]; then
+    msg_problem "the licence Agent could not read this machine."
+    return
+  fi
+  echo ""
+  ui_top
+  account_rows "$evout"
+  ui_bottom
+  anote=$(license_field "$evout" account_note)
+  [ -n "$anote" ] && echo "hint: $anote"
+  cands=$(account_candidates "$evout")
+  if [ -n "$cands" ]; then
+    echo ""
+    echo "the folders this machine can read an account from:"
+    oldifs=$IFS; IFS='
+'
+    for line in $cands; do
+      account_candidate_line "$line"
+    done
+    IFS=$oldifs
+    if [ "$(printf '%s\n' "$cands" | grep -c .)" -gt 1 ]; then
+      echo "if two lines disagree, register the folder you trade on (item 6) and pick it here (item 13)."
+    fi
+  fi
+}
+
+# agent_account_ask <account-evidence output> - S7.2 steps 5 and 6 in the menu's own
+# window. Sets ACCT_GO / ACCT_LOGIN / ACCT_BROKER / ACCT_TERMINAL. An empty login is
+# not "send nothing": it means send what the machine detected and let the server
+# decide, because an already registered pair passes even when this machine reports
+# nothing (brief S6.1) - blocking here would be this menu answering a server question.
+agent_account_ask() {
+  ACCT_GO=1
+  ACCT_LOGIN=""
+  ACCT_BROKER=""
+  ACCT_TERMINAL=""
+  astate=$(license_field "$1" account_state)
+  alogin=$(license_field "$1" account_login)
+  abroker=$(license_field "$1" account_broker)
+  cands=$(account_candidates "$1")
+
+  if [ "$astate" = ambiguous ]; then
+    # The Agent has already refused to pick (that refusal is exit 19). A folder can be
+    # named here, and a number typed here outranks every folder - the customer's own
+    # word against our evidence is the only thing that resolves a list we cannot read.
+    echo ""
+    echo "this machine cannot tell which MetaTrader folder to read - name one, or type the account number itself."
+    if [ -n "$cands" ]; then
+      oldifs=$IFS; IFS='
+'
+      for line in $cands; do
+        account_candidate_line "$line"
+      done
+      IFS=$oldifs
+    fi
+    pick=$(ask "folder number from the list above, or the account number (Enter = stop)")
+    if wants_back "$pick"; then ACCT_GO=0; return; fi
+    if [ -z "$pick" ]; then ACCT_GO=0; return; fi
+    # A number that names a row of this list is a folder choice; four digits or more that
+    # names nothing is the account he is insisting on with his own hands. Anything else is
+    # refused out loud, because a typo sent to the server is bound to the licence for the
+    # whole of the paid term (B-122), and the folder index and the account number are both
+    # plain digits - the length of the list is the only thing that tells them apart.
+    digits=0
+    case "$pick" in ''|*[!0-9]*) ;; *) digits=1 ;; esac
+    count=$(printf '%s\n' "$cands" | grep -c .)
+    if [ "$digits" = 1 ] && [ "${#pick}" -le 3 ] && [ "$pick" -ge 1 ] && [ "$pick" -le "$count" ]; then
+      hit=$(printf '%s\n' "$cands" | grep "^account_candidate=$pick|" || true)
+      if [ -n "$hit" ]; then
+        ACCT_TERMINAL=$(printf '%s' "${hit#account_candidate=}" | cut -d'|' -f2)
+        return
+      fi
+    fi
+    if [ "$digits" = 1 ] && [ "${#pick}" -ge 4 ]; then
+      ACCT_LOGIN="$pick"
+      if [ -z "$abroker" ]; then ACCT_BROKER=$(ask "broker / server name as MetaTrader shows it (Enter = skip)"); fi
+      return
+    fi
+    msg_problem "that is neither a folder number from the list nor an account number - nothing was chosen."
+    ACCT_GO=0
+  fi
+
+  if [ -z "$alogin" ]; then
+    echo ""
+    msg_problem "$(account_state_note "$astate")"
+    a=$(ask_default "n" "no account was detected on this machine - type the account number yourself? (y/n)")
+    if wants_back "$a"; then ACCT_GO=0; return; fi
+    if [ "$a" != "y" ] && [ "$a" != "Y" ]; then
+      echo "the licence is kept on this machine; the hourly check will activate it as soon as the account is registered."
+      return
+    fi
+    typed=$(ask "trading account number as MetaTrader shows it")
+    if [ -z "$typed" ]; then
+      msg_problem "no number was typed - the licence server will answer for this machine."
+      return
+    fi
+    ACCT_LOGIN="$typed"
+    if [ -z "$abroker" ]; then ACCT_BROKER=$(ask "broker / server name as MetaTrader shows it (Enter = skip)"); fi
+    return
+  fi
+
+  echo ""
+  ok=$(ask_default "y" "this licence will be bound to account $alogin - is that correct? (y/n)")
+  if wants_back "$ok"; then ACCT_GO=0; return; fi
+  if [ "$ok" = "y" ] || [ "$ok" = "Y" ]; then return; fi
+  typed=$(ask "the account number to use instead (Enter = stop, nothing is sent)")
+  if [ -z "$typed" ]; then
+    ACCT_GO=0
+    return
+  fi
+  ACCT_LOGIN="$typed"
+  if [ -z "$abroker" ]; then ACCT_BROKER=$(ask "broker / server name as MetaTrader shows it (Enter = skip)"); fi
+}
+
 agent_activate() {
   agent_install || return
   if [ ! -f "$AGENT_LEASE" ]; then
@@ -1532,7 +1770,38 @@ agent_activate() {
   # reaches them survives the installation that used it. cmd_activate reads
   # standard input whenever --serial is absent, so nothing is lost by asking the
   # way the Agent already answers.
-  printf '%s\n' "$serial" | agent_invoke activate
+  # Steps 1-4 of S7.2 happen here, before the serial is spent: what this machine can
+  # prove about the trading account is read offline, shown, and agreed. Running the
+  # activation to find out what the machine would report is precisely how B-123 bound a
+  # licence to whichever snapshot.json had been touched last, and B-122 let it through.
+  evout=$(agent_invoke account-evidence 2>&1) || true
+  if [ -n "$evout" ]; then
+    echo ""
+    ui_top
+    account_rows "$evout"
+    ui_bottom
+    evnote=$(license_field "$evout" account_note)
+    [ -n "$evnote" ] && echo "hint: $evnote"
+  fi
+  agent_account_ask "$evout"
+  if [ "${ACCT_GO:-1}" -ne 1 ]; then
+    msg_problem "nothing was sent to the licence server - the licence was not changed."
+    return
+  fi
+  # --yes is not a shortcut around the agreement: the question was just asked in this
+  # window, and the Agent skips its console prompt for a piped stdin anyway. Passing it
+  # records that a person was asked on the command that carries the consequence.
+  #
+  # The account number travels as an argument while the serial travels as a pipe, and
+  # the difference is deliberate: the serial is the credential every other process on
+  # this machine can read out of /proc/<pid>/cmdline, whereas this number was just
+  # printed on the screen, is stored in the clear inside the lease, and is what he
+  # types into the portal.
+  set -- activate --yes
+  [ -n "$ACCT_LOGIN" ] && set -- "$@" --login "$ACCT_LOGIN"
+  [ -n "$ACCT_BROKER" ] && set -- "$@" --broker "$ACCT_BROKER"
+  [ -n "$ACCT_TERMINAL" ] && set -- "$@" --terminal "$ACCT_TERMINAL"
+  printf '%s\n' "$serial" | agent_invoke "$@"
   code=$?
   serial=""
   AGENT_SUMMARY=""
@@ -1545,11 +1814,24 @@ agent_activate() {
     11) echo "this serial was already used - ask support to move it to this machine." ;;
     12) echo "this machine could not be identified - send the device identity to support." ;;
     13) echo "the licence server could not be reached - check the internet and try again." ;;
-    14) echo "the server refused the activation - read the message above." ;;
+    14) account_gate_note 14 ;;
     15) echo "this licence is revoked or suspended." ;;
     16) echo "this licence belongs to another machine - ask support to move it." ;;
+    17) account_gate_note 17 ;;
+    18) account_gate_note 18 ;;
+    19) account_gate_note 19 ;;
     *) echo "activation failed (code $code)." ;;
   esac
+  # S7.4: the hourly check is what turns "register the account on the website" into a
+  # licence that works, so a refused activation must not leave the machine with nothing
+  # waiting for it. Nothing is installed here that item 10 does not already own - the
+  # menu only says out loud whether the schedule exists, and never claims a success it
+  # did not read back.
+  if agent_timer_installed; then
+    echo "this machine checks the licence every hour by itself."
+  else
+    echo "automatic refresh is not installed on this machine - item 10 turns it on."
+  fi
 }
 
 agent_refresh() {
@@ -1562,8 +1844,13 @@ agent_refresh() {
        # Renewal must reach the dashboard too, or it would expire before the EA.
        dashboard_login_sync quiet || true ;;
     13) echo "the licence server could not be reached - check the internet." ;;
+    14) account_gate_note 14 ;;
     15) echo "this licence is revoked or suspended." ;;
     16) echo "this licence belongs to another machine." ;;
+    17|18|19)
+      account_gate_note "$code"
+      echo "nothing was lost: fix the account and refresh again (item 7) - the serial is not asked for a second time."
+      ;;
     *) echo "refresh failed (code $code)." ;;
   esac
 }
@@ -1738,6 +2025,16 @@ agent_remove() {
     echo "this machine has no licence to remove."
     return
   fi
+  # S7.5: one uninstall closes every serial stored under this device id, and the
+  # customer has to hear that before he agrees - not afterwards. The numbers are read
+  # from the Agent, never guessed, and a machine that cannot answer simply says nothing.
+  rout=$(agent_quiet status) || true
+  rheld=$(license_field "$rout" licences)
+  case "$rheld" in ''|*[!0-9]*) rheld=0 ;; esac
+  if [ "$rheld" -gt 1 ]; then
+    msg_problem "$rheld licences are stored on this machine - this item removes them together."
+    echo "the serials are not lost: they are the ones the shop sent you."
+  fi
   a=$(ask_default "n" "remove the licence from this machine? the Expert stops trading (y/n)")
   if wants_back "$a"; then
     echo "back."
@@ -1782,10 +2079,12 @@ menu_license() {
     ui_item 10 "Automatic refresh on / off"
     ui_item 11 "Remove the licence from this machine"
     ui_item 12 "Enter an old dashboard licence (only if support sent one)"
+    ui_head "Trading account - what this machine can prove"
+    ui_item 13 "Show the trading account this machine sees (offline)"
     ui_sep
     ui_item 0 "Back to the main menu"
     ui_bottom
-    printf '\n%s' "${CYAN}choose 0-12 (0 = back):${NC} "
+    printf '\n%s' "${CYAN}choose 0-13 (0 = back):${NC} "
     if ! IFS= read -r c; then
       echo ""
       exit 0
@@ -1804,7 +2103,8 @@ menu_license() {
       10) agent_schedule ;;
       11) agent_remove ;;
       12) menu_license_enter ;;
-      *) echo "please choose 0-12." ;;
+      13) agent_evidence_show ;;
+      *) echo "please choose 0-13." ;;
     esac
     printf '%s' "${CYAN}Press Enter to continue...${NC}"
     IFS= read -r _ || { echo ""; exit 0; }
@@ -1913,8 +2213,31 @@ license_rows() {
     ui_status "Refresh" WARN "not scheduled - item 10 turns it on"
   fi
 
+  # 1.9.0: the two account rows, from the same status answer that produced the state
+  # word above. A licence that reads ACTIVE while carrying no account is the exact case
+  # B-122 shipped, and until now nothing on this screen said so.
+  account_rows "$lout"
+
   ui_sep
-  if [ ! -f "$AGENT_LEASE" ]; then
+  # A stored refusal outranks everything the lease says. The customer who was refused at
+  # the till comes back tomorrow and finds an ACTIVE lease (nothing was spent) and no
+  # trace of why - B-124. The Agent keeps the refusal inside device.json and status
+  # prints it, so the server's answer survives the process that received it.
+  lrefusal=$(license_field "$lout" refusal)
+  lrefnote=$(license_field "$lout" refusal_message)
+  if [ -n "$lrefusal" ]; then
+    case "$lrefusal" in
+      ACCOUNT_REQUIRED)
+        ui_status "Next step" FAIL "this licence has no trading account on record - register it on your MAPSIM account page, then refresh (item 7); the serial stays on this machine and nothing was spent" ;;
+      ACCOUNT_MISMATCH)
+        ui_status "Next step" FAIL "the account this licence is bound to is not the one this MetaTrader runs on - check it (item 13) and change it yourself on your account page if you moved; this is not a device problem" ;;
+      ACCOUNT_AMBIGUOUS)
+        ui_status "Next step" WARN "two MetaTrader folders on this machine report different accounts - pick one (item 13) before activating, or the licence may bind to the wrong number" ;;
+    esac
+    if [ -n "$lrefnote" ]; then
+      ui_row "Refusal note" "$lrefnote" "${YELLOW}$lrefnote${NC}"
+    fi
+  elif [ ! -f "$AGENT_LEASE" ]; then
     ui_status "Next step" WARN "activate the Expert first - item 4 asks for the serial"
   elif [ "$lstate" = GRACE ]; then
     ui_status "Next step" WARN "the licence has expired - it still works for a few days, renew it now"

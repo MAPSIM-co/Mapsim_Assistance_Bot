@@ -46,12 +46,12 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.8\.0' "$SRC"
-check $? "menu version is 1.8.0"
+grep -q '^MENU_VERSION=1\.9\.0' "$SRC"
+check $? "menu version is 1.9.0"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.8\.0'" "$PS1_SRC"
+grep -q "'1\.9\.0'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
 # Menu box graphics regression (1.7.4): the group heading pads to the full frame
 # (it used to be 79 - 3, one column short) and ui_row clamps over-wide values.
@@ -134,10 +134,21 @@ bad=$(printf '%s\n' "$live" | grep -cE '(activate|refresh) +--serial')
 check $([ "$bad" = "0" ] && echo 0 || echo 1) "the serial is never an argument ($bad line(s) left)"
 bad=$(printf '%s\n' "$live" | grep -c 'MAPSIM_SERIAL')
 check $([ "$bad" = "0" ] && echo 0 || echo 1) "the serial is never parked in the environment ($bad left)"
-printf '%s\n' "$live" | grep -qF 'agent_invoke activate'
+# 1.9.0: activation now asks which trading account the licence will be bound to before
+# the serial is spent, so the argument list is built with set -- instead of being a
+# literal. The property these two lines guard has not moved: the serial still reaches
+# the Agent on standard input only, and the list that is allowed to carry the account
+# arguments must start without any credential in it.
+printf '%s\n' "$live" | grep -qF 'set -- activate --yes'
 check $? "the menu still calls activate"
-printf '%s\n' "$live" | grep -qF '| agent_invoke activate'
+printf '%s\n' "$live" | grep -qF '| agent_invoke "$@"'
 check $? "the serial is piped to the Agent on stdin"
+bad=$(printf '%s\n' "$live" | grep -cE 'set -- "\$@" --serial')
+check $([ "$bad" = "0" ] && echo 0 || echo 1) "the built argument list never grows a serial ($bad line(s))"
+printf '%s\n' "$live" | grep -qF 'account_rows "$evout"'
+check $? "activation shows the account evidence before the serial is sent"
+printf '%s\n' "$live" | grep -qF 'agent_account_ask "$evout"'
+check $? "activation asks for agreement before the serial is sent"
 grep -qF 'serial=""' "$SRC"
 check $? "the shell drops its own copy of the serial afterwards"
 
