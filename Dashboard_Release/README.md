@@ -471,10 +471,11 @@ that archive, and copies:
 - `sqlite3.dll` → `MQL5/Libraries/`
 - alert sounds → `MQL5/Files/Mapsim_Assistance_Bot/Sounds/`
 
-**Which Expert build (menu 1.7.3).** Four compiled CPU targets are listed in
+**Which Expert build (menu 1.9.0).** Four compiled CPU targets are listed in
 `Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env`:
-`x64-regular`, `avx`, `avx2`, and `avx512`. The catalogue records actual EA **24.0.47**;
-product delivery tag **v24.0.50** does not change that version.
+`x64-regular`, `avx`, `avx2`, and `avx512`. The catalogue records actual EA **24.0.48**;
+product delivery tags (**v24.0.50** through **v24.0.62**) do not change that version, and the
+published tag `v24.0.48` names an older change set, not this EA build.
 The default and `best` choose the highest target with verified requirements.
 Windows checks OS-enabled AVX flags and FMA independently; Linux intersects
 logical-CPU flags and macOS checks individual `sysctl` capabilities. Unknown

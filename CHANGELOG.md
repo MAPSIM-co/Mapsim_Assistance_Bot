@@ -4,6 +4,65 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.62] - 2026-12-11
+
+### Changed
+- **The build catalogue now says what the repository actually holds: EA code `24.0.48`.**
+  The owner committed four recompilations in `c33591f` (`x64-regular` 773,130 → 776,468 B,
+  `avx` 777,084 → 780,802 B, `avx2` 774,560 → 778,100 B, `avx512` 774,820 → 777,182 B)
+  and left `index.json` and `targets.env` behind, so the shop still published
+  **24.0.47** and every one of the four builds failed its own recorded size. That is not
+  only a stale number: `product_bundle.read_entry()` refuses the portable build unless the
+  manifest digest and byte count match the file, so a correct catalogue is what stands
+  between the repository and a customer downloading nothing.
+  `Tools/ea-builds.ps1 -Mode Verify` was run before anything else and said so:
+  `catalogue check failed: 5 problem(s), 0 warning(s).` - four size mismatches plus
+  "the packaged Expert is not the x64-regular build".
+- Regenerated with `Tools\ea-builds.ps1 -Mode Sync -ExpertVersion 24.0.48`. New digests:
+  `x64-regular` e2d2128f2c0f…, `avx` cc5204383725…, `avx2` a0266f304424…,
+  `avx512` 98c263f62212… (full values in `index.json`, same rows in `targets.env`).
+- **The binaries were checked against the version claim instead of taken on trust.** Each
+  of the four files carries `24.48` exactly once, as UTF-16LE, in its compiled property
+  table, and no other version string; the previous `x64-regular` blob at `99031a8` carries
+  `24.47` and not `24.48`. And `avx512/Mapsim_Assistance_Bot.ex5` is byte-identical to the
+  file in the owner's own terminal at `…\MQL5\Experts\Mapsim_Assistance_Bot\` written
+  2026-12-11 19:21:33 - the same compilation run, not a re-copy of an older build.
+  A checksum still cannot prove compiler settings; that boundary is unchanged.
+- **`v24.0.48` is not this release's tag, and it was not moved.** That published tag names
+  `ac91da9`, the 2026-12-09 change set that introduced the four-target layout, while EA code
+  version 24.0.48 only exists from `c33591f` onwards: the product delivery channel and the
+  MQL code channel crossed. Rewriting the tag would move an address that install records and
+  release notes already point at, so this change set is tagged `v24.0.62` and `v24.0.48`
+  stays where it is. Nothing in the update path depends on an Expert tag: both menus resolve
+  `main` to a commit, read `targets.env` there, and download that archive.
+- **Harness pins.** `Tools/test_menu_170.ps1` and `Tools/test_menu_170.sh` read the real
+  catalogue, so their expected EA version moves to `24.0.48`. The Windows 6c fixture had been
+  seeded with `EA_VERSION=v24.0.48` as the deliberately wrong record; that value is current
+  now, so it is seeded with `v24.0.47` instead and still proves a stale record is corrected.
+  The POSIX fixture seeds a product delivery tag (`v24.0.61`) and must answer with the
+  catalogue's code version, which is the stronger form of the same promise.
+- **Documentation that had drifted**: `START_HERE.md`, `Dashboard_Release/README.md` and
+  `Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/README.md` still named menu `1.7.3` as
+  the current control centre, and the README tables still named EA `24.0.47`.
+
+### Verified (2026-12-11, executed here - not assumed)
+- `Tools\ea-builds.ps1 -Mode Verify -ExpertVersion 24.0.48` → `catalogue ok (0 warning(s))`,
+  exit 0: four targets present with matching size and digest, packaged Expert = x64-regular,
+  no `.ex5` outside a target folder, `targets.env matches the manifest (8 rows)`.
+- `Tools\ea-builds.ps1 -Mode Update -NoStamp` run twice → identical bytes (`CI_REGEN_IDEMPOTENT: yes`),
+  so CI's "the manifest is the one this folder produces" step cannot fail on formatting, and
+  both files are LF with no CR.
+- `Tools\test_menu_170.ps1` → `harness ok: the catalogue, the selector, the terminal read-back
+  and the Persian screen all answer correctly.` (exit 0)
+- `Tools\test_menu_agent.ps1` → `Agent upgrade regression harness passed.`
+- `Tools\test_menu_account_gate.ps1` → `account gate harness ok: the account is agreed before
+  the serial, and the four refusals stay four.`
+- `sh Tools/test_menu_170.sh` (Git Bash) → `harness ok: the shell menu reads the catalogue,
+  picks per CPU and reads the terminal back (0 skipped).`
+- **Not verified here**: none of the four builds was executed on a machine that needs it.
+  The catalogue records which file is published and what it hashes to; it does not claim
+  that MetaTrader loaded it, and it does not claim a performance difference.
+
 ## [v24.0.61] - 2026-12-11
 
 ### Changed

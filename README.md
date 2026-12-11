@@ -278,8 +278,8 @@ what this repository publishes:
 
 | Part | Current line | Where the number is printed |
 |---|---|---|
-| Product delivery change set | `v24.0.61` (this changelog; newest published tag `v24.0.55`) | Git tag/changelog; not the EA code version |
-| Expert code | `24.0.47` | owner-confirmed source identity recorded in the build catalogue; hash proves bytes, not compiler metadata |
+| Product delivery change set | `v24.0.62` (this changelog; tagged `v24.0.62` - the older published `v24.0.48` names a different change set) | Git tag/changelog; not the EA code version |
+| Expert code | `24.0.48` | owner-confirmed source identity recorded in the build catalogue; hash proves bytes, not compiler metadata |
 | Live dashboard | `2.4.2` (`dashboard-v2.4.2`) | masthead, footer, SYSTEM tab |
 | Control centre (Windows · macOS · Linux) | published `1.8.0` · in this tree `1.9.0` (the account gate, not yet tagged) | menu header, `1) Status`, SYSTEM tab |
 | Licence Agent | published `2.3.7` (`agent-v2.3.7`) · in this tree `2.4.0` (no `agent-v2.4.0` build yet) | `mapsim-license-agent --version`, `status` |

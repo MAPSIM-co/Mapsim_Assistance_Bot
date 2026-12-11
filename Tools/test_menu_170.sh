@@ -383,10 +383,10 @@ curl() {
   done
   return 1
 }
-printf '%s v24.0.48\n' "$(date +%s)" > "$EA_CACHE_FILE"
-check $([ "$(ea_latest_version)" = 'v24.0.47' ] && echo 0 || echo 1) 'old tag cache is migrated to actual code version'
-check $([ "$(ea_release_field v24.0.47 3)" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ] && echo 0 || echo 1) 'resolved commit is kept across command substitution'
-check $([ "$(ea_release_field v24.0.47 4)" = "$(ea_file_sha256 "$REAL")" ] && echo 0 || echo 1) 'catalog digest is recorded'
+printf '%s v24.0.61\n' "$(date +%s)" > "$EA_CACHE_FILE"
+check $([ "$(ea_latest_version)" = 'v24.0.48' ] && echo 0 || echo 1) 'old tag cache is migrated to actual code version'
+check $([ "$(ea_release_field v24.0.48 3)" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ] && echo 0 || echo 1) 'resolved commit is kept across command substitution'
+check $([ "$(ea_release_field v24.0.48 4)" = "$(ea_file_sha256 "$REAL")" ] && echo 0 || echo 1) 'catalog digest is recorded'
 curl() { return 1; }
 check $([ -z "$(ea_latest_version --force)" ] && echo 0 || echo 1) 'offline lookup never returns a stale latest version'
 AGENT_PY="$WORK/agent.py"

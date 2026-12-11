@@ -199,7 +199,7 @@ Assert ($script:FaText.ContainsKey('Snapshot file / data source')) 'the snapshot
 Write-Host '--- 2. the catalogue the repository writes'
 $cat = Read-EaBuildCatalogue (Join-Path $RepoDir 'Expert\Meta_trader_5\Experts\Mapsim_Assistance_Bot')
 Assert ($null -ne $cat) 'targets.env parses'
-Assert ($cat.version -eq '24.0.47') 'actual EA version is independent of product tags'
+Assert ($cat.version -eq '24.0.48') 'actual EA version is independent of product tags'
 Assert ($cat.default -eq 'x64-regular') "default target: $($cat.default)"
 Assert ($cat.rows.Count -eq 4) "four CPU targets listed ($($cat.rows.Count))"
 $reg = @($cat.rows | Where-Object { $_.id -eq 'x64-regular' })[0]
@@ -364,7 +364,7 @@ $script:MapsimLang = 'en'
   $selected = Join-Path $Work 'selected terminal/MQL5'
   $unselected = Join-Path $Work 'new terminal/MQL5'
   New-Item -ItemType Directory -Force $selected, $unselected | Out-Null
-  $script:EaReleaseVersion = 'v24.0.47'
+  $script:EaReleaseVersion = 'v24.0.48'
   $script:EaReleaseRef = 'a' * 40
   $script:EaCatalogueSha = Get-EaFileSha256 (Join-Path $RepoDir 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env')
   $script:DownloadCalls = 0
@@ -384,24 +384,24 @@ $script:MapsimLang = 'en'
     if ($script:MalformedCatalogue) { Set-Content (Join-Path $builds 'targets.env') 'invalid catalogue' }
     else { Copy-Item -LiteralPath (Join-Path $RepoDir 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env') -Destination $builds }
   }
-  Set-Content -Encoding UTF8 $EaState "EA_VERSION=v24.0.48`nEA_MQL5=$selected"
-  Install-Ea 'v24.0.47' -Auto -Build portable
+  Set-Content -Encoding UTF8 $EaState "EA_VERSION=v24.0.47`nEA_MQL5=$selected"
+  Install-Ea 'v24.0.48' -Auto -Build portable
   $destination = Join-Path $selected 'Experts/Mapsim_Assistance_Bot/Mapsim_Assistance_Bot.ex5'
   Assert ((Get-EaFileSha256 $destination) -eq $reg.sha256) 'unattended install updates the saved terminal'
-  Assert ((Get-EaInstalledVersion) -eq 'v24.0.47') 'incorrect recorded product version is corrected to actual EA version'
+  Assert ((Get-EaInstalledVersion) -eq 'v24.0.48') 'incorrect recorded product version is corrected to actual EA version'
   Assert ((Get-Content $EaState) -contains "EA_CATALOG_SHA=$($script:EaCatalogueSha)") 'installed catalog digest is recorded'
   Assert (-not (Test-Path (Join-Path $unselected 'Experts'))) 'newly discovered unselected terminal stays untouched'
   Assert (@(Get-EaSelectedFolders).Count -eq 1 -and (Get-EaSelectedFolders) -eq $selected) 'selected terminal is read back from installed state'
   $stateHash = (Get-FileHash -LiteralPath $EaState).Hash
   $script:MalformedCatalogue = $true
   $refused = $false
-  try { Install-Ea 'v24.0.47' -Auto -Build portable } catch { $refused = $true }
+  try { Install-Ea 'v24.0.48' -Auto -Build portable } catch { $refused = $true }
   Assert $refused 'present but malformed catalogue never uses legacy fallback'
   Assert ((Get-EaFileSha256 $destination) -eq $reg.sha256 -and (Get-FileHash -LiteralPath $EaState).Hash -eq $stateHash) 'malformed catalogue preserves installed EA and state'
   Set-Content -Encoding UTF8 $EaState 'EA_VERSION=v24.0.49'
   $before = $script:DownloadCalls
   function Write-MapsimError { param($Text, $Kind) }
-  Install-Ea 'v24.0.47' -Auto -Build portable
+  Install-Ea 'v24.0.48' -Auto -Build portable
   Assert ($script:DownloadCalls -eq $before) 'missing saved selection stops before downloading'
 }
 
@@ -443,15 +443,15 @@ Write-Host '--- 6e. immutable version lookup and same-version build updates'
     param($Uri, $TimeoutSec, [switch]$UseBasicParsing)
     return @{Content=[IO.File]::ReadAllText((Join-Path $RepoDir 'Expert/Meta_trader_5/Experts/Mapsim_Assistance_Bot/targets.env'))}
   }
-  Assert ((Get-EaLatestVersion -Force) -eq 'v24.0.47') 'latest version comes from source catalog, never maximum tag'
+  Assert ((Get-EaLatestVersion -Force) -eq 'v24.0.48') 'latest version comes from source catalog, never maximum tag'
   Assert ($script:EaReleaseRef -eq ('b' * 40)) 'catalog lookup captures the immutable commit'
   $script:AutoInstalls = 0
   function Install-Ea { param($Version, [switch]$Auto); $script:AutoInstalls++ }
   function Write-UpdateLog($Message) { }
-  Set-Content $EaState "EA_VERSION=v24.0.47`nEA_CATALOG_SHA=outdated"
+  Set-Content $EaState "EA_VERSION=v24.0.48`nEA_CATALOG_SHA=outdated"
   Invoke-EaAutoUpdate
   Assert ($script:AutoInstalls -eq 1) 'same code version with changed catalog still installs'
-  Set-Content $EaState "EA_VERSION=v24.0.47`nEA_CATALOG_SHA=$($script:EaCatalogueSha)"
+  Set-Content $EaState "EA_VERSION=v24.0.48`nEA_CATALOG_SHA=$($script:EaCatalogueSha)"
   Invoke-EaAutoUpdate
   Assert ($script:AutoInstalls -eq 1) 'matching version and catalog do not reinstall'
   function Invoke-WebRequest { throw 'Offline' }

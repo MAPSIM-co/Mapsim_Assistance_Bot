@@ -87,7 +87,7 @@ Then, in MetaTrader 5:
 
 The Expert now shows *no licence* until step 5. That is expected.
 
-Control center `1.7.3` selects the highest published build whose CPU requirements
+Control center `1.9.0` selects the highest published build whose CPU requirements
 are verified. Unknown capabilities use portable **X64 Regular**; AVX2 does not imply
 FMA support. Windows uses OS-enabled feature flags and an independent FMA probe;
 Linux/macOS read the available flags. Unsupported or unverified accelerated pins
