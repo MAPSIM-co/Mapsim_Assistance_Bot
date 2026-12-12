@@ -4,6 +4,55 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.65] - 2026-12-12
+
+### Released
+- **Licence Agent 2.4.0 is published** - `agent-v2.4.0` annotated on `241cfc7`,
+  workflow run `48939733792`, published `2026-12-12T06:08:00Z`, not a draft. Every job
+  in the release chain answered success: `agent tests` on all four runners
+  (windows-x64, macos-arm64, macos-x64, linux-x64 - `python -m unittest discover
+  -s tests -t tests`, still with no wheel installed, because the Agent is stdlib-only),
+  then `agent build` on all four, then `publish agent release`. The two dashboard jobs
+  were *skipped*, which is the correct answer for an `agent-v*` tag.
+- **What the published manifest proves, read from GitHub rather than from the build
+  log.** `mapsim-agent-2.4.0-manifest.json` records `product = mapsim-license-agent`,
+  `version = 2.4.0`, `tag = agent-v2.4.0`, `commit = 241cfc7` and
+  `smoke.result = passed` with nine check groups and ten invocations for **each** of
+  the four artifacts. Archive digests, sizes and toolchains:
+  `linux-x64.tar.gz` 21,130,774 B `59e73d38b3ee5bb1…e1a667da`,
+  `macos-arm64.tar.gz` 8,024,817 B `5111aecc2ca9dfab…7bd1e2ba`,
+  `macos-x64.tar.gz` 8,676,678 B `96cf830031d926ff…8943ca4e`,
+  `windows-x64.zip` 8,900,483 B `25d2c83cff86c6de…212d3fbf` (PyInstaller 6.22.3 on
+  Python 3.12.10/3.12.16 depending on the runner).
+- **The three independent copies of those digests agree.** GitHub's own asset
+  `digest` field for each artifact, the `checksums` map inside the manifest, and the
+  combined `SHA256SUMS` asset all name the same four values - which is the only kind of
+  verification available for a binary this machine did not build (see the boundary
+  below).
+- **Boundaries this release does not claim.** The Windows binary is **unsigned** (no
+  Authenticode certificate configured for the run) and the two macOS builds are
+  **ad-hoc signed and not notarised**, so SmartScreen and Gatekeeper will still
+  intervene once on a first download. No macOS or Linux machine was executed here; the
+  smoke evidence for those platforms comes from the build runners, not from a customer's
+  hardware. And a rebuilt PyInstaller binary is not byte-identical to this one by
+  design - the manifest records the source hash and the toolchain for that reason.
+- **Documentation moved with the release**: the version table in `README.md` now says
+  published `2.4.0`, and `Dashboard_Release/README.md` carries the artifact table above
+  instead of pointing at 2.3.7 as the newest download. The 2026-12-10 real-install
+  witness rows are left exactly as measured - they describe machines running 2.3.7, and
+  rewriting them would destroy the only evidence of an actual self-update.
+
+### Verified remotely (2026-12-12, read back from GitHub, not assumed)
+- `actions/runs?per_page=5` -> run `48939733792` `dashboard-build` on `agent-v2.4.0`
+  `completed / success`.
+- `actions/runs/48939733792/jobs` -> 11 jobs: four `agent tests` success, four
+  `agent build` success, `publish agent release` success (5/5 steps), the dashboard
+  build and publish jobs skipped.
+- `releases/tags/agent-v2.4.0` -> 19 assets: four artifacts, four `.sha256`, four
+  `.SHA256SUMS`, four `.json` build records, `mapsim-agent-2.4.0-manifest.json`,
+  combined `SHA256SUMS`, `RELEASE_NOTES.md`. `draft = false`, `prerelease = false`.
+- Nothing was installed, activated or traded on any machine in this change set.
+
 ## [v24.0.64] - 2026-12-12
 
 ### Changed

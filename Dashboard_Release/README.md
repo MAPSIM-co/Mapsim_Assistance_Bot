@@ -559,12 +559,29 @@ Agent binary when present and otherwise downloads the Python script; that fallba
 requires Python 3. POSIX standalone delivery and native lifecycle acceptance remain
 open and are not covered by the Windows updater fixes below.
 
-The newest published standalone Agent is **2.3.7** (`agent-v2.3.7`): the Windows
-target is a `.zip`, the other three are `.tar.gz`, and the menus reach them through
-the pinned tag, never `releases/latest`. That Windows binary is published unsigned
-and the macOS ones are ad-hoc signed and not notarised, so SmartScreen or Gatekeeper
-will intervene once on a first run - that prompt is a missing certificate, not a
-licence fault, and the Agent's own answer is unchanged by it.
+The newest published standalone Agent is **2.4.0** (`agent-v2.4.0`, workflow run
+`48939733792`, commit `241cfc7`, published `2026-12-12T06:08:00Z`): the Windows target
+is a `.zip`, the other three are `.tar.gz`, and the menus reach them through the pinned
+tag, never `releases/latest`. `Agent/smoke_test.py` ran against each of the four
+bundles inside the pipeline and all four answered `passed` over nine groups - and the
+`help` group now demands the 2.4.0 `account-evidence` subcommand, so a bundle that lost
+the account gate could not have been published at all. That Windows binary is published
+unsigned and the macOS ones are ad-hoc signed and not notarised, so SmartScreen or
+Gatekeeper will intervene once on a first run - that prompt is a missing certificate,
+not a licence fault, and the Agent's own answer is unchanged by it.
+
+| Artifact | Size | SHA-256 of the archive |
+|---|---:|---|
+| `mapsim-license-agent-linux-x64.tar.gz` | 21,130,774 B | `59e73d38b3ee5bb1a0d664d7f1900a0394fe5c93b9432f4764c6aa74e1a667da` |
+| `mapsim-license-agent-macos-arm64.tar.gz` | 8,024,817 B | `5111aecc2ca9dfab83411577655c1ab9fadd745a7f74b39005971f0f7bd1e2ba` |
+| `mapsim-license-agent-macos-x64.tar.gz` | 8,676,678 B | `96cf830031d926ff06a999ef88bc80a0ffe67bb3b9d6976ac012b4608943ca4e` |
+| `mapsim-license-agent-windows-x64.zip` | 8,900,483 B | `25d2c83cff86c6de7de003d6977cba777e0d572bd832f09c5510b41c212d3fbf` |
+
+Three independent copies of those four numbers agree: GitHub's own asset `digest`, the
+`checksums` map inside `mapsim-agent-2.4.0-manifest.json`, and the combined
+`SHA256SUMS` asset. The manifest additionally records `smoke.result = passed` with ten
+invocations per platform, `pyinstaller 6.22.3`, and the inner executable digests
+(`binary_sha256`) that a customer's updater checks after unpacking.
 
 ### Windows Agent updates and status (menu 1.7.3)
 
