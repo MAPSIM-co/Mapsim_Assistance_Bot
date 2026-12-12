@@ -4,6 +4,30 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.64] - 2026-12-12
+
+### Changed
+- **The Agent release gate now demands the command the account gate is about**
+  (`Agent/smoke_test.py`, +5/-1). Check 2 proves a frozen bundle registers every
+  subcommand the two control centres call, and its `COMMANDS` tuple stopped at
+  `dashboard-login` - written before Agent 2.4.0 added `account-evidence`, which is
+  the offline evidence block menu 1.9.0 prints *before* the serial is spent. A bundle
+  that lost the subcommand would therefore have been published with an agreement screen
+  that names no account and says nothing about why. It is in the list now.
+
+### Verified locally (2026-12-12, executed, not assumed)
+- `python mapsim_license_agent.py --help` at `COLUMNS=80` carries all ten names intact:
+  argparse puts the over-long `{...}` group on a line of its own rather than
+  hyphen-splitting it, which is the failure mode a `textwrap`-based fear would have
+  predicted and the reason the check was measured instead of argued.
+- The strengthened check was run against the stale `Agent/dist` binary as a **negative
+  control** and refuses it: `smoke check failed: every command is registered - missing
+  from --help: ['account-evidence']`. That is the case the gate exists for, and it is
+  also direct proof the 2.3.x binary never had the subcommand.
+- Agent suite from `Agent/`: `Ran 283 tests in 9.407s` -> **OK (skipped=6)**.
+- No network was reached: the harness sets `MAPSIM_STATE_DIR` to a throwaway folder and
+  `MAPSIM_API_URL` to a closed loopback port, and the state folder is removed at the end.
+
 ## [v24.0.63] - 2026-12-12
 
 ### Changed

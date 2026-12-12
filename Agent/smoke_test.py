@@ -38,9 +38,13 @@ from pathlib import Path
 # last two checks are about.
 PROBE_SERIAL = "MAPSIM-3Q7F-HJKM-NPQR-STVW"
 PROBE_PLAIN = "3Q7FHJKMNPQRSTVW"
+# Every subcommand the two control centres call. `account-evidence` belongs here as
+# of Agent 2.4.0: it is the offline evidence block the menu prints before the serial
+# is spent, and a frozen build that lost it would leave the customer agreeing to an
+# account the bundle cannot name - with nothing on screen to say so.
 COMMANDS = (
     "activate", "refresh", "verify", "status", "uninstall",
-    "device-info", "link-terminal", "terminals", "dashboard-login",
+    "device-info", "link-terminal", "terminals", "dashboard-login", "account-evidence",
 )
 
 _DETAILS: list[str] = []
