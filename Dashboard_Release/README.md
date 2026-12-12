@@ -334,19 +334,52 @@ the one moment where asking is still cheap - before the serial is spent.
   MetaTrader folder with the age of its report and a fresh/stale mark, so a
   technician can see what a machine believes about its own account in the middle of
   an outage without changing anything.
-- The POSIX menu prints **byte-identical** first lines for the refusal codes, and
-  every one of the 38 English sentences this gate adds has a Persian answer, so the
-  refusal a customer reads is in the language he installed.
+- The POSIX menu prints **byte-identical** first lines for the refusal codes, and every
+  English sentence this gate writes has a Persian answer: the harness walks every
+  single-quoted literal of 26 characters or more in the six gate functions instead of
+  trusting a counted list, so the refusal a customer reads is in the language he
+  installed.
 
-`Tools/test_menu_account_gate.ps1` (new in 1.9.0, 80 assertions) drives the real
-menu functions against a fixture Agent: it pins the agreement coming before the
+`Tools/test_menu_account_gate.ps1` (new in 1.9.0, **115 assertions** since 1.9.1) drives
+the real menu functions against a fixture Agent: it pins the agreement coming before the
 first server call, the serial appearing in no argument and on no printed line, the
-account refusals being four different sentences, the schedule surviving a server
+account refusals being five different sentences, the schedule surviving a server
 refusal and not surviving a decline, the manual-entry answers above, that no account
 row is cut off by the frame, and that the Windows and POSIX menus agree word for
 word. It is a static harness - **no licence server was called, and no lease, task or
 customer machine was touched** - and the end-to-end pass on a real install remains
 the owner's own test.
+
+### One exit code, two stories (menu 1.9.1)
+
+Code `14` is not one event. In the Agent it is the default `AgentError` exit, so the
+machine stopping before it ever opens a socket (`ACCOUNT_DECLINED`, `ACCOUNT_INVALID`,
+`TERMINAL_NOT_FOUND`, `BAD_CONFIG`), a `401`/`422` answer coming back from the licence
+server, and a lease the server handed over that the Agent then refused to write
+(`LEASE_TOO_LARGE`, `NO_LEASE`) all end on the same number. Until 1.9.1 the control
+centre told all of them *"activation stopped on this machine - nothing was sent to the
+licence server"*, which is a sentence that sends a refused-serial customer to his
+firewall instead of to his account page.
+
+- **The stream already names the reason.** Every refusal the Agent raises prints
+  `error=<CODE>` above `message=<text>`, so `Get-AgentError` (PowerShell) and
+  `agent_error_code` (POSIX `sed` + `tr`, since `#!/bin/sh` has neither `${x^^}` nor
+  `local` nor `PIPESTATUS`) read that token back out of the captured stream and the
+  `14` branch splits on it. Four tokens keep the old local sentence; everything else -
+  including a stream that names nothing - gets *"the licence server refused this request
+  - no lease was written on this machine."*, which is the wording that never claims a
+  network call did not happen.
+- **The call sites had to be fixed before the wording could be.** `Invoke-Agent` clears
+  its cached stream and refills it only for a caller that passes `-Capture`, and the
+  three gate-bound calls (`1) activate`, `4) refresh`, the bootstrap retry) did not, so
+  the token was never in reach where the note is written. All three pass it now, and the
+  harness asserts exactly that by auditing the menu text rather than trusting the author.
+- **Both halves of the answer are translated**, sentence and hint, because the Persian
+  coverage loop audits literals rather than a hand-kept count.
+- **The POSIX menu keeps its side of the bargain by execution, not by grep.** Section 9
+  of `Tools/test_menu_170.sh` lifts `account_gate_note` and `agent_error_code` out of the
+  real file and runs them: nine inputs covering the four local tokens, the server family,
+  a no-token stream, an empty stream and code `16`, and 19 assertions on what comes out.
 
 ### Dashboard updates
 

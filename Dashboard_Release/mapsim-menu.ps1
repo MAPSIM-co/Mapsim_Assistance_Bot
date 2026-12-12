@@ -85,7 +85,7 @@ $Repo = 'MAPSIM-co/Mapsim_Assistance_Bot'
 # ended up locked, told to contact support, while its serial was active on the site.
 # The menu is the one part of the product that updates itself, so it is the one place
 # that can still reach a customer stranded on an old build and say: update this.
-$MapsimMenuVersion = '1.9.0'
+$MapsimMenuVersion = '1.9.1'
 $MenuUrl = "https://raw.githubusercontent.com/$Repo/main/Dashboard_Release/mapsim-menu.ps1"
 
 # raw.githubusercontent.com can hand back the file from before the newest push
@@ -645,6 +645,10 @@ $script:FaText = @{
   'automatic refresh is not installed on this machine - item 7 turns it on.' = 'تازه‌سازی خودکار روی این رایانه نصب نیست - گزینه ۷ روشنش می‌کند.'
   'nothing was lost: fix the account and refresh again (item 4) - the serial is not asked for a second time.' = 'چیزی از دست نرفته: حساب را درست کنید و دوباره تازه کنید (گزینه ۴) - سریال برای بار دوم خواسته نمی‌شود.'
   'the serials are not lost: they are the ones the shop sent you.' = 'سریال‌ها از بین نرفته‌اند: همان‌هایی که فروشگاه برایتان فرستاده است.'
+  # --- 1.9.1 (B-130): the other half of code 14 ---------------------------
+  # Exit 14 that came back from the licence server rather than stopping on this machine.
+  'the licence server refused this request - no lease was written on this machine.' = 'سرور لایسنس این درخواست را رد کرد — هیچ مهلتی روی این رایانه نوشته نشد.'
+  'the line above is the reason the licence server gave; nothing was written on this machine and the licence itself is unchanged.' = 'خط بالا دلیلی است که سرور لایسنس گفته؛ روی این رایانه چیزی نوشته نشده و خودِ لایسنس دست‌نخورده است.'
 
   # --- 1.5.0: one licence, no second credential ---------------------------
   'Show what the dashboard answers (licence check)' = 'نمایش پاسخ داشبورد (بررسی لایسنس)'
@@ -2083,6 +2087,17 @@ function Get-AgentMessage([string]$Text) {
   return ([string]$line).Substring('message='.Length).Trim()
 }
 
+# The Agent's own name for the refusal it just exited on, read from its `error=` line. An exit
+# code says how a command ended; this says why, and reading the first as the second is B-130.
+# The answer is empty when the stream carried no token, which tells the caller to stop short of
+# any claim about what did or did not reach the licence server.
+function Get-AgentError([string]$Text) {
+  if (-not $Text) { return '' }
+  $line = @($Text -split "`r?`n" | Where-Object { $_ -match '^error=' }) | Select-Object -First 1
+  if (-not $line) { return '' }
+  return ([string]$line).Substring('error='.Length).Trim().ToUpperInvariant()
+}
+
 # ---------------------------------------------------------------- account gate (1.9.0)
 # Agent 2.4.0 prints what this machine can PROVE about the trading account, and this menu is
 # the layer that has to say something about it. B-125 is the defect being closed: an account
@@ -2314,8 +2329,21 @@ function Read-AgentAccount($Fields, [string]$Text) {
 function Write-AccountGateNote([int]$Code) {
   switch ($Code) {
     14 {
-      Write-Tag 'FAIL' 'activation stopped on this machine - nothing was sent to the licence server.'
-      Write-Hint 'the line above names the account and the reason; the account evidence (item 10) shows what this machine can read.'
+      # B-130: exit 14 is not one event. The Agent reaches it from four local stops that never
+      # open a socket, from a 401 or 422 answer of the licence server, and from a lease it was
+      # handed and refused to write. Only the first group may be reported as "nothing was sent":
+      # saying it to a customer whose refusal came back from the server sends him to the wrong
+      # page, so the branch reads the Agent's own token. A stream that names nothing takes the
+      # server wording, which is the one that never claims a network call did not happen.
+      $stopped = @('ACCOUNT_DECLINED', 'ACCOUNT_INVALID', 'TERMINAL_NOT_FOUND', 'BAD_CONFIG')
+      if ($stopped -contains (Get-AgentError $script:AgentOutput)) {
+        Write-Tag 'FAIL' 'activation stopped on this machine - nothing was sent to the licence server.'
+        Write-Hint 'the line above names the account and the reason; the account evidence (item 10) shows what this machine can read.'
+      }
+      else {
+        Write-Tag 'FAIL' 'the licence server refused this request - no lease was written on this machine.'
+        Write-Hint 'the line above is the reason the licence server gave; nothing was written on this machine and the licence itself is unchanged.'
+      }
       return $true
     }
     17 {
@@ -2473,7 +2501,7 @@ function Activate-Agent {
   # difference is deliberate: the serial is the credential every other process on this
   # machine can read out of a command line, whereas this number was just printed on the
   # screen, is stored in the clear inside the lease, and is what he types into the portal.
-  $code = Invoke-Agent $call -Stdin $serial
+  $code = Invoke-Agent $call -Stdin $serial -Capture
   $serial = $null
   switch ($code) {
     0  { Write-Tag 'OK' 'the serial was accepted by the licence server.' }
@@ -2535,7 +2563,7 @@ function Activate-Agent {
 
 function Update-AgentLease {
   if (-not (Install-Agent)) { return }
-  $code = Invoke-Agent @('refresh', '--force')
+  $code = Invoke-Agent @('refresh', '--force') -Capture
   switch ($code) {
     0  {
       Write-Tag 'OK' 'the licence was refreshed.'
@@ -6360,7 +6388,7 @@ function Invoke-AgentBootstrap {
     $null = Get-AgentFields
     if ((Get-AgentTerminalCount) -eq 0) { $null = Register-AgentTerminal '' }
     $null = Sync-AgentTask -Quiet
-    $code = Invoke-Agent @('refresh')
+    $code = Invoke-Agent @('refresh') -Capture
     # An account refusal is not "could not be refreshed": the bootstrap runs unattended, and
     # the one sentence worth printing there is the step that makes the next attempt work.
     if (-not (Write-AccountGateNote $code) -and $code -ne 0) {

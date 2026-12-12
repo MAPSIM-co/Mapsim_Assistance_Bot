@@ -64,7 +64,7 @@ FALLBACK_VERSION="dashboard-v2.0.0"
 # agent on that same machine calls ACTIVE. The control center is the part that
 # updates itself, so it is the place that can still tell a customer which of the two
 # programs to update - and that nothing on the licence server is locked.
-MENU_VERSION=1.9.0
+MENU_VERSION=1.9.1
 MENU_URL="https://raw.githubusercontent.com/$REPO/main/Dashboard_Release/mapsim-menu.sh"
 APP_NAME="MapsimDashboard"
 MENU_CMD="Mapsim_BOT"
@@ -1578,14 +1578,36 @@ account_rows() {
   fi
 }
 
-# account_gate_note CODE - the one place the four account answers are written, so
-# activate, refresh and the bootstrap retry cannot drift apart. B-125 is the rule:
-# an account problem is never described as a device problem. Returns 0 when it spoke.
+# agent_error_code TEXT - the Agent's own name for the refusal behind an exit code. Exit 14 is
+# reached both by a stop on this machine and by an answer from the licence server, so the number
+# alone cannot say which; every refusal the Agent raises prints `error=` on the same stream
+# (B-130). The caller keeps that stream in AGENT_LAST_OUT for this reader to work on.
+agent_error_code() {
+  printf '%s\n' "$1" | sed -n 's/^error=\(.*\)$/\1/p' | head -n 1 | tr '[:lower:]' '[:upper:]'
+}
+
+# account_gate_note CODE - the one place the account answers are written, so activate, refresh
+# and the bootstrap retry cannot drift apart. B-125 is the rule: an account problem is never
+# described as a device problem. B-130 is the second one: a refusal that came back from the
+# licence server is never described as a stop on this machine. Returns 0 when it spoke.
 account_gate_note() {
   case "$1" in
     14)
-      msg_problem "activation stopped on this machine - nothing was sent to the licence server."
-      echo "the line above names the account and the reason; the account evidence (item 13) shows what this machine can read."
+      # B-130: the four codes below are the Agent stopping before it ever opens a socket. A 401
+      # or 422 answer of the licence server, and a lease it was handed and refused to write, all
+      # end on the same 14 - and telling that customer nothing was sent sends him to the wrong
+      # page. A stream naming no token takes the server wording, which never claims a network
+      # call did not happen.
+      case "$(agent_error_code "${AGENT_LAST_OUT:-}")" in
+        ACCOUNT_DECLINED|ACCOUNT_INVALID|TERMINAL_NOT_FOUND|BAD_CONFIG)
+          msg_problem "activation stopped on this machine - nothing was sent to the licence server."
+          echo "the line above names the account and the reason; the account evidence (item 13) shows what this machine can read."
+          ;;
+        *)
+          msg_problem "the licence server refused this request - no lease was written on this machine."
+          echo "the line above is the reason the licence server gave; nothing was written on this machine and the licence itself is unchanged."
+          ;;
+      esac
       return 0 ;;
     17)
       msg_problem "this licence has no trading account on record, so the server will not sign a lease that can open new trades."
@@ -1801,8 +1823,11 @@ agent_activate() {
   [ -n "$ACCT_LOGIN" ] && set -- "$@" --login "$ACCT_LOGIN"
   [ -n "$ACCT_BROKER" ] && set -- "$@" --broker "$ACCT_BROKER"
   [ -n "$ACCT_TERMINAL" ] && set -- "$@" --terminal "$ACCT_TERMINAL"
-  printf '%s\n' "$serial" | agent_invoke "$@"
+  # The answer is kept as well as printed (B-130): exit 14 alone cannot tell a stop on this
+  # machine from a refusal of the licence server, and the stream carries the word that does.
+  AGENT_LAST_OUT=$(printf '%s\n' "$serial" | agent_invoke "$@" 2>&1)
   code=$?
+  if [ -n "$AGENT_LAST_OUT" ]; then printf '%s\n' "$AGENT_LAST_OUT"; fi
   serial=""
   AGENT_SUMMARY=""
   case "$code" in
@@ -1836,8 +1861,9 @@ agent_activate() {
 
 agent_refresh() {
   agent_install || return
-  agent_invoke refresh --force
+  AGENT_LAST_OUT=$(agent_invoke refresh --force 2>&1)
   code=$?
+  if [ -n "$AGENT_LAST_OUT" ]; then printf '%s\n' "$AGENT_LAST_OUT"; fi
   AGENT_SUMMARY=""
   case "$code" in
     0) echo "the licence was refreshed."

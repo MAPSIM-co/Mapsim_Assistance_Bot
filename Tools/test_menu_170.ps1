@@ -61,7 +61,7 @@ foreach ($name in @('Read-EaBuildText', 'Read-EaBuildCatalogue', 'Get-EaBuildPol
   Assert (@($funcs | Where-Object { $_.Name -eq $name }).Count -eq 1) "$name is defined once"
 }
 $versionLine = (Get-Content $Menu | Where-Object { $_ -match '^\$MapsimMenuVersion = ' } | Select-Object -First 1)
-Assert ($versionLine -match "'1\.9\.0'") "menu version is 1.9.0 ($($versionLine.Trim()))"
+Assert ($versionLine -match "'1\.9\.1'") "menu version is 1.9.1 ($($versionLine.Trim()))"
 # Menu box graphics regression (1.7.4): the group heading must pad to the full
 # 79-column frame (it used to use "79 - 3", leaving the bar one column short),
 # the Agent renewal row must format its timestamps locale-independently (a raw

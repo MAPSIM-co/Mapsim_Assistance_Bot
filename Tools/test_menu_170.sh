@@ -46,12 +46,12 @@ choose() { # choose <policy-argument> <targets file>
 printf -- '--- 1. syntax and the promises the file makes\n'
 sh -n "$SRC" 2>/dev/null
 check $? "the file parses as POSIX shell (sh -n)"
-grep -q '^MENU_VERSION=1\.9\.0' "$SRC"
-check $? "menu version is 1.9.0"
+grep -q '^MENU_VERSION=1\.9\.1' "$SRC"
+check $? "menu version is 1.9.1"
 def_ps1="$here/../Dashboard_Release/mapsim-menu.ps1"
 [ -f "$def_ps1" ] || def_ps1="/d/MP/Mapsim/Mapsim Bot/Source code/V1/_scratch/ea-fix/mapsim-menu.ps1"
 PS1_SRC=${3:-$def_ps1}
-grep -q "'1\.9\.0'" "$PS1_SRC"
+grep -q "'1\.9\.1'" "$PS1_SRC"
 check $? "the Windows menu carries the same version"
 # Menu box graphics regression (1.7.4): the group heading pads to the full frame
 # (it used to be 79 - 3, one column short) and ui_row clamps over-wide values.
@@ -408,6 +408,53 @@ printf 'new\n' > "$LEG/Mapsim_Assistance_Bot_AVX2.ex5"
 got=$(ea_pick_expert "$WORK/Expert/Meta_trader_5" 2>/dev/null)
 check $([ "$(basename "${got:-}")" = "Mapsim_Assistance_Bot.ex5" ] && echo 0 || echo 1) "the canonical file is preferred over a name-suffixed one"
 check $([ "$(ea_pick_expert "$WORK/nonexistent" 2>/dev/null)" = "" ] && echo 0 || echo 1) "no .ex5 is reported as nothing, not as a guess"
+
+# ---------------------------------------------------------------- 9. the account gate (B-130)
+printf -- '--- 9. code 14 says which half of it happened\n'
+GATE='agent_error_code account_gate_note'
+for f in $GATE; do
+  body=$(extract "$f")
+  check $([ -n "$body" ] && echo 0 || echo 1) "$f is defined"
+done
+msg_problem() { printf 'problem: %s\n' "$*"; }
+eval "$(for f in $GATE; do extract "$f"; printf '\n'; done)"
+
+LOCAL_SAY='problem: activation stopped on this machine - nothing was sent to the licence server.'
+SERVER_SAY='problem: the licence server refused this request - no lease was written on this machine.'
+# The four tokens the Agent reaches before it ever opens a socket keep the local sentence...
+for token in ACCOUNT_DECLINED ACCOUNT_INVALID TERMINAL_NOT_FOUND BAD_CONFIG; do
+  AGENT_LAST_OUT="error=$token
+message=the account shown is not the one this licence will trade on"
+  got=$(account_gate_note 14 | head -n 1)
+  check $([ "$got" = "$LOCAL_SAY" ] && echo 0 || echo 1) "code 14 after $token still says this machine stopped"
+done
+# ...and the ones that exist only because the server answered may not claim otherwise.
+for token in HTTP_401 HTTP_422 HTTP_400 NO_LEASE LEASE_TOO_LARGE; do
+  AGENT_LAST_OUT="error=$token
+message=the licence server answered no"
+  got=$(account_gate_note 14 | head -n 1)
+  check $([ "$got" = "$SERVER_SAY" ] && echo 0 || echo 1) "code 14 after $token is not called a local stop"
+done
+AGENT_LAST_OUT='status=ACTIVE'
+check $([ "$(account_gate_note 14 | head -n 1)" = "$SERVER_SAY" ] && echo 0 || echo 1) 'a code 14 that names no token never claims nothing was sent'
+AGENT_LAST_OUT=''
+check $([ "$(account_gate_note 14 | head -n 1)" = "$SERVER_SAY" ] && echo 0 || echo 1) 'an empty stream is never read as a local stop'
+check $([ "$(agent_error_code 'error=no_lease')" = 'NO_LEASE' ] && echo 0 || echo 1) 'a lower case token is read as the code the Agent means'
+check $([ "$(agent_error_code 'lease=1
+error=OTHER')" = 'OTHER' ] && echo 0 || echo 1) 'the token is found after other fields'
+check $([ "$(agent_error_code 'error=NO_LEASE
+error=OTHER')" = 'NO_LEASE' ] && echo 0 || echo 1) 'the first token wins, the way the message reader works'
+check $([ -z "$(agent_error_code 'status=ACTIVE')" ] && echo 0 || echo 1) 'a stream with no token reads as no token'
+# The three neighbours of code 14 keep their own sentences.
+for pair in '17|this licence has no trading account on record' '18|the account this licence is bound to' '19|two MetaTrader folders on this machine'; do
+  code=${pair%%|*}
+  half=${pair#*|}
+  case "$(account_gate_note "$code" | head -n 1)" in
+    *"$half"*) say_ok "code $code still opens with its own sentence" ;;
+    *) say_fail "code $code no longer opens with its own sentence" ;;
+  esac
+done
+check $([ "$(account_gate_note 16 >/dev/null; echo $?)" = 1 ] && echo 0 || echo 1) 'code 16 is left to the caller wording'
 
 printf '\n'
 if [ "$fails" -gt 0 ]; then

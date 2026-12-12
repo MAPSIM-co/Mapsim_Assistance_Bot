@@ -4,6 +4,77 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.63] - 2026-12-12
+
+### Changed
+- **B-130 is closed: code 14 now says which half of itself happened**
+  (`Dashboard_Release/mapsim-menu.ps1` +34/-6 -> 373,243 B, 6,525 lines;
+  `Dashboard_Release/mapsim-menu.sh` +34/-8 -> 205,955 B, 5,561 lines; both menus ->
+  **1.9.1**, and the pins in `Tools/test_menu_170.ps1` / `.sh` moved with them).
+  `EXIT_REJECT = 14` (`Agent/mapsim_license_agent.py:179`) is also the `AgentError`
+  default (`:309`), so four local stops (`TERMINAL_NOT_FOUND` :1633/:1664,
+  `ACCOUNT_INVALID` :2211, `ACCOUNT_DECLINED` :2294, `BAD_CONFIG` :2315/:2318), the
+  401/422/other-4xx rows of the HTTP table (:1203-1211) and the post-server lease faults
+  (`LEASE_TOO_LARGE` :1265, `NO_LEASE` :2648) all leave the Agent through one door - and
+  both menus answered every one of them with *"activation stopped on this machine -
+  nothing was sent to the licence server."* A customer whose serial really was
+  transmitted and really was refused is sent to his own firewall instead of to his
+  account page, which is the complaint in the brief and the reason this got its own
+  commit instead of riding along under a green suite.
+- **The discriminator is the token the Agent already prints.** `main()` writes
+  `error=<CODE>` directly above `message=<text>` for every `AgentError`
+  (`mapsim_license_agent.py:3269-3270`), so two readers now take it out of the captured
+  stream: `Get-AgentError` (ps1, placed after `Get-AgentMessage`) and `agent_error_code`
+  (sh: `sed -n 's/^error=\(.*\)$/\1/p'` piped to `tr`, because `#!/bin/sh` has neither
+  `${x^^}` nor `local` nor `PIPESTATUS`). The `14` branch splits on that token, and an
+  unknown or absent token takes the **server** wording - the fail-toward-honest choice,
+  because that is the half that never asserts a network call did not happen. Only
+  `cmd_terminals` (`:3018`) returns 14 without a token, and it is not an activation or
+  refresh path.
+- **It was really two defects, and the second is why the harness had missed the first.**
+  `Invoke-Agent` clears `$script:AgentOutput` on every call and fills it only when the
+  caller passes `-Capture` (`mapsim-menu.ps1:1902`, `:1924`) - and none of the three
+  gate-bound calls did, so the token was never within reach at the moment the note was
+  written. `-Capture` is now passed by `Activate-Agent`, by `4) refresh --force` and by
+  the bootstrap `refresh`. On the shell side `agent_activate` and `agent_refresh` capture
+  into `AGENT_LAST_OUT`, read `code=$?` from the assignment (no `PIPESTATUS` needed), and
+  echo the stream themselves.
+- **Two new Persian keys, not the one the ledger estimated.** The sentence and its hint
+  each needed a `$FaText` entry, because the harness coverage loop audits every
+  single-quoted literal of 26 characters or more inside `Write-AccountGateNote`; the
+  measured requirement is what the entry now records.
+- **Harness: 80 -> 115 assertions, and the mock stopped hiding the bug.**
+  `Tools/test_menu_account_gate.ps1` (459 lines, 31,016 B) honours `-Capture` exactly as
+  `Invoke-Agent` does, so this same harness would have failed the menu it wrote; the
+  four-sentence probe became five (`14`-local, `14`-server, `17`, `18`, `19`);
+  `Get-AgentError` is lifted and tested on its own; a raw-text audit asserts that all
+  three menu calls able to reach the gate note pass `-Capture`; three end-to-end
+  scenarios walk activate -> note; the POSIX parity block became branch-aware and asserts
+  the shell menu answers 14 twice. `Tools/test_menu_170.sh` grew a ninth section of 19
+  assertions that does not read the shell menu at all - it lifts `agent_error_code` and
+  `account_gate_note` through the existing `extract()` and **executes** them: four local
+  tokens, five server tokens, a no-token stream, an empty stream, the four reader cases,
+  the untouched 17/18/19 sentences, and `account_gate_note 16` still returning 1.
+
+### Verified locally (2026-12-12, executed, not assumed)
+- `Tools/test_menu_account_gate.ps1` -> **115 ok / 0 fail**, exit 0.
+- `Tools/test_menu_170.ps1` -> **251 ok**, exit 0. `Tools/test_menu_agent.ps1` -> **52 ok**,
+  exit 0. `Tools/test_menu_170.sh` (Git Bash) -> **149 ok / 0 fail / 0 skipped**, exit 0.
+- `Parser::ParseFile` on `mapsim-menu.ps1`: clean. `sh -n mapsim-menu.sh`: clean.
+- Agent suite from `Agent/`, the command CI runs verbatim, on Python 3.15.2:
+  `Ran 283 tests in 9.401s` -> **OK (skipped=6)**, exit 0. All six are POSIX-shaped: the
+  five "mode bits are a POSIX idea" cases in `tests/test_secret_providers.py` and the one
+  "pid liveness probe is a POSIX path" case in `tests/test_agent.py`; the DPAPI test is
+  skipped on the non-Windows runners instead, so the four-OS matrix covers all of them.
+- No licence server was called, no lease, scheduled task, MT5 install or trading setting
+  was touched, and no compiled artefact was rebuilt in this change set.
+
+### Also in this change set
+- `AGENT_VERSION` is **2.4.0** at `mapsim_license_agent.py:79` and `agent-v2.4.0` was free
+  (`git tag --list 'agent-v*'` ended at `agent-v2.3.7`), so this commit is the one tagged to
+  build the four frozen binaries. The release record - run id, artifacts, manifests,
+  SHA-256 - belongs to the entry that can quote it, not here.
+
 ## [v24.0.62] - 2026-12-11
 
 ### Changed

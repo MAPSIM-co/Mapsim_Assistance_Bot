@@ -6,7 +6,11 @@
 # What this file owns is the promise the gate was built for - B-125: a customer whose
 # licence names no trading account is told so, in one sentence, and is never sent to
 # support for something his own account page fixes; S7.2: the account is agreed before
-# the serial is spent; S7.4: a refused activation still leaves the hourly check behind.
+# the serial is spent; S7.4: a refused activation still leaves the hourly check behind;
+# B-130: code 14 borrows its sentence from the Agent's own token, never from the number,
+# so a refusal that came back from the licence server is never reported as a stop on this
+# machine. The mocks honour Invoke-Agent's -Capture on purpose: a call site that forgets
+# it must read an empty stream here, exactly like it would at the customer's keyboard.
 param(
   [string]$Menu = (Join-Path $PSScriptRoot '../Dashboard_Release/mapsim-menu.ps1'),
   [string]$Sh = (Join-Path $PSScriptRoot '../Dashboard_Release/mapsim-menu.sh')
@@ -35,7 +39,8 @@ foreach ($name in @('Find-FaText', 'Find-FaTextDepth', 'ConvertFrom-MenuAnswer',
                    'Ui-Row', 'Ui-Status', 'Write-Hint', 'Write-Tag', 'Get-AgentEvidence',
                    'Invoke-AgentSilent', 'Get-AccountStateNote', 'Add-AccountRows',
                    'Show-AccountEvidence', 'Read-AgentBroker', 'Read-AgentAccount',
-                   'Write-AccountGateNote', 'Activate-Agent', 'Update-AgentLease', 'Remove-AgentLease')) {
+                   'Get-AgentError', 'Write-AccountGateNote', 'Activate-Agent',
+                   'Update-AgentLease', 'Remove-AgentLease')) {
   $found = @($functions | Where-Object Name -eq $name)
   if ($found.Count -ne 1) { throw "Expected exactly one $name in the menu, found $($found.Count)." }
   Invoke-Expression $found[0].Extent.Text
@@ -77,7 +82,11 @@ function Get-AgentLauncher([switch]$Quiet) { return @{ File = (Join-Path $PSHOME
 function Invoke-Agent([string[]]$Arguments, [switch]$Capture, [string]$Stdin) {
   $script:AgentCalls += , @{ Args = @($Arguments); Stdin = $Stdin }
   $script:Events += ('agent|' + (@($Arguments) -join ' '))
-  $script:AgentOutput = $script:EvidenceText
+  # The real one clears the cache on every call and keeps the answer only when -Capture was
+  # asked for, so a call site that forgot it reads an empty stream here exactly like it would
+  # on a customer's machine. B-130 is only covered while these two lines stay true.
+  $script:AgentOutput = ''
+  if ($Capture) { $script:AgentOutput = $script:StreamText }
   return [int]$script:AgentCode
 }
 function Get-AgentFields { return $script:StatusFields }
@@ -87,9 +96,16 @@ function Protect-DeviceIdentity([scriptblock]$Action) { & $Action }
 
 function Start-Scenario {
   param([string]$Evidence, [hashtable]$Answers = @{}, [int]$Code = 0, [bool]$Lease = $true,
-         [hashtable]$Status = @{ status = 'ACTIVE'; terminals = '1'; licences = '1' }, [switch]$Broken)
+         [hashtable]$Status = @{ status = 'ACTIVE'; terminals = '1'; licences = '1' },
+         [string]$Stream = '', [string]$Error = '', [switch]$Broken)
   $script:Events = @(); $script:AgentCalls = @(); $script:LeaseExists = $Lease
   $script:StatusFields = $Status; $script:AgentCode = $Code; $script:AgentOutput = ''
+  # What a call site keeps with -Capture. The evidence block is what an Agent that did not
+  # refuse prints, so it is the default; a scenario that means to answer code 14 passes the
+  # Agent's own token instead, because that token is the whole of B-130.
+  if ($Error) { $script:StreamText = Agent-Stream $Error }
+  elseif ($Stream) { $script:StreamText = $Stream }
+  else { $script:StreamText = $Evidence }
   $script:Answers = @{}
   foreach ($k in $Answers.Keys) { $script:Answers[$k] = $Answers[$k] }
   $script:Answers['licence serial (MAPSIM-XXXX-XXXX-XXXX-XXXX)'] = $script:Serial
@@ -118,6 +134,15 @@ function Index-Of-Prompt([string]$Needle) {
 function Index-Of-Agent { return (Index-Where { param($e) $e.StartsWith('agent|') }) }
 function Has-Task { return ((Index-Where { param($e) $e -eq 'task' }) -ge 0) }
 function Activate-Args { if ($script:AgentCalls.Count -eq 0) { return '' }; return (@($script:AgentCalls[0].Args) -join ' ') }
+function Agent-Stream([string]$Token) {
+  # The shape of an Agent answer that ends on a refusal: the token, its sentence, and the
+  # fields a real stream carries anyway.
+  $lines = @()
+  if ($Token) { $lines += "error=$Token" }
+  $lines += 'message=the account shown is not the one this licence will trade on'
+  $lines += 'status=ACTIVE'
+  return ($lines -join "`r`n")
+}
 
 $Work = Join-Path $env:TEMP ('mapsim-gate-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $Work | Out-Null
@@ -204,19 +229,68 @@ try {
   Assert (Has-Line 'this licence belongs to another machine - ask support to move it.') '16 keeps the device sentence to itself'
   Assert (-not (Has-Line 'no trading account on record')) '16 does not borrow the account wording'
 
-  # The single writer of those sentences, and what it refuses to write.
+  # The single writer of those sentences, and what it refuses to write. B-130 splits code 14
+  # in two, so four exit codes now answer with five different sentences.
   $spoken = @()
-  foreach ($code in @(14, 17, 18, 19)) {
+  foreach ($probe in @( @(14, 'ACCOUNT_DECLINED'), @(14, 'HTTP_422'), @(17, ''), @(18, ''), @(19, '') )) {
     $script:Events = @()
-    Assert (Write-AccountGateNote $code) "code $code is answered by the gate note"
+    $script:AgentOutput = Agent-Stream ([string]$probe[1])
+    Assert (Write-AccountGateNote ([int]$probe[0])) "code $($probe[0]) is answered by the gate note"
     # The [FAIL] tag belongs to Write-Tag, not to the sentence, and the shell menu has no tag.
     $spoken += @( @(Get-Lines | Where-Object { $_.Trim().Length -gt 0 })[0] -replace '^\s*\[[ A-Z]+\]\s*', '' )
   }
-  Assert (($spoken | Select-Object -Unique).Count -eq 4) 'the four account answers are four different sentences'
+  Assert (($spoken | Select-Object -Unique).Count -eq 5) 'the five account answers are five different sentences'
   foreach ($code in @(0, 13, 16, 20)) {
     $script:Events = @()
     Assert (-not (Write-AccountGateNote $code)) "code $code is left to the caller's own wording"
   }
+
+  # ---------------------------------------------------------------- B-130: code 14 is two stories
+  # The Agent reaches EXIT_REJECT from four stops that never open a socket and from refusals
+  # that only exist because the server answered. The menu has to know which one it is describing
+  # - a customer told nothing was sent after a server refusal goes looking in the wrong place.
+  # The only honest source is the token the Agent printed, so that is what is varied here.
+  foreach ($token in @('ACCOUNT_DECLINED', 'ACCOUNT_INVALID', 'TERMINAL_NOT_FOUND', 'BAD_CONFIG')) {
+    $script:Events = @(); $script:AgentOutput = Agent-Stream $token
+    $null = Write-AccountGateNote 14
+    Assert (Has-Line 'activation stopped on this machine - nothing was sent to the licence server.') "code 14 after $token still says this machine stopped"
+    Assert (-not (Has-Line 'the licence server refused this request')) "code 14 after $token does not blame the server"
+  }
+  foreach ($token in @('HTTP_401', 'HTTP_422', 'HTTP_400', 'NO_LEASE', 'LEASE_TOO_LARGE')) {
+    $script:Events = @(); $script:AgentOutput = Agent-Stream $token
+    $null = Write-AccountGateNote 14
+    Assert (Has-Line 'the licence server refused this request - no lease was written on this machine.') "code 14 after $token is not called a local stop"
+    Assert (-not (Has-Line 'nothing was sent to the licence server.')) "code 14 after $token never claims nothing was sent"
+  }
+  $script:Events = @(); $script:AgentOutput = ''
+  $null = Write-AccountGateNote 14
+  Assert (-not (Has-Line 'nothing was sent to the licence server.')) 'a code 14 that names no token still refuses to claim nothing was sent'
+
+  # The reader itself: a branch is only as good as the token it can find.
+  Assert ((Get-AgentError "error=account_declined`r`nmessage=x") -eq 'ACCOUNT_DECLINED') 'a lower case token is read as the code the Agent means'
+  Assert ((Get-AgentError "lease=1`r`nerror=no_lease") -eq 'NO_LEASE') 'the token is found after other fields'
+  Assert ((Get-AgentError "error=NO_LEASE`r`nerror=OTHER") -eq 'NO_LEASE') 'the first token wins, the way the message reader works'
+  Assert ((Get-AgentError 'status=ACTIVE') -eq '') 'a stream with no token reads as no token'
+  Assert ((Get-AgentError '') -eq '') 'an empty stream is not a code'
+
+  # And through the real call sites, because the reader is worthless if the menu never keeps
+  # the answer it reads. Invoke-Agent clears the cache on every call.
+  Start-Scenario -Evidence $evDetected -Code 14 -Error 'HTTP_401'
+  Activate-Agent
+  Assert (Has-Line 'the licence server refused this request - no lease was written on this machine.') 'activation reads the token out of the answer it was given'
+  Start-Scenario -Evidence $evDetected -Code 14 -Error 'ACCOUNT_DECLINED'
+  Activate-Agent
+  Assert (Has-Line 'activation stopped on this machine - nothing was sent to the licence server.') 'activation still says nothing was sent when the Agent stopped itself'
+  Start-Scenario -Evidence '' -Code 14 -Error 'NO_LEASE'
+  Update-AgentLease
+  Assert (Has-Line 'the licence server refused this request - no lease was written on this machine.') 'refresh answers code 14 the same way activation does'
+
+  $rawMenu = Get-Content -LiteralPath $Menu -Raw
+  $gateCalls = @([regex]::Matches($rawMenu, 'Invoke-Agent[^\r\n]*') | ForEach-Object { $_.Value } |
+                 Where-Object { $_ -match 'refresh|Stdin\s+\$serial' })
+  Assert ($gateCalls.Count -eq 3) "three menu calls can reach the gate note ($($gateCalls.Count) found)"
+  $blind = @($gateCalls | Where-Object { $_ -notmatch '-Capture' })
+  Assert ($blind.Count -eq 0) "every one of them keeps the answer so the token can be read ($($blind.Count) without -Capture)"
 
   # ---------------------------------------------------------------- manual entry (the owner's choice)
   Start-Scenario -Evidence $evAmbiguous -Code 0 -Answers @{
@@ -346,13 +420,34 @@ try {
     $raw = Get-Content -LiteralPath $Sh -Raw
     $body = [regex]::Match($raw, '(?s)account_gate_note\(\)\s*\{.*?\n\}').Value
     Assert ($body.Length -gt 0) 'the shell menu has one account_gate_note to compare against'
-    foreach ($code in @(14, 17, 18, 19)) {
+    foreach ($code in @(17, 18, 19)) {
       $script:Events = @()
+      $script:AgentOutput = ''
       $null = Write-AccountGateNote $code
       $win = @( @(Get-Lines | Where-Object { $_.Trim().Length -gt 0 })[0] -replace '^\s*\[[ A-Z]+\]\s*', '' )
       $posix = [regex]::Match($body, ('(?s)' + $code + '\)[\s\S]*?msg_problem "([^"]+)"')).Groups[1].Value
       Assert ($posix -eq $win) "the shell menu says exactly the same thing for code $code"
     }
+    # Code 14 is two stories now, so the comparison runs per branch. Reading only the first
+    # sentence of the block is exactly how B-130 hid here: both menus agreed about the wrong
+    # half and disagreed about the right one.
+    $fourteen = [regex]::Match($body, '(?s)14\)([\s\S]*?)return 0 ;;').Groups[1].Value
+    $posix14 = @([regex]::Matches($fourteen, 'msg_problem "([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+    Assert ($posix14.Count -eq 2) "the shell menu answers code 14 twice, locally and from the server ($($posix14.Count))"
+    $win14 = @()
+    foreach ($token in @('ACCOUNT_DECLINED', 'HTTP_422')) {
+      $script:Events = @()
+      $script:AgentOutput = Agent-Stream $token
+      $null = Write-AccountGateNote 14
+      $win14 += @( @(Get-Lines | Where-Object { $_.Trim().Length -gt 0 })[0] -replace '^\s*\[[ A-Z]+\]\s*', '' )
+    }
+    if ($posix14.Count -eq 2) {
+      Assert ($posix14[0] -eq $win14[0]) 'the shell local-stop branch of code 14 says what the Windows one says'
+      Assert ($posix14[1] -eq $win14[1]) 'the shell server-refusal branch of code 14 says what the Windows one says'
+    }
+    Assert ($raw -match 'AGENT_LAST_OUT=\$\(printf') 'the shell menu keeps the activation answer so it can tell the two apart'
+    Assert ($raw -match 'AGENT_LAST_OUT=\$\(agent_invoke refresh') 'the shell menu keeps the refresh answer for the same reason'
+    Assert ($raw -match 'agent_error_code\(\)') 'the shell menu reads the same token the Windows menu reads'
   }
   else {
     Say "skip: the shell menu was not found at $Sh"
@@ -360,4 +455,4 @@ try {
 }
 finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
 if ($fails) { throw "$fails account-gate menu test(s) failed." }
-Say 'account gate harness ok: the account is agreed before the serial, and the four refusals stay four.'
+Say 'account gate harness ok: the account is agreed before the serial, the refusals stay separate, and code 14 says which half of it happened.'
