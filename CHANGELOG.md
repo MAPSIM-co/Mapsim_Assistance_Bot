@@ -4,6 +4,49 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.66] - 2026-12-14
+
+### Released
+- **Dashboard 2.4.3 is published** - `dashboard-v2.4.3` annotated on `1374869`, run `49362483523`,
+  published `2026-12-14T18:45:39Z`, not a draft. Every job that a `dashboard-v*` tag is supposed to
+  answer did: the version guard (the tag compared against `DASHBOARD_VERSION` inside the
+  `live_dashboard.py` it had just fetched), then `licensed windows-x64`, `licensed linux-x64`,
+  `licensed macos-x64` and `licensed macos-arm64`, each with its own `smoke_test.py --artifact` pass,
+  then `publish release`. The three Agent jobs were *skipped*, which is the correct answer for a
+  dashboard tag.
+- **What the release is for.** Until now a closed trade reported its price, its profit and its
+  duration, and never said which rule opened it. The dashboard now reads the Expert's own decision
+  trace - the durable `RULE_SELECTED` row in `Mapsim_Analytics.db` and, for today, the
+  `RULE ENGINE SELECTED` and `RULE DEBUG` lines in the Experts log - reconciles the four clocks that
+  stamp them, and puts the verdict on every row of the trade history, the open positions and the
+  performance view. The plus sign beside the rule name opens the whole evaluation: what the rule
+  asked for against what the account held in that second, the take profit, stop loss, volume factor
+  and partial steps the rule handed the position, and every rival rule the engine tested in the same
+  pass with the gate that removed it. An entry the retained evidence does not reach stays unnamed
+  instead of borrowing the nearest rule. The full text is in the dashboard source's own
+  `CHANGELOG.md`.
+- **The digests, read back from GitHub rather than from the build log.** Two independent copies agree
+  for all four artifacts - GitHub's own `digest` field on each asset, and the `.sha256` sidecar
+  shipped beside it:
+  `MapsimDashboard-windows-x64.zip` 16,976,278 B `126091c7689205496d50e002…decb0921be4`,
+  `MapsimDashboard-linux-x64.tar.gz` 32,596,058 B `7b241bb61fd6706854d177d…6ea98e29476`,
+  `MapsimDashboard-macos-x64.zip` 17,380,495 B `9be94cacba9d93173ba8bca…32a47ae0e`,
+  `MapsimDashboard-macos-arm64.zip` 16,347,469 B `f7737ffbffec38426386726…c71b4c036c`.
+- **`releases/latest` resolves to it** - read from the API, `latest` is `dashboard-v2.4.3` with all
+  eight assets, which is what `mapsim-menu.ps1` / `mapsim-menu.sh` follow when a customer updates the
+  dashboard. The archives stay versionless on purpose, so an installed machine needs no change to
+  find this build.
+- **Boundaries this release does not claim.** Nothing outside the dashboard moved: the Expert code is
+  still `24.0.48`, the licence gate ships unchanged with the build, `agent-v2.4.0` remains the
+  published Agent, and no menu version was cut for this. The Windows binary is unsigned and the two
+  macOS binaries ad-hoc signed and not notarised, so SmartScreen and Gatekeeper still intervene once.
+  The feature was verified against the owner's real UTF-16 Experts log and analytics journal (153 of
+  the last 200 listed deals tie to an engine evaluation, 0 recorded that no rule matched, 47 are older
+  than the retained journal) and by the dashboard's own suite - 193 tests, 0 failures, run locally,
+  because CI executes only `smoke_test.py`. Opening it on a live chart and reading a real trade's rule
+  stays the owner's step, not a claim made here.
+- **Documentation moved with the release**: the version table in `README.md` now says `2.4.3`.
+
 ## [v24.0.65] - 2026-12-12
 
 ### Released
