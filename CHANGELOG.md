@@ -4,6 +4,55 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.67] - 2026-12-15
+
+### Released
+- **Dashboard 2.4.4 is published** - `dashboard-v2.4.4` annotated on `205699e`, run `49410616716`,
+  published `2026-12-14T22:40:59Z`, not a draft, built from the dashboard source at `ed4e958`. Every
+  job a `dashboard-v*` tag is supposed to answer did: the version guard (the tag compared against
+  `DASHBOARD_VERSION = "2.4.4"` inside the `live_dashboard.py` it had just fetched), then
+  `licensed windows-x64`, `licensed linux-x64`, `licensed macos-x64` and `licensed macos-arm64`, each
+  with its own `smoke_test.py --artifact` pass, then `publish release`. The three Agent jobs were
+  *skipped*, which is the correct answer for a dashboard tag.
+- **What the release is for.** 2.4.3 answered "which rule opened this trade" and then made the answer
+  impossible to read: the live feed republishes several times a second and every pass rebuilt the
+  history tables from nothing, so the row that had just been opened with `+` was replaced by a fresh
+  hidden copy of itself, taking the text selection and the scroll position with it. A container is now
+  rewritten only when its rendered content actually differs - the comparison is read off the nodes on
+  screen, not off the data - what was opened is remembered per table, and the Rules page carries the
+  whole evaluation without a click: one always-open card per position this account has opened, capped
+  at 24 with a note that counts the closed positions left off. Where a frame does have to rewrite
+  something the operator is reading, it waits: a held text selection pauses only the container that
+  holds it, for at most 30 seconds, and the pause ends the moment the selection is released. The
+  Persian layer now works at node granularity, because a translator can only match a text node it sees
+  whole. The full text is in the dashboard source's own `CHANGELOG.md`.
+- **The digests, read back from GitHub rather than from the build log.** Two independent copies agree
+  for all four artifacts - GitHub's own `digest` field on each asset, and the `.sha256` sidecar shipped
+  beside it:
+  `MapsimDashboard-windows-x64.zip` 16,988,238 B `1f8aeda6dde435d14d9b498e…7c9ceeaff878`,
+  `MapsimDashboard-linux-x64.tar.gz` 32,603,529 B `920f52832ba648eabcbdfd63…ab3e0b21519a`,
+  `MapsimDashboard-macos-x64.zip` 17,390,741 B `7ec159317f9c5393e1e22a83…e625ad3bb54a`,
+  `MapsimDashboard-macos-arm64.zip` 16,356,107 B `49f7aa24dee7a2cbf1a0ed9a…6b5b32888fff`.
+- **`releases/latest` resolves to it** - read from the API, `latest` is `dashboard-v2.4.4` with all
+  eight assets, which is what `mapsim-menu.ps1` / `mapsim-menu.sh` follow when a customer updates the
+  dashboard. The archives stay versionless on purpose, so an installed machine needs no change to find
+  this build.
+- **How it was verified.** The dashboard suite ran locally: 7 files, **210 tests, 0 failures, 0 errors**,
+  2 pre-existing skips. The readability fix was then measured in a browser against a running page: with
+  a text selection held inside a container, a real content change was refused for the whole window
+  (2 spans stayed 2 spans, 423 selected characters intact), applied the moment the 30-second window
+  closed, refused again against a fresh selection, and applied immediately once the selection was
+  dropped. The rules page rendered fully in Persian with the untranslated-shape counter down from 370 to
+  50, and the console stayed empty through every pass. A deep security review of the committed change
+  returned no findings.
+- **Boundaries this release does not claim.** Nothing outside the dashboard moved: the Expert code is
+  still `24.0.48`, no `.mqh` or `.mq5` file changed, `agent-v2.4.0` remains the published Agent, and no
+  menu version was cut for this. The Windows binary is unsigned and the two macOS binaries are ad-hoc
+  signed and not notarised, so SmartScreen and Gatekeeper still intervene once. CI proves the bundles
+  start and serve on all four platforms; it does not prove a trading session, and reading the cards on
+  the owner's own live chart stays the owner's step, not a claim made here.
+- **Documentation moved with the release**: the version table in `README.md` now says `2.4.4`.
+
 ## [v24.0.66] - 2026-12-14
 
 ### Released
