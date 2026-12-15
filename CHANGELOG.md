@@ -4,6 +4,76 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.69] - 2026-12-15
+
+### Released
+- **Dashboard 2.4.6 is published** - `dashboard-v2.4.6` annotated on `87a3a54`, run `49617653115`,
+  published `2026-12-15T18:43:00Z`, not a draft, built from the dashboard source at `8730e77`, which was
+  the tip of that repository's `main` and was pushed before the tag was cut. Every job a `dashboard-v*`
+  tag is supposed to answer did: the version guard (the tag compared against `DASHBOARD_VERSION = "2.4.6"`
+  inside the `live_dashboard.py` it had just fetched), then `licensed windows-x64`, `licensed linux-x64`,
+  `licensed macos-x64` and `licensed macos-arm64`, each with its own `smoke_test.py --artifact` pass, then
+  `publish release`. The three Agent jobs were *skipped*, which is the correct answer for a dashboard tag.
+- **The first attempt did not publish, and that is part of the record.** Run `49595017505` built the same
+  commit and the same source: windows-x64, linux-x64 and macos-x64 passed, but `licensed macos-arm64` sat
+  queued for fifteen minutes, never received a runner and ended `cancelled`, so `publish release` was
+  skipped and no release existed at all - `releases/latest` still answered `dashboard-v2.4.5` throughout.
+  The tag carrying no published build was deleted from GitHub and locally and re-created on the same
+  commit with the same annotation, which is how run `49617653115` was produced. No tag that a release had
+  been published from was moved or rewritten.
+- **What the release is for.** 2.4.5 put one card on every position and named the rule behind it, then
+  stopped at the conclusion of the decision. The base a decision moved away from had only ever been
+  printed into an Experts log the terminal deletes after a few days, so an archived card had nothing to
+  compare against; the three partial cells were read through a numeric pass, which collapses `TRIAL` and
+  `OFF` into the same empty value and erased the plan; and no line on the card said which record it had
+  been read out of. The EA journals the inputs it started with as a `SETTINGS` row, so the base now
+  outlives the log: a card puts the EA's own input beside the value this position was given with the
+  distance between them, above it the conditions the engine tested against what the account held at that
+  second, the partial ladder in the engine's words - an empty cell prints `KEPT`, because a rule that says
+  nothing leaves the EA's own configuration standing (`RuleEngine.mqh:399-401`) - and below everything the
+  raw proof: the line the log printed, the `ms_ea_journal` row by `seq`, `kind` and the columns the engine
+  filled, and the `SETTINGS` row the base came out of. Every line carries a `?` that says what it means in
+  Persian, while the database identifiers stay English because the operator has to type them. A card is
+  now keyed on the object it actually renders, which ends the refresh churn 2.4.4 and 2.4.5 were told to
+  stop: a poll that changes nothing rebuilds nothing, and a selected sentence survives the feed. The full
+  text is in the dashboard source's own `CHANGELOG.md`.
+- **The digests, read back from GitHub rather than from the build log.** Two independent copies agree for
+  all four artifacts - GitHub's own `digest` field on each asset, and the `.sha256` sidecar shipped beside
+  it:
+  `MapsimDashboard-windows-x64.zip` 17,011,652 B `995e4c16b4922ba2d585e8c4e9e6b93fd5166d1ab283c95bb25b0992a4a31fca`,
+  `MapsimDashboard-linux-x64.tar.gz` 32,630,648 B `740edb6a7332db0f4e18de71dab9884b13013f105e0f8e20c890b4fe79cabb2a`,
+  `MapsimDashboard-macos-x64.zip` 17,418,879 B `8bed467bde9f440958143fc66cc569a78e4b1c9fe34c1f5b5143668c7497f537`,
+  `MapsimDashboard-macos-arm64.zip` 16,382,153 B `c59f0bfed9779ace19f6cac948bbc345c6fda3df5299b004b108cd9af99a6c94`.
+- **`releases/latest` resolves to it** - read from the API, `latest` is `dashboard-v2.4.6` with all eight
+  assets, which is what `mapsim-menu.ps1` / `mapsim-menu.sh` follow when a customer updates the dashboard.
+  The archives stay versionless on purpose, so an installed machine needs no change to find this build.
+- **How it was verified.** The dashboard suite ran locally: **258 tests, 0 failures, 0 errors**,
+  2 pre-existing skips - 33 of them new, covering the durable SETTINGS base, the partial mode tokens, the
+  two prints that follow a verdict, the bounded raw evidence, the group order, the ladder fallback and the
+  card keying. The page was then read in a browser against the operator's own retained snapshot and
+  journal (`--file`, on a throwaway copy at a private port, never the running 8765), because the demo data
+  set hides exactly this class of bug: the archive card of #47096634 showing TP `20.0 -> 10.0` with the
+  `½` marker and SL unchanged with `=`, three ladder chips reading `KEPT` with no percentage anywhere, the
+  journal row at `seq 6997 / RULE_SELECTED` and the `SETTINGS` row published `2026.12.14 09:27:09`,
+  27 `?` markers all Persian, no English bullet in the release-notes card, footer `v2.4.6`, and a text
+  selection that survived eight seconds of live polling. A deep (L3) security review of the committed
+  change returned no findings.
+- **Boundaries this release does not claim.** Nothing outside the dashboard moved: the Expert code is
+  still `24.0.48`, no `.mqh` or `.mq5` file changed - `RuleEngine.mqh` was read only, to quote the mode
+  grammar it implements - `agent-v2.4.0` remains the published Agent, and no menu version was cut for
+  this. No `dashboard-free-v*` tag was built; the license-free branch stays where 2.1.0 left it, as with
+  2.4.2 to 2.4.5. The Windows binary is unsigned and the two macOS binaries are ad-hoc signed and not
+  notarised, so SmartScreen and Gatekeeper still intervene once. CI proves the bundles start and serve on
+  all four platforms; it does not prove a trading session, and reading the cards on the owner's own live
+  chart stays the owner's step. The trace is only as deep as the retained evidence: an archived position
+  gets its base from a `SETTINGS` row and no log line, today's entries whose evaluation has rolled away
+  still read `not recorded`, and the rival rules only appear while the Experts log still covers them.
+- **Three faults found and deliberately left unfixed here**, all predating this release and none in its
+  diff, recorded in the dashboard's `CHANGELOG.md` so they are not lost: an SVG hover handler calls
+  `getBoundingClientRect()` on a node that is not an element, and two older strings - the
+  `PROTECTION ZONE` badge and the `#history-scope-note` sentences - are still English on a Persian page.
+- **Documentation moved with the release**: the version table in `README.md` now says `2.4.6`.
+
 ## [v24.0.68] - 2026-12-15
 
 ### Released

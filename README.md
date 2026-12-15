@@ -278,9 +278,9 @@ what this repository publishes:
 
 | Part | Current line | Where the number is printed |
 |---|---|---|
-| Product delivery change set | `v24.0.68` (this changelog; the last tagged delivery is `v24.0.62`, because menu 1.9.1, Agent 2.4.0 and dashboard 2.4.5 ship on their own channels - the menu through `main` self-update, the Agent through `agent-v2.4.0`, the dashboard through `dashboard-v2.4.5`) | Git tag/changelog; not the EA code version |
+| Product delivery change set | `v24.0.69` (this changelog; the last tagged delivery is `v24.0.62`, because menu 1.9.1, Agent 2.4.0 and dashboard 2.4.6 ship on their own channels - the menu through `main` self-update, the Agent through `agent-v2.4.0`, the dashboard through `dashboard-v2.4.6`) | Git tag/changelog; not the EA code version |
 | Expert code | `24.0.48` | owner-confirmed source identity recorded in the build catalogue; hash proves bytes, not compiler metadata |
-| Live dashboard | published `2.4.5` (`dashboard-v2.4.5`, run `49524898216`, smoke passed on all four platforms) | masthead, footer, SYSTEM tab |
+| Live dashboard | published `2.4.6` (`dashboard-v2.4.6`, run `49617653115`, smoke passed on all four platforms) | masthead, footer, SYSTEM tab |
 | Control centre (Windows · macOS · Linux) | published `1.8.0` · in this tree `1.9.1` (the account gate; 1.9.1 splits the code-14 sentence) | menu header, `1) Status`, SYSTEM tab |
 | Licence Agent | published `2.4.0` (`agent-v2.4.0`, run `48939733792`, smoke passed on all four artifacts) | `mapsim-license-agent --version`, `status` |
 
