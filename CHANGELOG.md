@@ -4,6 +4,62 @@ This file starts with the next product change set after `v24.0.48`; earlier hist
 remains in Git tags. A version heading records a change set, not proof of publication.
 Agent and dashboard releases use their own version channels.
 
+## [v24.0.68] - 2026-12-15
+
+### Released
+- **Dashboard 2.4.5 is published** - `dashboard-v2.4.5` annotated on `dd21f7b`, run `49524898216`,
+  published `2026-12-15T11:05:08Z`, not a draft, built from the dashboard source at `fe80c2a`. Every job
+  a `dashboard-v*` tag is supposed to answer did: the version guard (the tag compared against
+  `DASHBOARD_VERSION = "2.4.5"` inside the `live_dashboard.py` it had just fetched), then
+  `licensed windows-x64`, `licensed linux-x64`, `licensed macos-x64` and `licensed macos-arm64`, each with
+  its own `smoke_test.py --artifact` pass, then `publish release`. The three Agent jobs were *skipped*,
+  which is the correct answer for a dashboard tag.
+- **What the release is for.** 2.4.4 put the rule evaluation on an always-open card per position and then
+  counted the wrong thing: the exported `closed_trades` table carries no position column, so a deal only
+  gained a `position_ticket` while an Experts-log line still existed to name it, and every partial close
+  of an older position became a card of its own. The 30-day archive that holds 124 positions was listed as
+  200, a fixed cap of 24 hid the rest behind no control at all, and the whole archive was served under a
+  heading that said TODAY. Deals are now grouped where the data is: on the ticket while the log names one,
+  on the entry stamp the terminal writes for every closing leg of a position when it does not, and on the
+  deal itself as a last resort - so nothing merges on a guess, and the payload says how much of the
+  grouping rests on a stamp. A card holds the position: the volume it opened with, every partial close
+  inside it as its own line, the exit that finished it and the rule that opened it. No number is fixed any
+  more - TODAY lists every position that traded today and the `LIVE · TODAY / ARCHIVE · 30D` switch the
+  page already had opens the archive twelve further positions at a time. A recovery leg the rule table
+  never took is lit apart (amber when the engine recorded that nothing matched, purple when the retained
+  evidence cannot reach the entry) and counted apart in the footnote. Colour and backlight carry the
+  reading, and the exit chips now understand the EA's own words as well as the terminal's enum, which had
+  been leaving them grey and English on a Persian page. The full text is in the dashboard source's own
+  `CHANGELOG.md`.
+- **The digests, read back from GitHub rather than from the build log.** Two independent copies agree for
+  all four artifacts - GitHub's own `digest` field on each asset, and the `.sha256` sidecar shipped beside
+  it:
+  `MapsimDashboard-windows-x64.zip` 16,996,535 B `79dd41b653d16bd398b5d023859e71d6…0353738736539fe6a9e779720b5d`,
+  `MapsimDashboard-linux-x64.tar.gz` 32,616,015 B `2d4b80716e13544dbd9c496718d4aa47…cf3e9e8e12d11de638bf21e4d0f12`,
+  `MapsimDashboard-macos-x64.zip` 17,398,884 B `e05c64f4ac97fa0351fda27b2b361696…22f09237549f5e7836cab4c1fe7e`,
+  `MapsimDashboard-macos-arm64.zip` 16,365,024 B `90eaf187eeafb66cf7634f5bb52a0785…67a5887d80f037ee7dc80c730cc7`.
+- **`releases/latest` resolves to it** - read from the API, `latest` is `dashboard-v2.4.5` with all eight
+  assets, which is what `mapsim-menu.ps1` / `mapsim-menu.sh` follow when a customer updates the dashboard.
+  The archives stay versionless on purpose, so an installed machine needs no change to find this build.
+- **How it was verified.** The dashboard suite ran locally: **225 tests, 0 failures, 0 errors**,
+  2 pre-existing skips. The page was then read in a browser against the operator's own retained snapshot
+  (`--file`, not the demo feed), because the demo data set has a different shape and hides exactly this
+  class of bug: an empty TODAY with the sentence that says no position traded today, the archive badge
+  reading 124 positions and stepping 12 / 24 / 36, the footnote naming 98 of 124 positions whose rule was
+  read and 8 recovery positions without one, one card per position with its partial closes inside it, 80
+  exit chips every one of them coloured and translated, a single column, newest first, and an empty
+  console throughout. A deep (L3) security review of the committed change returned no findings.
+- **Boundaries this release does not claim.** Nothing outside the dashboard moved: the Expert code is
+  still `24.0.48`, no `.mqh` or `.mq5` file changed, `agent-v2.4.0` remains the published Agent, and no
+  menu version was cut for this. No `dashboard-free-v*` tag was built; the license-free branch stays where
+  2.1.0 left it, as with 2.4.2 to 2.4.4. The Windows binary is unsigned and the two macOS binaries are
+  ad-hoc signed and not notarised, so SmartScreen and Gatekeeper still intervene once. CI proves the
+  bundles start and serve on all four platforms; it does not prove a trading session, and reading the
+  cards on the owner's own live chart stays the owner's step. Grouping a deal on its entry stamp is the
+  terminal's own rule, not a position id the EA printed - the card says `BY ENTRY` where it is relying on
+  a stamp, and the payload reports how many groups came from tickets, stamps and bare deals.
+- **Documentation moved with the release**: the version table in `README.md` now says `2.4.5`.
+
 ## [v24.0.67] - 2026-12-15
 
 ### Released
